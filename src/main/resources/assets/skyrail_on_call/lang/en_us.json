@@ -1,0 +1,13 @@
+{
+  "block.skyrail_on_call.call_sign": "叫车牌",
+  "skyrail_on_call.train": "云轨应召短车",
+  "skyrail_on_call.too_far": "请靠近叫车牌再试。",
+  "skyrail_on_call.unbound": "本站尚未绑定轨道，请联系管理员。",
+  "skyrail_on_call.invalid_track": "绑定轨道不可用，请确认区块已加载且有连续、平直的标准轨道。",
+  "skyrail_on_call.obstructed": "轨道生成空间被占用，请清空车位后再试。",
+  "skyrail_on_call.already_called": "本站已派车",
+  "skyrail_on_call.called": "列车已到站，请上车。",
+  "skyrail_on_call.no_sign": "所选位置没有已加载的叫车牌。",
+  "skyrail_on_call.bound": "叫车牌已绑定轨道 %s。",
+  "skyrail_on_call.spawn_failed": "列车生成失败，请联系管理员查看服务端日志。"
+}

@@ -1,0 +1,155 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'idea'
+    id 'net.neoforged.moddev' version '2.0.151'
+}
+
+version = mod_version
+group = mod_group_id
+
+
+def projectDirectory = layout.projectDirectory
+def localLibraries = projectDirectory.dir('libs')
+
+// 本地缓存存在时，仅从这里解析对应版本的 NeoForge。
+def neoForgeCache = localLibraries.dir('neo-mirror')
+if (neoForgeCache.file("net/neoforged/neoforge/${neo_version}/neoforge-${neo_version}.module").asFile.isFile()) {
+    repositories {
+        exclusiveContent {
+            forRepository {
+                maven { url = neoForgeCache.asFile.toURI() }
+            }
+            filter { includeVersion('net.neoforged', 'neoforge', neo_version) }
+        }
+    }
+}
+
+base {
+    archivesName = mod_id
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+// 开发客户端和服务端共用项目的 run 目录。
+neoForge {
+    version = project.neo_version
+
+    runs {
+        client {
+            client()
+        }
+
+        server {
+            server()
+            programArgument '--nogui'
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+
+// 优先使用项目 libs 中的整合包依赖。
+def tongdaJar = providers.provider {
+    def jar = localLibraries.file('tongdarailway-1.1.6-mc21.1-skyexplorer.7.jar').asFile
+    if (!jar.isFile()) {
+        throw new GradleException("缺少通达铁路定制 JAR，请复制到 ${jar}")
+    }
+    jar
+}
+
+def createDirectory = providers.gradleProperty('skyExplorerModsDir')
+    .orElse(providers.environmentVariable('SKYEXPLORER_MODS_DIR'))
+    .map { projectDirectory.dir(it) }
+    .orElse(localLibraries)
+
+def createJar = createDirectory.map { directory ->
+    def jars = directory.asFile.listFiles()?.findAll {
+        it.isFile() && it.name.endsWith('create-1.21.1-6.0.10.jar')
+    } ?: []
+    if (jars.size() != 1) {
+        throw new GradleException("请在 ${directory.asFile} 中放置唯一一份 Create 6.0.10 JAR。")
+    }
+    jars.first()
+}
+
+// 编译时读取 Create 内嵌库，开发运行时由 NeoForge 自行加载。
+def extractCreateLibraries = tasks.register('extractCreateLibraries', Sync) {
+    from(zipTree(createJar)) {
+        include 'META-INF/jarjar/*.jar'
+        eachFile { path = name }
+        includeEmptyDirs = false
+    }
+    into layout.buildDirectory.dir('create-libraries')
+}
+
+dependencies {
+    implementation files(tongdaJar, createJar)
+    // 云海浮陆的辅助模组仅在开发运行时加载。
+    runtimeOnly fileTree(localLibraries) {
+        include 'integrated_api-*.jar', 'integrated_villages-*.jar', 'lithostitched-*.jar',
+                'moonlight-*.jar', '*DungeonsArise-*.jar', '*supplementaries-*.jar',
+                'Terralith_*.jar', 'sky-cloudgate-*.jar'
+    }
+    compileOnly files(extractCreateLibraries).asFileTree.matching {
+        include '*.jar'
+    }
+}
+
+// 使用 gradle.properties 生成模组元数据。
+def generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
+    filteringCharset = 'UTF-8'
+    def metadata = [
+        minecraft_version_range: minecraft_version_range,
+        neo_version_range: neo_version_range,
+        loader_version_range: loader_version_range,
+        mod_id: mod_id,
+        mod_name: mod_name,
+        mod_license: mod_license,
+        mod_version: mod_version,
+        mod_authors: mod_authors,
+        mod_description: mod_description
+    ]
+    inputs.properties metadata
+    expand metadata
+    from 'src/main/templates'
+    into layout.buildDirectory.dir('generated/modMetadata')
+}
+
+// 构建和 IDEA 同步时自动准备模组元数据及编译依赖。
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+neoForge.ideSyncTask extractCreateLibraries
+
+// 发布到构建目录下的本地 Maven 仓库。
+publishing {
+    publications {
+        register('mavenJava', MavenPublication) {
+            artifactId = mod_id
+            from components.java
+        }
+    }
+
+    repositories {
+        maven {
+            name = 'projectLocal'
+            url = layout.buildDirectory.dir('repo')
+        }
+    }
+}
+
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
+    }
+}
