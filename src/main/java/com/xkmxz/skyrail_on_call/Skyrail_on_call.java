@@ -3,12 +3,14 @@ package com.xkmxz.skyrail_on_call;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -29,7 +31,7 @@ public final class Skyrail_on_call {
         BLOCK_ENTITIES.register("call_sign", () -> BlockEntityType.Builder.of(CallSignEntity::new, CALL_SIGN.get()).build(null));
 
     static {
-        ITEMS.registerSimpleBlockItem(CALL_SIGN);
+        ITEMS.register("call_sign", () -> new CallSignItem(CALL_SIGN.get(), new Item.Properties()));
         CREATIVE_TABS.register("main", () -> CreativeModeTab.builder()
             .title(Component.translatable("itemGroup.skyrail_on_call.main"))
             .icon(() -> new ItemStack(CALL_SIGN.get()))
@@ -37,7 +39,8 @@ public final class Skyrail_on_call {
             .build());
     }
 
-    public Skyrail_on_call(IEventBus bus) {
+    public Skyrail_on_call(IEventBus bus, ModContainer container) {
+        Config.register(container);
         BLOCKS.register(bus);
         ITEMS.register(bus);
         CREATIVE_TABS.register(bus);

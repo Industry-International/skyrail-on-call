@@ -111,7 +111,8 @@ record TrainPlacement(TrackGraph graph, Direction forward, BlockPos anchor,
 
     private static final class Shuttle extends CarriageContraption {
         Shuttle(ServerLevel level, Direction forward) {
-            super(forward);
+            // Create 的装配方向从首个转向架指向下一个转向架。
+            super(forward.getOpposite());
             anchor = BlockPos.ZERO;
             bounds = new AABB(BlockPos.ZERO);
             BlockState bogey = AllBlocks.SMALL_BOGEY.getDefaultState().setValue(AbstractBogeyBlock.AXIS, forward.getAxis());

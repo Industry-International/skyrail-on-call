@@ -22,7 +22,6 @@ import org.slf4j.Logger;
 
 final class TemporaryTrains {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final long EMPTY_TICKS = 120 * 20;
 
     static Train find(ServerLevel level, BlockPos signPos) {
         GlobalPos station = GlobalPos.of(level.dimension(), signPos);
@@ -85,6 +84,7 @@ final class TemporaryTrains {
 
     static void tick(ServerTickEvent.Post event) {
         long now = event.getServer().overworld().getGameTime();
+        long emptyTimeoutTicks = Config.emptyTimeoutTicks();
         List<Train> expired = new ArrayList<>();
         for (Train train : Create.RAILWAYS.trains.values()) {
             TemporaryTrain data = data(train);
@@ -100,7 +100,7 @@ final class TemporaryTrains {
             } else if (since < 0 || since > now) {
                 data.skyrail$emptySince(now);
                 Create.RAILWAYS.markTracksDirty();
-            } else if (now - since >= EMPTY_TICKS) {
+            } else if (now - since >= emptyTimeoutTicks) {
                 expired.add(train);
             }
         }
