@@ -1,17 +1,29 @@
 package com.xkmxz.skyrail_on_call.callsign;
 
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.xkmxz.skyrail_on_call.train.TemporaryTrains;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 public final class CallSignCommands {
     static final int MAX_BIND_DISTANCE = 16;
+    private static final int DEFAULT_QUERY_RADIUS = 64;
+    private static final int MAX_QUERY_RADIUS = 256;
 
     public static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("skyrail")
@@ -19,7 +31,23 @@ public final class CallSignCommands {
             .then(Commands.literal("bind")
                 .then(Commands.argument("sign", BlockPosArgument.blockPos())
                     .then(Commands.argument("track", BlockPosArgument.blockPos())
-                        .executes(CallSignCommands::bind)))));
+                        .executes(CallSignCommands::bind))))
+            .then(Commands.literal("clear")
+                .then(Commands.argument("radius", IntegerArgumentType.integer(1))
+                    .executes(context -> clear(context.getSource(), IntegerArgumentType.getInteger(context, "radius")))))
+            .then(Commands.literal("spawn")
+                .executes(context -> spawn(context.getSource(), TemporaryTrains.MAX_SPAWN_RADIUS))
+                .then(Commands.argument("radius", IntegerArgumentType.integer(1, TemporaryTrains.MAX_SPAWN_RADIUS))
+                    .executes(context -> spawn(context.getSource(), IntegerArgumentType.getInteger(context, "radius")))))
+            .then(Commands.literal("query")
+                .then(Commands.literal("train")
+                    .executes(context -> queryTrains(context.getSource(), DEFAULT_QUERY_RADIUS))
+                    .then(Commands.argument("radius", IntegerArgumentType.integer(1, MAX_QUERY_RADIUS))
+                        .executes(context -> queryTrains(context.getSource(), IntegerArgumentType.getInteger(context, "radius")))))
+                .then(Commands.literal("sign")
+                    .executes(context -> querySigns(context.getSource(), DEFAULT_QUERY_RADIUS))
+                    .then(Commands.argument("radius", IntegerArgumentType.integer(1, MAX_QUERY_RADIUS))
+                        .executes(context -> querySigns(context.getSource(), IntegerArgumentType.getInteger(context, "radius")))))));
     }
 
     private static int bind(CommandContext<CommandSourceStack> context) {
@@ -43,5 +71,76 @@ public final class CallSignCommands {
         sign.bind(track);
         source.sendSuccess(() -> Component.translatable("skyrail_on_call.bound", track.toShortString()), true);
         return 1;
+    }
+
+    private static int spawn(CommandSourceStack source, int radius) throws CommandSyntaxException {
+        String result = TemporaryTrains.spawnNearest(source.getPlayerOrException(), radius);
+        if ("called".equals(result)) {
+            source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.spawned"), true);
+            return 1;
+        }
+        source.sendFailure(Component.translatable("skyrail_on_call." + result));
+        return 0;
+    }
+
+    private static int clear(CommandSourceStack source, int radius) {
+        int cleared = TemporaryTrains.clear(source.getLevel(), source.getPosition(), radius);
+        source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.cleared", cleared, radius), true);
+        return cleared;
+    }
+
+    private static int queryTrains(CommandSourceStack source, int radius) {
+        var trains = TemporaryTrains.locate(source.getLevel(), source.getPosition(), radius);
+        if (trains.isEmpty()) {
+            source.sendFailure(Component.translatable("skyrail_on_call.command.no_trains", radius));
+            return 0;
+        }
+        for (var match : trains) {
+            sendLocation(source, match.train().name, match.pos());
+        }
+        return trains.size();
+    }
+
+    private static int querySigns(CommandSourceStack source, int radius) {
+        ServerLevel level = source.getLevel();
+        Vec3 center = source.getPosition();
+        BlockPos min = BlockPos.containing(center.subtract(radius, radius, radius));
+        BlockPos max = BlockPos.containing(center.add(radius, radius, radius));
+        List<BlockPos> signs = new ArrayList<>();
+        for (int x = SectionPos.blockToSectionCoord(min.getX()); x <= SectionPos.blockToSectionCoord(max.getX()); x++) {
+            for (int z = SectionPos.blockToSectionCoord(min.getZ()); z <= SectionPos.blockToSectionCoord(max.getZ()); z++) {
+                var chunk = level.getChunkSource().getChunkNow(x, z);
+                if (chunk == null) {
+                    continue;
+                }
+                for (BlockPos pos : chunk.getBlockEntitiesPos()) {
+                    if (Vec3.atCenterOf(pos).distanceToSqr(center) <= (double) radius * radius
+                        && chunk.getBlockState(pos).is(CallSigns.CALL_SIGN.get())) {
+                        signs.add(pos);
+                    }
+                }
+            }
+        }
+        if (signs.isEmpty()) {
+            source.sendFailure(Component.translatable("skyrail_on_call.command.no_signs", radius));
+            return 0;
+        }
+        signs.sort(Comparator.comparingDouble(pos -> Vec3.atCenterOf(pos).distanceToSqr(center)));
+        for (BlockPos pos : signs) {
+            sendLocation(source, CallSigns.CALL_SIGN.get().getName(), pos);
+        }
+        return signs.size();
+    }
+
+    private static void sendLocation(CommandSourceStack source, Component name, BlockPos pos) {
+        String dimension = source.getLevel().dimension().location().toString();
+        String tp = "/execute in " + dimension + " run tp @s " + pos.getX() + " " + (pos.getY() + 1)
+            + " " + pos.getZ();
+        Component button = Component.translatable("skyrail_on_call.command.teleport")
+            .withStyle(style -> style.withColor(ChatFormatting.AQUA).withUnderlined(true)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, tp))
+                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(tp))));
+        source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.location",
+            name, pos.toShortString(), dimension, button), false);
     }
 }

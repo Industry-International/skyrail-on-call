@@ -23,8 +23,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = Train.class, remap = false)
 abstract class TrainMixin implements TemporaryTrain {
+    @Unique private boolean skyrail$commandSpawned;
     @Unique private GlobalPos skyrail$station;
     @Unique private long skyrail$emptySince = -1;
+
+    @Override
+    public boolean skyrail$commandSpawned() {
+        return skyrail$commandSpawned;
+    }
+
+    @Override
+    public void skyrail$markCommandSpawned() {
+        skyrail$commandSpawned = true;
+    }
 
     @Override
     public GlobalPos skyrail$station() {
@@ -49,13 +60,18 @@ abstract class TrainMixin implements TemporaryTrain {
     @Inject(method = "write", at = @At("RETURN"))
     private void skyrail$save(DimensionPalette dimensions, HolderLookup.Provider registries,
                              CallbackInfoReturnable<CompoundTag> callback) {
+        if (skyrail$station == null && !skyrail$commandSpawned) {
+            return;
+        }
+        CompoundTag tag = new CompoundTag();
         if (skyrail$station != null) {
-            CompoundTag tag = new CompoundTag();
             tag.putString("Dimension", skyrail$station.dimension().location().toString());
             tag.putLong("Sign", skyrail$station.pos().asLong());
-            tag.putLong("EmptySince", skyrail$emptySince);
-            callback.getReturnValue().put("skyrail_on_call", tag);
+        } else {
+            tag.putBoolean("CommandSpawned", true);
         }
+        tag.putLong("EmptySince", skyrail$emptySince);
+        callback.getReturnValue().put("skyrail_on_call", tag);
     }
 
     @Inject(method = "read", at = @At("RETURN"))
@@ -64,10 +80,14 @@ abstract class TrainMixin implements TemporaryTrain {
                                    CallbackInfoReturnable<Train> callback) {
         CompoundTag tag = train.getCompound("skyrail_on_call");
         ResourceLocation dimension = ResourceLocation.tryParse(tag.getString("Dimension"));
+        TemporaryTrain data = (TemporaryTrain) callback.getReturnValue();
         if (dimension != null && tag.contains("Sign", Tag.TAG_LONG)) {
-            TemporaryTrain data = (TemporaryTrain) callback.getReturnValue();
             data.skyrail$station(GlobalPos.of(ResourceKey.create(Registries.DIMENSION, dimension),
                 BlockPos.of(tag.getLong("Sign"))));
+        } else if (tag.getBoolean("CommandSpawned")) {
+            data.skyrail$markCommandSpawned();
+        }
+        if (data.skyrail$station() != null || data.skyrail$commandSpawned()) {
             data.skyrail$emptySince(tag.contains("EmptySince", Tag.TAG_LONG) ? tag.getLong("EmptySince") : -1);
         }
     }

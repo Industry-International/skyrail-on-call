@@ -3,6 +3,10 @@ package com.xkmxz.skyrail_on_call.train;
 import net.minecraft.core.GlobalPos;
 
 public interface TemporaryTrain {
+    boolean skyrail$commandSpawned();
+
+    void skyrail$markCommandSpawned();
+
     GlobalPos skyrail$station();
 
     void skyrail$station(GlobalPos station);
