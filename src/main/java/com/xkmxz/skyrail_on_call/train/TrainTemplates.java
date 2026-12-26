@@ -1,4 +1,4 @@
-package com.xkmxz.skyrail_on_call;
+package com.xkmxz.skyrail_on_call.train;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -9,6 +9,8 @@ import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.contraptions.actors.seat.SeatBlock;
 import com.simibubi.create.content.trains.bogey.AbstractBogeyBlock;
 import com.simibubi.create.content.trains.track.ITrackBlock;
+import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.config.Config;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -31,7 +33,7 @@ import net.neoforged.fml.loading.FMLPaths;
 import org.slf4j.Logger;
 
 public final class TrainTemplates {
-    static final String DEFAULT_ID = "default";
+    public static final String DEFAULT_ID = "default";
     public static final String CONFIG_KEY = "trainTemplate";
     private static final String RESOURCE = "/data/skyrail_on_call/train_templates/default.json";
     private static final int MAX_BYTES = 64 * 1024;
@@ -41,7 +43,7 @@ public final class TrainTemplates {
         return FMLPaths.CONFIGDIR.get().resolve(Skyrail_on_call.ID).resolve("train_templates");
     }
 
-    static void installDefault() {
+    public static void installDefault() {
         try {
             Files.createDirectories(directory());
             try (InputStream input = resource()) {
@@ -54,7 +56,7 @@ public final class TrainTemplates {
         }
     }
 
-    static boolean validId(Object value) {
+    public static boolean validId(Object value) {
         return value instanceof String id && id.matches("[a-z0-9][a-z0-9_-]{0,63}");
     }
 

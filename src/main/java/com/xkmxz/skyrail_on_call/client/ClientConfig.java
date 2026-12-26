@@ -1,7 +1,7 @@
 package com.xkmxz.skyrail_on_call.client;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
-import com.xkmxz.skyrail_on_call.TrainTemplates;
+import com.xkmxz.skyrail_on_call.train.TrainTemplates;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;

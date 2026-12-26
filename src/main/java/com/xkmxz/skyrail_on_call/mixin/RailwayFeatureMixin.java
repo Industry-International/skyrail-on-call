@@ -2,7 +2,7 @@ package com.xkmxz.skyrail_on_call.mixin;
 
 import com.hxzhitang.tongdarailway.railway.CloudLines.Station;
 import com.hxzhitang.tongdarailway.worldgen.RailwayFeature;
-import com.xkmxz.skyrail_on_call.StationCallSigns;
+import com.xkmxz.skyrail_on_call.worldgen.StationCallSigns;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
 import org.spongepowered.asm.mixin.Mixin;

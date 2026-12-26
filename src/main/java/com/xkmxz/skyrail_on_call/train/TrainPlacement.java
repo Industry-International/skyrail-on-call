@@ -1,4 +1,4 @@
-package com.xkmxz.skyrail_on_call;
+package com.xkmxz.skyrail_on_call.train;
 
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.trains.entity.Carriage;

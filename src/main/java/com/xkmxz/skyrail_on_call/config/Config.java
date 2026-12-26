@@ -1,10 +1,12 @@
-package com.xkmxz.skyrail_on_call;
+package com.xkmxz.skyrail_on_call.config;
 
+import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.train.TrainTemplates;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
-final class Config {
+public final class Config {
     private static final ModConfigSpec SPEC;
     private static final ModConfigSpec.IntValue EMPTY_TIMEOUT_SECONDS;
     private static final ModConfigSpec.ConfigValue<String> TRAIN_TEMPLATE;
@@ -24,16 +26,16 @@ final class Config {
         SPEC = builder.build();
     }
 
-    static void register(ModContainer container) {
+    public static void register(ModContainer container) {
         TrainTemplates.installDefault();
         container.registerConfig(ModConfig.Type.COMMON, SPEC, Skyrail_on_call.ID + "/common.toml");
     }
 
-    static long emptyTimeoutTicks() {
+    public static long emptyTimeoutTicks() {
         return EMPTY_TIMEOUT_SECONDS.get() * 20L;
     }
 
-    static String trainTemplate() {
+    public static String trainTemplate() {
         return TRAIN_TEMPLATE.get();
     }
 

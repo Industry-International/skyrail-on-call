@@ -1,7 +1,9 @@
-package com.xkmxz.skyrail_on_call;
+package com.xkmxz.skyrail_on_call.worldgen;
 
 import com.hxzhitang.tongdarailway.railway.CloudLines.Station;
 import com.hxzhitang.tongdarailway.structure.StationTemplate;
+import com.xkmxz.skyrail_on_call.callsign.CallSignEntity;
+import com.xkmxz.skyrail_on_call.callsign.CallSigns;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.ChunkPos;
@@ -18,7 +20,7 @@ public final class StationCallSigns {
         }
         // 模板决定唯一落点，区块生成顺序不会改变落点，也无需加载相邻区块。
         if (level.isEmptyBlock(pos) && level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP)
-            && level.setBlock(pos, Skyrail_on_call.CALL_SIGN.get().defaultBlockState(), Block.UPDATE_CLIENTS)
+            && level.setBlock(pos, CallSigns.CALL_SIGN.get().defaultBlockState(), Block.UPDATE_CLIENTS)
             && level.getBlockEntity(pos) instanceof CallSignEntity sign) {
             sign.bind(station.track());
         }

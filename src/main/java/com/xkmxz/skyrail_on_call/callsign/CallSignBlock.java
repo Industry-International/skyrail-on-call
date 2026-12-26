@@ -1,12 +1,14 @@
-package com.xkmxz.skyrail_on_call;
+package com.xkmxz.skyrail_on_call.callsign;
 
 import com.mojang.serialization.MapCodec;
+import com.xkmxz.skyrail_on_call.train.TemporaryTrains;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
@@ -15,7 +17,6 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.minecraft.world.level.BlockGetter;
 
 final class CallSignBlock extends Block implements EntityBlock {
     private static final MapCodec<CallSignBlock> CODEC = simpleCodec(CallSignBlock::new);
@@ -55,7 +56,7 @@ final class CallSignBlock extends Block implements EntityBlock {
             String result = "too_far";
             if (caller.canInteractWithBlock(pos, 0) && pos.closerToCenterThan(caller.getEyePosition(), 6)) {
                 result = level.getBlockEntity(pos) instanceof CallSignEntity sign
-                    ? TemporaryTrains.call(server, caller, sign) : "unbound";
+                    ? TemporaryTrains.call(server, caller, pos, sign.track()) : "unbound";
             }
             caller.displayClientMessage(Component.translatable("skyrail_on_call." + result), true);
         }

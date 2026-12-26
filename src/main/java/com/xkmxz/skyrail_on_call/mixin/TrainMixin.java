@@ -4,7 +4,7 @@ package com.xkmxz.skyrail_on_call.mixin;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.graph.TrackGraph;
-import com.xkmxz.skyrail_on_call.TemporaryTrain;
+import com.xkmxz.skyrail_on_call.train.TemporaryTrain;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;

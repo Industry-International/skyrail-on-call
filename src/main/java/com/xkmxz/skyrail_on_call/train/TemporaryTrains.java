@@ -1,4 +1,4 @@
-package com.xkmxz.skyrail_on_call;
+package com.xkmxz.skyrail_on_call.train;
 
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.Create;
@@ -6,6 +6,7 @@ import com.simibubi.create.content.trains.entity.AddTrainPacket;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.RemoveTrainPacket;
 import com.simibubi.create.content.trains.entity.Train;
+import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.mixin.CarriageAccess;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,7 +21,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
 
-final class TemporaryTrains {
+public final class TemporaryTrains {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     static Train find(ServerLevel level, BlockPos signPos) {
@@ -33,11 +34,18 @@ final class TemporaryTrains {
         return null;
     }
 
-    static String call(ServerLevel level, ServerPlayer caller, CallSignEntity sign) {
-        if (find(level, sign.getBlockPos()) != null) {
+    public static boolean hasTrain(ServerLevel level, BlockPos signPos) {
+        return find(level, signPos) != null;
+    }
+
+    public static boolean canPlaceOnTrack(ServerLevel level, BlockPos track) {
+        return TrainPlacement.resolve(level, track) != null;
+    }
+
+    public static String call(ServerLevel level, ServerPlayer caller, BlockPos signPos, BlockPos track) {
+        if (find(level, signPos) != null) {
             return "already_called";
         }
-        BlockPos track = sign.track();
         if (track == null) {
             return "unbound";
         }
@@ -68,7 +76,7 @@ final class TemporaryTrains {
 
         try {
             train.name = Component.translatable("skyrail_on_call.train");
-            data(train).skyrail$station(GlobalPos.of(level.dimension(), sign.getBlockPos()));
+            data(train).skyrail$station(GlobalPos.of(level.dimension(), signPos));
             data(train).skyrail$emptySince(level.getServer().overworld().getGameTime());
             carriage.setContraption(level, template.contraption(level, placement.forward()));
             train.collectInitiallyOccupiedSignalBlocks();
@@ -80,12 +88,12 @@ final class TemporaryTrains {
             if (Create.RAILWAYS.trains.get(train.id) == train) {
                 remove(train);
             }
-            LOGGER.error("叫车牌 {} 生成列车失败", sign.getBlockPos(), error);
+            LOGGER.error("叫车牌 {} 生成列车失败", signPos, error);
             return "spawn_failed";
         }
     }
 
-    static void tick(ServerTickEvent.Post event) {
+    public static void tick(ServerTickEvent.Post event) {
         long now = event.getServer().overworld().getGameTime();
         long emptyTimeoutTicks = Config.emptyTimeoutTicks();
         List<Train> expired = new ArrayList<>();

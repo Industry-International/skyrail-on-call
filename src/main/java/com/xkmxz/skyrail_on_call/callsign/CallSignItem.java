@@ -1,6 +1,7 @@
-package com.xkmxz.skyrail_on_call;
+package com.xkmxz.skyrail_on_call.callsign;
 
 import com.simibubi.create.content.trains.track.ITrackBlock;
+import com.xkmxz.skyrail_on_call.train.TemporaryTrains;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
@@ -60,10 +61,10 @@ final class CallSignItem extends BlockItem {
                 || sign.distSqr(track) > limit * limit) {
                 return reject(context, "selection_out_of_range");
             }
-            if (TemporaryTrains.find(level, sign) != null) {
+            if (TemporaryTrains.hasTrain(level, sign)) {
                 return reject(context, "already_called");
             }
-            if (TrainPlacement.resolve(level, track) == null) {
+            if (!TemporaryTrains.canPlaceOnTrack(level, track)) {
                 return reject(context, "invalid_track");
             }
         }

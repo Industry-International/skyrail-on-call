@@ -1,4 +1,4 @@
-package com.xkmxz.skyrail_on_call;
+package com.xkmxz.skyrail_on_call.callsign;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -7,18 +7,18 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
-final class CallSignEntity extends BlockEntity {
+public final class CallSignEntity extends BlockEntity {
     private BlockPos track;
 
     CallSignEntity(BlockPos pos, BlockState state) {
-        super(Skyrail_on_call.CALL_SIGN_ENTITY.get(), pos, state);
+        super(CallSigns.CALL_SIGN_ENTITY.get(), pos, state);
     }
 
-    BlockPos track() {
+    public BlockPos track() {
         return track;
     }
 
-    void bind(BlockPos pos) {
+    public void bind(BlockPos pos) {
         track = pos.immutable();
         setChanged();
     }

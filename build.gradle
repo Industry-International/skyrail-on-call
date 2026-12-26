@@ -26,12 +26,19 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
+sourceSets {
+    devClient {
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+
 neoForge {
     version = project.neo_version
 
     runs {
         client {
             client()
+            sourceSet = sourceSets.devClient
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
@@ -67,6 +74,8 @@ neoForge {
 sourceSets.main.resources { srcDir 'src/generated/resources' }
 
 configurations {
+    devClientRuntimeClasspath.extendsFrom runtimeClasspath
+
     nestedCompileDistributions {
         canBeConsumed = false
         transitive = false
@@ -107,7 +116,7 @@ dependencies {
 
     runtimeOnly files('libs/[Xaero的小地图] xaerominimap-neoforge-1.21.1-26.5.0.jar')
     runtimeOnly files('libs/[Xaero的世界地图] xaeroworldmap-neoforge-1.21.1-1.46.0.jar')
-    runtimeOnly files('libs/[输入法冲突修复] IMBlocker-5.5.4-neoforge+1.20.6-1.21.8.jar')
+    devClientRuntimeOnly files('libs/[输入法冲突修复] IMBlocker-5.5.4-neoforge+1.20.6-1.21.8.jar')
 }
 
 var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {

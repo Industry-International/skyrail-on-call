@@ -1,6 +1,7 @@
-package com.xkmxz.skyrail_on_call;
+package com.xkmxz.skyrail_on_call.callsign;
 
 import com.mojang.brigadier.context.CommandContext;
+import com.xkmxz.skyrail_on_call.train.TemporaryTrains;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
@@ -9,10 +10,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
-final class CallSignCommands {
+public final class CallSignCommands {
     static final int MAX_BIND_DISTANCE = 16;
 
-    static void register(RegisterCommandsEvent event) {
+    public static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("skyrail")
             .requires(source -> source.hasPermission(2))
             .then(Commands.literal("bind")
@@ -30,12 +31,12 @@ final class CallSignCommands {
             source.sendFailure(Component.translatable("skyrail_on_call.no_sign"));
             return 0;
         }
-        if (TemporaryTrains.find(level, signPos) != null) {
+        if (TemporaryTrains.hasTrain(level, signPos)) {
             source.sendFailure(Component.translatable("skyrail_on_call.already_called"));
             return 0;
         }
         if (signPos.distSqr(track) > MAX_BIND_DISTANCE * MAX_BIND_DISTANCE
-            || TrainPlacement.resolve(level, track) == null) {
+            || !TemporaryTrains.canPlaceOnTrack(level, track)) {
             source.sendFailure(Component.translatable("skyrail_on_call.invalid_track"));
             return 0;
         }

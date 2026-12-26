@@ -1,4 +1,4 @@
-package com.xkmxz.skyrail_on_call;
+package com.xkmxz.skyrail_on_call.train;
 
 import net.minecraft.core.GlobalPos;
 
