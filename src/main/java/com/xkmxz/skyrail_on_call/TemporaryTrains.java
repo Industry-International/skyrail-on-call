@@ -41,12 +41,15 @@ final class TemporaryTrains {
         if (track == null) {
             return "unbound";
         }
-        TrainPlacement placement = TrainPlacement.resolve(level, track);
+        TrainTemplate template = TrainTemplates.selected();
+        TrainPlacement placement = TrainPlacement.resolve(level, track, template);
         if (placement == null) {
             return "invalid_track";
         }
         var space = placement.space();
-        if (!level.getWorldBorder().isWithinBounds(space) || !level.noCollision(space)
+        if (!level.hasChunksAt(BlockPos.containing(space.minX, space.minY, space.minZ),
+                BlockPos.containing(space.maxX - 0.001, space.maxY, space.maxZ - 0.001))
+            || !level.getWorldBorder().isWithinBounds(space) || !level.noCollision(space)
             || !level.getEntities((net.minecraft.world.entity.Entity) null, space, entity -> !entity.isSpectator()).isEmpty()) {
             return "obstructed";
         }
@@ -57,8 +60,8 @@ final class TemporaryTrains {
         if (carriage.isOnIncompatibleTrack()) {
             return "invalid_track";
         }
-        Vec3 start = Vec3.atBottomCenterOf(track.relative(placement.forward(), 1));
-        Vec3 end = Vec3.atBottomCenterOf(track.relative(placement.forward(), -4));
+        Vec3 start = Vec3.atBottomCenterOf(track.relative(placement.forward(), template.maxTrackOffset()));
+        Vec3 end = Vec3.atBottomCenterOf(track.relative(placement.forward(), template.minTrackOffset()));
         if (train.findCollidingTrain(level, start, end, level.dimension()) != null) {
             return "obstructed";
         }
@@ -67,7 +70,7 @@ final class TemporaryTrains {
             train.name = Component.translatable("skyrail_on_call.train");
             data(train).skyrail$station(GlobalPos.of(level.dimension(), sign.getBlockPos()));
             data(train).skyrail$emptySince(level.getServer().overworld().getGameTime());
-            carriage.setContraption(level, placement.contraption(level));
+            carriage.setContraption(level, template.contraption(level, placement.forward()));
             train.collectInitiallyOccupiedSignalBlocks();
             Create.RAILWAYS.addTrain(train);
             Create.RAILWAYS.markTracksDirty();

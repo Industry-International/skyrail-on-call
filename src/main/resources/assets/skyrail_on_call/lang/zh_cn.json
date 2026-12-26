@@ -7,6 +7,8 @@
   "skyrail_on_call.configuration.temporaryTrain.button": "临时列车",
   "skyrail_on_call.configuration.emptyTimeoutSeconds": "空置回收时间（秒）",
   "skyrail_on_call.configuration.emptyTimeoutSeconds.tooltip": "临时列车连续无人乘坐多久后回收。默认 120 秒，按每秒 20 个游戏刻计算。",
+  "skyrail_on_call.configuration.trainTemplate": "叫车列车模板",
+  "skyrail_on_call.configuration.trainTemplate.tooltip": "点击切换当前实例已安装的模板。选择只影响之后召出的列车。",
   "block.skyrail_on_call.call_sign": "叫车牌",
   "skyrail_on_call.train": "云轨应召短车",
   "skyrail_on_call.too_far": "请靠近叫车牌再试。",

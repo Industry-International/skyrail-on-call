@@ -1,15 +1,38 @@
 package com.xkmxz.skyrail_on_call.client;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.TrainTemplates;
+import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
+import net.neoforged.neoforge.client.gui.ConfigurationScreen.ConfigurationSectionScreen.Element;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 
 @Mod(value = Skyrail_on_call.ID, dist = Dist.CLIENT)
 public final class ClientConfig {
     public ClientConfig(ModContainer container) {
-        container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
+        container.registerExtensionPoint(IConfigScreenFactory.class,
+            (mod, parent) -> new ConfigurationScreen(mod, parent, (context, key, original) -> {
+                if (!TrainTemplates.CONFIG_KEY.equals(key) || original == null
+                    || !(original.widget() instanceof EditBox templateId)) {
+                    return original;
+                }
+                var choices = TrainTemplates.choices();
+                String selected = templateId.getValue();
+                var button = CycleButton.<String>builder(id -> Component.literal(choices.get(id)))
+                    .withValues(choices.keySet())
+                    .withInitialValue(choices.containsKey(selected) ? selected : choices.keySet().iterator().next())
+                    .withTooltip(id -> Tooltip.create(Component.empty().append(original.tooltip())
+                        .append("\n").append(id)))
+                    .displayOnlyValue()
+                    .create(0, 0, templateId.getWidth(), templateId.getHeight(), original.name(),
+                        (widget, id) -> templateId.setValue(id));
+                return new Element(original.name(), original.tooltip(), button);
+            }));
     }
 }

@@ -2,26 +2,17 @@ plugins {
     id 'java-library'
     id 'maven-publish'
     id 'idea'
-    id 'net.neoforged.moddev' version '2.0.151'
+    id 'net.neoforged.moddev' version '2.0.149'
 }
 
 version = mod_version
 group = mod_group_id
 
-
-def projectDirectory = layout.projectDirectory
-def localLibraries = projectDirectory.dir('libs')
-
-// 本地缓存存在时，仅从这里解析对应版本的 NeoForge。
-def neoForgeCache = localLibraries.dir('neo-mirror')
-if (neoForgeCache.file("net/neoforged/neoforge/${neo_version}/neoforge-${neo_version}.module").asFile.isFile()) {
-    repositories {
-        exclusiveContent {
-            forRepository {
-                maven { url = neoForgeCache.asFile.toURI() }
-            }
-            filter { includeVersion('net.neoforged', 'neoforge', neo_version) }
-        }
+repositories {
+    mavenLocal()
+    maven {
+        url = uri('libs/neo-mirror')
+        content { includeVersion 'net.neoforged', 'neoforge', neo_version }
     }
 }
 
@@ -35,24 +26,34 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
-// 开发客户端和服务端共用项目的 run 目录。
 neoForge {
     version = project.neo_version
 
     runs {
         client {
             client()
-            // 地图和输入法修复仅用于开发客户端。
-            project.dependencies.add(additionalRuntimeClasspathConfiguration.name, files(
-                localLibraries.file('[Xaero的世界地图] xaeroworldmap-neoforge-1.21.1-1.46.0.jar'),
-                localLibraries.file('[Xaero的小地图] xaerominimap-neoforge-1.21.1-26.5.0.jar'),
-                localLibraries.file('[输入法冲突修复] IMBlocker-5.5.4-neoforge+1.20.6-1.21.8.jar')
-            ))
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
         server {
             server()
             programArgument '--nogui'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        gameTestServer {
+            type = "gameTestServer"
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        data {
+            data()
+            programArguments.addAll '--mod', project.mod_id, '--all', '--output', file('src/generated/resources/').getAbsolutePath(), '--existing', file('src/main/resources/').getAbsolutePath()
+        }
+
+        configureEach {
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.DEBUG
         }
     }
 
@@ -63,92 +64,84 @@ neoForge {
     }
 }
 
+sourceSets.main.resources { srcDir 'src/generated/resources' }
 
-// 优先使用项目 libs 中的整合包依赖。
-def tongdaJar = providers.provider {
-    def jar = localLibraries.file('tongdarailway-1.1.6-mc21.1-skyexplorer.7.jar').asFile
-    if (!jar.isFile()) {
-        throw new GradleException("缺少通达铁路定制 JAR，请复制到 ${jar}")
+configurations {
+    nestedCompileDistributions {
+        canBeConsumed = false
+        transitive = false
     }
-    jar
 }
 
-def createDirectory = providers.gradleProperty('skyExplorerModsDir')
-    .orElse(providers.environmentVariable('SKYEXPLORER_MODS_DIR'))
-    .map { projectDirectory.dir(it) }
-    .orElse(localLibraries)
-
-def createJar = createDirectory.map { directory ->
-    def jars = directory.asFile.listFiles()?.findAll {
-        it.isFile() && it.name.endsWith('create-1.21.1-6.0.10.jar')
-    } ?: []
-    if (jars.size() != 1) {
-        throw new GradleException("请在 ${directory.asFile} 中放置唯一一份 Create 6.0.10 JAR。")
-    }
-    jars.first()
-}
-
-// 编译时读取 Create 内嵌库，开发运行时由 NeoForge 自行加载。
-def extractCreateLibraries = tasks.register('extractCreateLibraries', Sync) {
-    from(zipTree(createJar)) {
-        include 'META-INF/jarjar/*.jar'
+// Create 运行时由 NeoForge 加载内嵌库，编译时由 Gradle 解包。
+def extractNestedCompileLibraries = tasks.register('extractNestedCompileLibraries', Sync) {
+    from(configurations.nestedCompileDistributions.elements.map { artifacts ->
+        artifacts.collect { zipTree(it.asFile) }
+    }) {
+        include 'META-INF/jarjar/Registrate-*.jar', 'META-INF/jarjar/ponder-*.jar', 'META-INF/jarjar/flywheel-neoforge-*.jar'
         eachFile { path = name }
         includeEmptyDirs = false
     }
-    into layout.buildDirectory.dir('create-libraries')
+    into layout.buildDirectory.dir('compile-dependencies/nested')
 }
 
 dependencies {
-    implementation files(tongdaJar, createJar)
-    // 云海浮陆的辅助模组仅在开发运行时加载。
-    runtimeOnly fileTree(localLibraries) {
-        include 'integrated_api-*.jar', 'integrated_villages-*.jar', 'lithostitched-*.jar',
-                'moonlight-*.jar', '*DungeonsArise-*.jar', '*supplementaries-*.jar',
-                'Terralith_*.jar', 'sky-cloudgate-*.jar'
-    }
-    compileOnly files(extractCreateLibraries).asFileTree.matching {
-        include '*.jar'
-    }
+    implementation files('libs/tongdarailway-1.1.6-mc21.1-skyexplorer.7.jar')
+    implementation files('libs/[机械动力] create-1.21.1-6.0.10.jar')
+    add('nestedCompileDistributions', files('libs/[机械动力] create-1.21.1-6.0.10.jar'))
+    compileOnly files(
+        extractNestedCompileLibraries.map { new File(it.destinationDir, 'Registrate-MC1.21-1.3.0+67.jar') },
+        extractNestedCompileLibraries.map { new File(it.destinationDir, 'ponder-neoforge-1.0.82+mc1.21.1.jar') },
+        extractNestedCompileLibraries.map { new File(it.destinationDir, 'flywheel-neoforge-1.21.1-1.0.6.jar') }
+    )
+
+    // 云海浮陆与通达铁路世界生成的开发运行依赖。
+    runtimeOnly files('libs/sky-cloudgate-1.0.0.jar')
+    runtimeOnly files('libs/integrated_api-neoforge-1.21.1-1.8.0.jar')
+    runtimeOnly files('libs/integrated_villages-1.3.3+1.21.1-neoforge.jar')
+    runtimeOnly files('libs/lithostitched-1.7.13-neoforge-21.1.jar')
+    runtimeOnly files('libs/moonlight-1.21.1-3.7.2-neoforge.jar')
+    runtimeOnly files('libs/[地牢浮现之时] DungeonsArise-1.21.1-2.1.67-release.jar')
+    runtimeOnly files('libs/[锦致装饰] supplementaries-1.21.1-4.0.1-neoforge.jar')
+    runtimeOnly files('libs/Terralith_1.21.x_v2.6.2.jar')
+
+    runtimeOnly files('libs/[Xaero的小地图] xaerominimap-neoforge-1.21.1-26.5.0.jar')
+    runtimeOnly files('libs/[Xaero的世界地图] xaeroworldmap-neoforge-1.21.1-1.46.0.jar')
+    runtimeOnly files('libs/[输入法冲突修复] IMBlocker-5.5.4-neoforge+1.20.6-1.21.8.jar')
 }
 
-// 使用 gradle.properties 生成模组元数据。
-def generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
+var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
     filteringCharset = 'UTF-8'
-    def metadata = [
-        minecraft_version_range: minecraft_version_range,
-        neo_version_range: neo_version_range,
-        loader_version_range: loader_version_range,
-        mod_id: mod_id,
-        mod_name: mod_name,
-        mod_license: mod_license,
-        mod_version: mod_version,
-        mod_authors: mod_authors,
-        mod_description: mod_description
-    ]
-    inputs.properties metadata
-    expand metadata
-    from 'src/main/templates'
-    into layout.buildDirectory.dir('generated/modMetadata')
+    var replaceProperties = [minecraft_version      : minecraft_version,
+                             minecraft_version_range: minecraft_version_range,
+                             neo_version            : neo_version,
+                             neo_version_range      : neo_version_range,
+                             loader_version_range   : loader_version_range,
+                             mod_id                 : mod_id,
+                             mod_name               : mod_name,
+                             mod_license            : mod_license,
+                             mod_version            : mod_version,
+                             mod_authors            : mod_authors,
+                             mod_description        : mod_description]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from "src/main/templates"
+    into layout.buildDirectory.dir('generated/resources/modMetadata')
 }
 
-// 构建和 IDEA 同步时自动准备模组元数据及编译依赖。
 sourceSets.main.resources.srcDir generateModMetadata
 neoForge.ideSyncTask generateModMetadata
-neoForge.ideSyncTask extractCreateLibraries
+neoForge.ideSyncTask extractNestedCompileLibraries
 
-// 发布到构建目录下的本地 Maven 仓库。
 publishing {
     publications {
         register('mavenJava', MavenPublication) {
-            artifactId = mod_id
             from components.java
         }
     }
-
     repositories {
         maven {
-            name = 'projectLocal'
-            url = layout.buildDirectory.dir('repo')
+            url = uri('repo')
         }
     }
 }
