@@ -1,4 +1,5 @@
 {
+  "itemGroup.skyrail_on_call.main": "云轨应召",
   "block.skyrail_on_call.call_sign": "叫车牌",
   "skyrail_on_call.train": "云轨应召短车",
   "skyrail_on_call.too_far": "请靠近叫车牌再试。",
