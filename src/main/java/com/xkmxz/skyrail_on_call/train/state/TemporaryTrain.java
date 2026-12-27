@@ -4,6 +4,12 @@ import java.util.UUID;
 import net.minecraft.core.GlobalPos;
 
 public interface TemporaryTrain {
+    int skyrail$stationStopSeconds();
+
+    boolean skyrail$skipStations();
+
+    void skyrail$stopPreferences(int seconds, boolean skip);
+
     UUID skyrail$claimant();
 
     void skyrail$claimant(UUID owner);

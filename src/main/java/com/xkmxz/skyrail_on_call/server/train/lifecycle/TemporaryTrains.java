@@ -287,6 +287,13 @@ public final class TemporaryTrains {
         }
     }
 
+    public static Train playerTrain(net.minecraft.server.level.ServerPlayer player) {
+        if (player.getVehicle() instanceof CarriageContraptionEntity entity && entity.getCarriage() != null) {
+            return entity.getCarriage().train;
+        }
+        return null;
+    }
+
     public static boolean hasPassengers(Train train) {
         for (var carriage : train.carriages) {
             if (!((CarriageAccess) carriage).skyrail$storedPassengers().isEmpty()) {

@@ -1,0 +1,40 @@
+package com.xkmxz.skyrail_on_call.server.train.journey;
+
+import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.server.menu.TrainSettingsMenu;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+
+public record StationInputPayload(int entityId, boolean settings) implements CustomPacketPayload {
+    private static final Type<StationInputPayload> TYPE =
+        new Type<>(ResourceLocation.fromNamespaceAndPath(Skyrail_on_call.ID, "station_input"));
+    private static final StreamCodec<RegistryFriendlyByteBuf, StationInputPayload> CODEC = StreamCodec.composite(
+        ByteBufCodecs.VAR_INT, StationInputPayload::entityId,
+        ByteBufCodecs.BOOL, StationInputPayload::settings,
+        StationInputPayload::new);
+
+    public static void register(RegisterPayloadHandlersEvent event) {
+        event.registrar("1").playToServer(TYPE, CODEC, (payload, context) -> {
+            if (context.player() instanceof ServerPlayer player) {
+                var train = DriverCruise.inputTrain(player, payload.entityId());
+                if (train != null) {
+                    if (payload.settings()) {
+                        TrainSettingsMenu.open(player, train);
+                    } else {
+                        StationStops.skip(player, train);
+                    }
+                }
+            }
+        });
+    }
+
+    @Override
+    public Type<StationInputPayload> type() {
+        return TYPE;
+    }
+}

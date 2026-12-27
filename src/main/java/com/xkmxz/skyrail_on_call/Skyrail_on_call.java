@@ -6,6 +6,10 @@ import com.xkmxz.skyrail_on_call.config.TrainNames;
 import com.xkmxz.skyrail_on_call.server.command.CallSignCommands;
 import com.xkmxz.skyrail_on_call.server.menu.ClaimMenuTypes;
 import com.xkmxz.skyrail_on_call.server.menu.ClaimSearchPayload;
+import com.xkmxz.skyrail_on_call.server.menu.TrainSettingsPayload;
+import com.xkmxz.skyrail_on_call.server.train.journey.StationInputPayload;
+import com.xkmxz.skyrail_on_call.server.train.journey.CruiseInputPayload;
+import com.xkmxz.skyrail_on_call.server.train.journey.DriverCruise;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -21,8 +25,13 @@ public final class Skyrail_on_call {
         CallSigns.register(bus);
         ClaimMenuTypes.register(bus);
         bus.addListener(ClaimSearchPayload::register);
+        bus.addListener(CruiseInputPayload::register);
+        bus.addListener(StationInputPayload::register);
+        bus.addListener(TrainSettingsPayload::register);
         NeoForge.EVENT_BUS.addListener(CallSignCommands::register);
         NeoForge.EVENT_BUS.addListener(TrainNames::load);
         NeoForge.EVENT_BUS.addListener(TemporaryTrains::tick);
+        NeoForge.EVENT_BUS.addListener(DriverCruise::tick);
+        NeoForge.EVENT_BUS.addListener(DriverCruise::reset);
     }
 }

@@ -18,6 +18,9 @@ public final class ClaimMenuTypes {
     public static final Supplier<MenuType<ClaimMenu>> MANAGEMENT =
         TYPES.register("claim_management", () -> IMenuTypeExtension.create(ClaimMenu::new));
 
+    public static final Supplier<MenuType<TrainSettingsMenu>> TRAIN_SETTINGS =
+        TYPES.register("train_settings", () -> IMenuTypeExtension.create(TrainSettingsMenu::new));
+
     public static void register(IEventBus bus) {
         TYPES.register(bus);
     }

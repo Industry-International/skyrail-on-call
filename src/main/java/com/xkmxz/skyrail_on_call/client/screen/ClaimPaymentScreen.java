@@ -25,6 +25,7 @@ public final class ClaimPaymentScreen extends AbstractContainerScreen<ClaimPayme
     public static void register(RegisterMenuScreensEvent event) {
         event.register(ClaimMenuTypes.PAYMENT.get(), ClaimPaymentScreen::new);
         event.register(ClaimMenuTypes.MANAGEMENT.get(), ClaimManagementScreen::new);
+        event.register(ClaimMenuTypes.TRAIN_SETTINGS.get(), TrainSettingsScreen::new);
     }
 
     private ClaimPaymentScreen(ClaimPaymentMenu menu, Inventory inventory, Component trainName) {

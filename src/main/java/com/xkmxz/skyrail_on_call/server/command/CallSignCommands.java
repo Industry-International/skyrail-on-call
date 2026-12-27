@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.server.command;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.tree.CommandNode;
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
@@ -20,6 +21,7 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
@@ -29,6 +31,8 @@ public final class CallSignCommands {
 
     public static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("skyrail")
+            .executes(CallSignCommands::help)
+            .then(Commands.literal("help").executes(CallSignCommands::help))
             .then(ClaimCommands.personal())
             .then(ClaimCommands.admin())
             .then(TemplateCommands.template())
@@ -56,6 +60,45 @@ public final class CallSignCommands {
                     .executes(context -> querySigns(context.getSource(), DEFAULT_QUERY_RADIUS))
                     .then(Commands.argument("radius", IntegerArgumentType.integer(1, MAX_QUERY_RADIUS))
                         .executes(context -> querySigns(context.getSource(), IntegerArgumentType.getInteger(context, "radius")))))));
+    }
+
+    private static int help(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        CommandNode<CommandSourceStack> skyrail = source.getServer().getCommands().getDispatcher()
+            .getRoot().getChild("skyrail");
+        source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.help.title"), false);
+        sendHelp(source, "help", "/skyrail help");
+        if (skyrail.getChild("claims").canUse(source)) {
+            sendHelp(source, "claims", "/skyrail claims [search]");
+        }
+        if (skyrail.getChild("claimadmin").canUse(source)) {
+            sendHelp(source, "claimadmin", "/skyrail claimadmin [search <query>]");
+            sendHelp(source, "claimadmin_add", "/skyrail claimadmin add <player> <train UUID>");
+        }
+        if (skyrail.getChild("spawn").canUse(source) && source.getEntity() instanceof ServerPlayer) {
+            sendHelp(source, "spawn", "/skyrail spawn [radius]", TemporaryTrains.MAX_SPAWN_RADIUS);
+        }
+        if (skyrail.getChild("clear").canUse(source)) {
+            sendHelp(source, "clear", "/skyrail clear <radius>");
+        }
+        if (skyrail.getChild("query").canUse(source)) {
+            sendHelp(source, "query_train", "/skyrail query train [radius]", DEFAULT_QUERY_RADIUS, MAX_QUERY_RADIUS);
+            sendHelp(source, "query_sign", "/skyrail query sign [radius]", DEFAULT_QUERY_RADIUS, MAX_QUERY_RADIUS);
+        }
+        if (skyrail.getChild("bind").canUse(source)) {
+            sendHelp(source, "bind", "/skyrail bind <sign x y z> <track x y z>");
+        }
+        if (skyrail.getChild("template").canUse(source)) {
+            sendHelp(source, "template", "/skyrail template import <file> [east|west|south|north]");
+        }
+        return 1;
+    }
+
+    private static void sendHelp(CommandSourceStack source, String key, String usage, Object... details) {
+        Component description = Component.translatable("skyrail_on_call.command.help." + key, details);
+        source.sendSuccess(() -> Component.literal(usage).withStyle(ChatFormatting.AQUA)
+            .append(Component.literal(" · ").withStyle(ChatFormatting.GRAY))
+            .append(description.copy().withStyle(ChatFormatting.GRAY)), false);
     }
 
     private static int bind(CommandContext<CommandSourceStack> context) {

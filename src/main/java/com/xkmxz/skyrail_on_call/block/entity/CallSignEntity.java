@@ -1,7 +1,9 @@
 package com.xkmxz.skyrail_on_call.block.entity;
 
 import com.xkmxz.skyrail_on_call.block.CallSigns;
+import com.xkmxz.skyrail_on_call.server.callsign.BoundCallStops;
 import javax.annotation.Nonnull;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -21,8 +23,38 @@ public final class CallSignEntity extends BlockEntity {
     }
 
     public void bind(BlockPos pos) {
+        if (level instanceof ServerLevel server) {
+            BoundCallStops.remove(server, this);
+        }
         track = pos.immutable();
+        if (level instanceof ServerLevel server) {
+            BoundCallStops.add(server, this);
+        }
         setChanged();
+    }
+
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        if (level instanceof ServerLevel server) {
+            BoundCallStops.add(server, this);
+        }
+    }
+
+    @Override
+    public void setRemoved() {
+        if (level instanceof ServerLevel server) {
+            BoundCallStops.remove(server, this);
+        }
+        super.setRemoved();
+    }
+
+    @Override
+    public void onChunkUnloaded() {
+        if (level instanceof ServerLevel server) {
+            BoundCallStops.remove(server, this);
+        }
+        super.onChunkUnloaded();
     }
 
     @Override

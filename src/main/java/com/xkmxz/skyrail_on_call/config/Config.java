@@ -11,6 +11,8 @@ public final class Config {
     private static final ModConfigSpec SPEC;
     private static final ModConfigSpec.IntValue EMPTY_TIMEOUT_SECONDS;
     private static final ModConfigSpec.DoubleValue MAX_CRUISE_SPEED;
+    public static final int MAX_STATION_STOP_SECONDS = 600;
+    private static final ModConfigSpec.IntValue STATION_STOP_SECONDS;
     private static final ModConfigSpec.IntValue CLAIM_LIMIT;
     private static final ModConfigSpec.IntValue CLAIM_COST_COUNT;
     private static final ModConfigSpec.ConfigValue<String> CLAIM_COST_ITEM;
@@ -24,9 +26,11 @@ public final class Config {
             .translation("skyrail_on_call.configuration.emptyTimeoutSeconds")
             .defineInRange("emptyTimeoutSeconds", 120, 1, Integer.MAX_VALUE);
         MAX_CRUISE_SPEED = builder
-            .comment("叫车牌列车自动巡航的最高速度，单位为格/秒。")
+            .comment("列车自动巡航的最高速度，单位为格/秒。驾驶台的五挡使用此上限。")
             .translation("skyrail_on_call.configuration.maxCruiseSpeed")
             .defineInRange("maxCruiseSpeed", 12.0, 1.0, 40.0);
+        STATION_STOP_SECONDS = builder.translation("skyrail_on_call.configuration.stationStopSeconds")
+            .defineInRange("stationStopSeconds", 30, 1, MAX_STATION_STOP_SECONDS);
         TRAIN_TEMPLATE = builder
             .comment("叫车时使用的列车模板 ID，对应 train_templates/imported 下的 NBT 文件名。启动时会补写缺失的 default.nbt。")
             .translation("skyrail_on_call.configuration.trainTemplate")
@@ -59,6 +63,10 @@ public final class Config {
 
     public static double maxCruiseSpeed() {
         return MAX_CRUISE_SPEED.get() / 20;
+    }
+
+    public static int stationStopSeconds() {
+        return STATION_STOP_SECONDS.get();
     }
 
     public static int claimLimit() {

@@ -5,6 +5,10 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.signal.SignalBoundary;
+import com.simibubi.create.content.trains.station.GlobalStation;
+import com.xkmxz.skyrail_on_call.server.callsign.BoundCallStops;
+import javax.annotation.Nullable;
+import net.minecraft.network.chat.Component;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainPlacement;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
@@ -24,7 +28,10 @@ public final class CallJourney {
     private static final double MIN_ACCELERATION = 0.001;
     private static final int APPROACH_TIMEOUT = 20 * 120;
 
-    private record TrackAhead(double clearDistance, double distanceToCurve) {}
+    enum StopReason { NONE, SIGNAL, TRAIN, JUNCTION, TRACK_END, UNLOADED, BORDER, PORTAL, NO_TRACK, REVERSING }
+
+    private record TrackAhead(double clearDistance, double distanceToCurve, StopReason reason,
+                              StationStops.Stop stop) {}
 
     public static boolean connects(ServerLevel level, TrainPlacement start, TrainPlacement stop, int distance) {
         if (start.graph() != stop.graph() || start.forward() != stop.forward()) {
@@ -35,7 +42,7 @@ public final class CallJourney {
         Vec3 initial = point.getPosition(graph);
         Vec3 axis = Vec3.atLowerCornerOf(stop.forward().getNormal());
         for (int step = 1; step <= Math.abs(distance); step++) {
-            if (!advance(graph, point, Integer.signum(distance), null)) {
+            if (advance(graph, point, Integer.signum(distance), null) != StopReason.NONE) {
                 return false;
             }
             Vec3 position = point.getPosition(graph);
@@ -71,6 +78,7 @@ public final class CallJourney {
                     double remaining = distanceToStop(train, journey);
                     if (remaining <= EPSILON) {
                         drive(train, 0);
+                        StationStops.of(train).leaveOrigin(Vec3.atBottomCenterOf(journey.stop()), journey.direction());
                         change(journey, occupied ? Phase.CRUISE : Phase.WAITING, now);
                         var owner = train.owner;
                         var caller = owner == null ? null : server.getPlayerList().getPlayer(owner);
@@ -99,7 +107,8 @@ public final class CallJourney {
                 var front = front(train, journey.direction());
                 ServerLevel level = front.node1 == null ? null : server.getLevel(front.node1.getLocation().getDimension());
                 if (level != null && train.graph != null && !train.derailed) {
-                    cruise(train, level, journey.direction(), Double.POSITIVE_INFINITY, Config.maxCruiseSpeed());
+                    cruise(train, level, journey.direction(), Double.POSITIVE_INFINITY, Config.maxCruiseSpeed(),
+                        StationStops.of(train));
                 } else {
                     drive(train, 0);
                 }
@@ -124,19 +133,54 @@ public final class CallJourney {
             .dot(Vec3.atLowerCornerOf(journey.axis().getNormal())) * journey.direction();
     }
 
-    private static void cruise(Train train, ServerLevel level, int direction, double remaining, double speedLimit) {
+    static StopReason driveFromCab(Train train, ServerLevel level, int direction, double speedLimit) {
+        if (train.graph == null || train.derailed || front(train, direction).edge == null) {
+            drive(train, 0);
+            return StopReason.NO_TRACK;
+        }
+        if (train.speed * direction < 0) {
+            double slowing = Math.max(0, Math.abs(train.speed) - acceleration(train));
+            StopReason reason = cruise(train, level, -direction, Double.POSITIVE_INFINITY, slowing);
+            return reason == StopReason.NONE ? StopReason.REVERSING : reason;
+        }
+        double slowing = Math.abs(train.speed) - acceleration(train);
+        StopReason reason = cruise(train, level, direction, Double.POSITIVE_INFINITY, Math.max(speedLimit, slowing),
+            StationStops.of(train));
+        if (train.speed != 0 && train.currentStation != null) {
+            train.leaveStation();
+        }
+        return reason;
+    }
+
+    private static StopReason cruise(Train train, ServerLevel level, int direction, double remaining, double speedLimit) {
+        return cruise(train, level, direction, remaining, speedLimit, null);
+    }
+
+    private static StopReason cruise(Train train, ServerLevel level, int direction, double remaining, double speedLimit,
+                                     @Nullable StationStops stops) {
+        if (stops != null && front(train, direction).edge != null
+            && stops.waiting(train, level, direction, front(train, direction).getPosition(train.graph))) {
+            drive(train, 0);
+            return StopReason.NONE;
+        }
         double acceleration = acceleration(train);
         double nextSpeed = Math.min(speedLimit, Math.abs(train.speed) + acceleration);
         double lookAhead = Math.clamp(nextSpeed * nextSpeed / (2 * acceleration) + nextSpeed + SCOUT_STEP,
             MIN_LOOK_AHEAD, MAX_LOOK_AHEAD);
-        TrackAhead ahead = scanTrack(train, level, direction, lookAhead);
+        TrackAhead ahead = scanTrack(train, level, direction, lookAhead,
+            stops != null && !StationStops.skips(train) ? stops : null);
         double available = Math.min(remaining, ahead.clearDistance());
+        if (stops != null) {
+            available = Math.min(available, stops.limit(train, level, ahead.stop(), available));
+        }
         double target = Math.min(speedLimit, Math.min(available, brakingLimit(acceleration, available, 0)));
         if (ahead.distanceToCurve() < Double.POSITIVE_INFINITY) {
             double turnSpeed = Math.min(speedLimit, train.maxTurnSpeed());
             target = Math.min(target, brakingLimit(acceleration, ahead.distanceToCurve(), turnSpeed));
         }
-        drive(train, direction * Math.min(nextSpeed, target));
+        double speed = Math.min(nextSpeed, target);
+        drive(train, direction * speed);
+        return speed == 0 ? ahead.reason() : StopReason.NONE;
     }
 
     private static double acceleration(Train train) {
@@ -149,10 +193,12 @@ public final class CallJourney {
         return Math.sqrt(base * base + 2 * acceleration * distance) - acceleration;
     }
 
-    private static TrackAhead scanTrack(Train train, ServerLevel level, int direction, double lookAhead) {
+    private static TrackAhead scanTrack(Train train, ServerLevel level, int direction, double lookAhead,
+                                        @Nullable StationStops stops) {
         TravellingPoint front = front(train, direction);
         if (front.edge == null || front.edge.isInterDimensional()) {
-            return new TrackAhead(0, Double.POSITIVE_INFINITY);
+            return new TrackAhead(0, Double.POSITIVE_INFINITY,
+                front.edge == null ? StopReason.NO_TRACK : StopReason.PORTAL, null);
         }
         TravellingPoint scout = copy(front);
         TravellingPoint rear = direction > 0 ? train.carriages.getLast().getTrailingPoint()
@@ -160,26 +206,85 @@ public final class CallJourney {
         double curve = front.edge.isTurn() || (rear.edge != null && rear.edge.isTurn())
             ? 0 : Double.POSITIVE_INFINITY;
         double clear = 0;
+        StopReason reason = StopReason.NONE;
+        StationStops.Stop stop = null;
         while (clear < lookAhead) {
             Vec3 from = scout.getPosition(train.graph);
-            if (!advance(train.graph, scout, direction * SCOUT_STEP, train)) {
+            StationStops.Stop[] found = {null};
+            reason = advance(train.graph, scout, direction * SCOUT_STEP, train,
+                stops == null || stop != null ? null : (offset, edgePoint) -> {
+                    if (edgePoint.getFirst() instanceof GlobalStation station
+                        && station.canApproachFrom(edgePoint.getSecond().getSecond())) {
+                        var edge = scout.edge;
+                        Vec3 at = edge.getPosition(train.graph, station.getLocationOn(edge) / edge.getLength());
+                        var candidate = new StationStops.Stop(at, Component.literal(station.name), from.distanceTo(at));
+                        if (stops.accepts(candidate)) {
+                            found[0] = candidate;
+                        }
+                    }
+                    return false;
+                });
+            if (reason != StopReason.NONE) {
                 break;
             }
             Vec3 to = scout.getPosition(train.graph);
-            if (!level.hasChunkAt(BlockPos.containing(to))
-                || !level.getWorldBorder().isWithinBounds(BlockPos.containing(to))
-                || train.findCollidingTrain(level, from, to, level.dimension()) != null) {
+            BlockPos position = BlockPos.containing(to);
+            if (!level.hasChunkAt(position)) {
+                reason = StopReason.UNLOADED;
+                break;
+            }
+            if (!level.getWorldBorder().isWithinBounds(position)) {
+                reason = StopReason.BORDER;
+                break;
+            }
+            if (train.findCollidingTrain(level, from, to, level.dimension()) != null) {
+                reason = StopReason.TRAIN;
                 break;
             }
             if (scout.edge.isTurn()) {
                 curve = Math.min(curve, clear);
             }
+            if (stops != null && stop == null) {
+                StationStops.Stop sign = boundStop(level, from, to);
+                if (sign != null && stops.accepts(sign)
+                    && (found[0] == null || sign.distance() < found[0].distance())) {
+                    found[0] = sign;
+                }
+                if (found[0] != null) {
+                    var candidate = found[0];
+                    stop = new StationStops.Stop(candidate.position(), candidate.name(), clear + candidate.distance());
+                }
+            }
             clear += SCOUT_STEP;
         }
-        return new TrackAhead(clear, curve);
+        return new TrackAhead(clear, curve, reason, stop);
     }
 
-    private static TravellingPoint front(Train train, int direction) {
+    private static StationStops.Stop boundStop(ServerLevel level, Vec3 from, Vec3 to) {
+        Vec3 movement = to.subtract(from);
+        double lengthSquared = movement.lengthSqr();
+        if (lengthSquared <= 1e-9) {
+            return null;
+        }
+        for (BlockPos track : BlockPos.betweenClosed(BlockPos.containing(from.add(0, -1, 0)),
+            BlockPos.containing(to.add(0, -1, 0)))) {
+            if (!BoundCallStops.contains(level, track)
+                || !(level.getBlockState(track).getBlock() instanceof com.simibubi.create.content.trains.track.ITrackBlock rail)) {
+                continue;
+            }
+            Vec3 center = Vec3.atBottomCenterOf(track).add(0,
+                1 + rail.getElevationAtCenter(level, track, level.getBlockState(track)), 0);
+            double progress = center.subtract(from).dot(movement) / lengthSquared;
+            if (progress >= -1e-5 && progress <= 1.00001
+                && from.add(movement.scale(progress)).distanceToSqr(center) < 0.01) {
+                return new StationStops.Stop(center, Component.translatable("skyrail_on_call.station.call_sign"),
+                    Math.max(0, progress * Math.sqrt(lengthSquared)));
+            }
+        }
+        return null;
+    }
+
+    static TravellingPoint front(Train train, int direction) {
         return direction > 0 ? train.carriages.getFirst().getLeadingPoint()
             : train.carriages.getLast().getTrailingPoint();
     }
@@ -188,25 +293,42 @@ public final class CallJourney {
         return new TravellingPoint(point.node1, point.node2, point.edge, point.position, point.upsideDown);
     }
 
-    private static boolean advance(TrackGraph graph, TravellingPoint scout, double distance, Train train) {
-        boolean[] junction = {false};
+    private static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, Train train) {
+        return advance(graph, scout, distance, train, null);
+    }
+
+    private static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, Train train,
+                                      @Nullable TravellingPoint.IEdgePointListener stations) {
+        StopReason[] reason = {StopReason.NONE};
         double travelled = scout.travel(graph, distance, (trackGraph, options) -> {
             // Create 仅在存在多个分支时调用选择器，自动驾驶在此停车。
-            junction[0] = true;
+            reason[0] = StopReason.JUNCTION;
             return options.getSecond().getFirst();
         }, (offset, edgePoint) -> {
             if (train == null || !(edgePoint.getFirst() instanceof SignalBoundary signal)) {
-                return false;
+                return stations != null && stations.test(offset, edgePoint);
             }
             var toward = edgePoint.getSecond().getSecond();
             var group = Create.RAILWAYS.signalEdgeGroups.get(signal.getGroup(toward));
-            return !signal.canNavigateVia(toward) || signal.isForcedRed(toward)
+            boolean blocked = !signal.canNavigateVia(toward) || signal.isForcedRed(toward)
                 || group == null || group.isOccupiedUnless(train);
-        }, scout.ignoreTurns(), portal -> true);
-        return !junction[0] && !scout.blocked && Math.abs(travelled - distance) <= EPSILON;
+            if (blocked && reason[0] == StopReason.NONE) {
+                reason[0] = StopReason.SIGNAL;
+            }
+            return blocked;
+        }, scout.ignoreTurns(), portal -> {
+            if (reason[0] == StopReason.NONE) {
+                reason[0] = StopReason.PORTAL;
+            }
+            return true;
+        });
+        if (reason[0] != StopReason.NONE) {
+            return reason[0];
+        }
+        return scout.blocked || Math.abs(travelled - distance) > EPSILON ? StopReason.TRACK_END : StopReason.NONE;
     }
 
-    private static void drive(Train train, double speed) {
+    static void drive(Train train, double speed) {
         train.speed = speed;
         train.targetSpeed = speed;
         train.manualTick = true;
