@@ -31,6 +31,7 @@ public final class CallSignCommands {
         event.getDispatcher().register(Commands.literal("skyrail")
             .then(ClaimCommands.personal())
             .then(ClaimCommands.admin())
+            .then(TemplateCommands.template())
             .then(Commands.literal("bind")
                 .requires(source -> source.hasPermission(2))
                 .then(Commands.argument("sign", BlockPosArgument.blockPos())

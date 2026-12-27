@@ -58,6 +58,9 @@ public final class TemporaryTrains {
             return "already_called";
         }
         TrainTemplate template = TrainTemplates.selected();
+        if (template == null) {
+            return "invalid_template";
+        }
         if (track != null) {
             return dispatch(level, caller, signPos, track, template);
         }
@@ -126,6 +129,9 @@ public final class TemporaryTrains {
             return "command.no_track";
         }
         TrainTemplate template = TrainTemplates.selected();
+        if (template == null) {
+            return "invalid_template";
+        }
         boolean obstructed = false;
         for (BlockPos track : tracks) {
             TrainPlacement placement = TrainPlacement.resolve(level, track, template);

@@ -28,7 +28,7 @@ public final class Config {
             .translation("skyrail_on_call.configuration.maxCruiseSpeed")
             .defineInRange("maxCruiseSpeed", 12.0, 1.0, 40.0);
         TRAIN_TEMPLATE = builder
-            .comment("叫车时使用的列车模板 ID，对应 train_templates 下的 JSON 文件名。")
+            .comment("叫车时使用的列车模板 ID，对应 train_templates/imported 下的 NBT 文件名。启动时会补写缺失的 default.nbt。")
             .translation("skyrail_on_call.configuration.trainTemplate")
             .define(TrainTemplates.CONFIG_KEY, TrainTemplates.DEFAULT_ID, TrainTemplates::validId);
         builder.pop();

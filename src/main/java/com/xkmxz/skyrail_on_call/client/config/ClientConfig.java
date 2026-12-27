@@ -24,6 +24,9 @@ public final class ClientConfig {
                     return original;
                 }
                 var choices = TrainTemplates.choices();
+                if (choices.isEmpty()) {
+                    return original;
+                }
                 String selected = templateId.getValue();
                 Component name = Objects.requireNonNullElseGet(original.name(),
                     () -> Component.translatable("skyrail_on_call.configuration.trainTemplate"));

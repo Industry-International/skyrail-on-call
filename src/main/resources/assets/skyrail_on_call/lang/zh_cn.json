@@ -1,4 +1,7 @@
 {
+  "skyrail_on_call.template.invalid_front": "车头方向须为 east、west、south 或 north。",
+  "skyrail_on_call.template.failed": "列车蓝图导入失败：%s",
+  "skyrail_on_call.template.imported": "已导入模板「%s」。蓝图车头 %s，转向架间距 %s 格，车身长×高×宽 %s×%s×%s 格，座椅 %s 个。",
   "skyrail_on_call.configuration.trainClaims": "列车认领",
   "skyrail_on_call.configuration.trainClaims.button": "列车认领",
   "skyrail_on_call.configuration.claimLimit": "每人可认领列车上限",
@@ -70,6 +73,7 @@
   "skyrail_on_call.selection_out_of_range": "请在所选轨道的同一维度、16 格以内放置叫车牌。",
   "skyrail_on_call.selection_tooltip": "已选轨道：%s（%s）",
   "skyrail_on_call.selection_hint": "手持叫车牌，右键 Create 铁轨选轨",
+  "skyrail_on_call.invalid_template": "没有可用的列车模板，请检查服务端 train_templates/imported/ 下的蓝图文件。",
   "skyrail_on_call.spawn_failed": "列车生成失败，请联系管理员查看服务端日志。",
   "skyrail_on_call.command.no_track": "范围内没有适合生成列车的已加载轨道。",
   "skyrail_on_call.command.spawned": "已生成临时列车。",

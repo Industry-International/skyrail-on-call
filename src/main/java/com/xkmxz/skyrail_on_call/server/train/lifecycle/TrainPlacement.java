@@ -25,7 +25,8 @@ public record TrainPlacement(TrackGraph graph, Direction forward, BlockPos ancho
     private static final double EPSILON = 0.001;
 
     static TrainPlacement resolve(ServerLevel level, BlockPos trackPos) {
-        return resolve(level, trackPos, TrainTemplates.selected());
+        TrainTemplate template = TrainTemplates.selected();
+        return template == null ? null : resolve(level, trackPos, template);
     }
 
     static TrainPlacement resolve(ServerLevel level, BlockPos trackPos, TrainTemplate template) {
