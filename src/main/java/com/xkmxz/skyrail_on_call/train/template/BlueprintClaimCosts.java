@@ -23,6 +23,11 @@ public final class BlueprintClaimCosts {
     }
 
     public static void save(String id, boolean custom, String item, String count) throws IOException {
+        write(id, cost(id, custom, item, count));
+    }
+
+    @Nullable
+    public static JsonObject cost(String id, boolean custom, String item, String count) {
         if (!TrainTemplates.validId(id)) throw new IllegalArgumentException("Invalid template ID");
         JsonObject cost = null;
         if (custom) {
@@ -35,7 +40,36 @@ public final class BlueprintClaimCosts {
             }
             StylePacks.claimCost(cost, id);
         }
-        write(id, cost);
+        return cost;
+    }
+
+    public static synchronized void saveBlueprint(Path source, String id, net.minecraft.core.Direction front,
+                                                  boolean replace, boolean custom, String item, String count) throws IOException {
+        JsonObject next = cost(id, custom, item, count);
+        Path target = TrainTemplates.importedDirectory().resolve(id + ".nbt");
+        Path backup = null;
+        if (replace) {
+            TrainTemplates.readFile(target);
+            backup = Files.createTempFile(target.getParent(), "blueprint-backup-", ".tmp");
+        }
+        try {
+            if (backup != null) Files.copy(target, backup, StandardCopyOption.REPLACE_EXISTING);
+            TrainTemplates.writeBlueprint(source, id, front, replace, true);
+            try {
+                write(id, next);
+            } catch (IOException | RuntimeException failure) {
+                try {
+                    if (backup == null) Files.deleteIfExists(target);
+                    else Files.move(backup, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException rollback) {
+                    failure.addSuppressed(rollback);
+                    backup = null;
+                }
+                throw failure;
+            }
+        } finally {
+            if (backup != null) Files.deleteIfExists(backup);
+        }
     }
 
     private static synchronized void write(String id, @Nullable JsonObject cost) throws IOException {

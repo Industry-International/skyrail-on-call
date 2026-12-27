@@ -27,7 +27,7 @@ final class ClaimItemPickerScreen extends Screen {
     private static final int COLUMNS = 8;
     private static final int ITEMS_PER_PAGE = COLUMNS * 2;
     private static final List<String> SECTIONS = List.of(
-        "overview", "run", "generation", "claim", "names", "assets", "keys");
+        "overview", "run", "generation", "claim", "names", "assets", "template_editor", "keys");
 
     private final ModConfigScreen parent;
     private final ResourceLocation initialItem;

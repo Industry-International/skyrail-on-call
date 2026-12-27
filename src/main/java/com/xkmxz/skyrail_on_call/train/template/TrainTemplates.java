@@ -150,7 +150,11 @@ public final class TrainTemplates {
     }
 
     private static Preview importBlueprint(Path file, String id, @Nullable Direction front, boolean replace) throws IOException {
-        if (!validId(id) || DEFAULT_ID.equals(id)) throw new TemplateValidationException("filename");
+        return writeBlueprint(file, id, front, replace, false);
+    }
+
+    static Preview writeBlueprint(Path file, String id, @Nullable Direction front, boolean replace, boolean editing) throws IOException {
+        if (!validId(id) || (DEFAULT_ID.equals(id) && !(editing && replace))) throw new TemplateValidationException("filename");
         CompoundTag blueprint = readFile(file);
         Preview preview = BlueprintTemplate.read(id, blueprint, front);
 
@@ -170,7 +174,7 @@ public final class TrainTemplates {
                 throw new TemplateValidationException("import_size");
             }
             Path target = imported.resolve(id + EXTENSION);
-            if (replace) Files.move(staging, target, StandardCopyOption.REPLACE_EXISTING);
+            if (replace) Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             else Files.move(staging, target);
         } finally {
             Files.deleteIfExists(staging);
@@ -194,9 +198,20 @@ public final class TrainTemplates {
             Files.copy(file, stage, StandardCopyOption.REPLACE_EXISTING);
             StylePacks.read(stage);
             Files.move(stage, target);
+            reloadStylePacks();
         } finally {
             Files.deleteIfExists(stage);
         }
+    }
+
+    static synchronized void reloadStylePacks() {
+        stylePacks = StylePacks.load(stylePackDirectory());
+    }
+
+    public static Preview previewEditableBlueprint(Path file, String id, @Nullable Direction front) throws IOException {
+        CompoundTag root = readFile(file);
+        Direction stored = Direction.byName(root.getString(FRONT_TAG));
+        return BlueprintTemplate.read(id, root, front == null ? stored : front);
     }
 
     @Nullable
@@ -289,7 +304,7 @@ public final class TrainTemplates {
         }
     }
 
-    private static CompoundTag readFile(Path path) throws IOException {
+    static CompoundTag readFile(Path path) throws IOException {
         if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
             throw new TemplateValidationException("missing_file", path.getFileName().toString());
         }

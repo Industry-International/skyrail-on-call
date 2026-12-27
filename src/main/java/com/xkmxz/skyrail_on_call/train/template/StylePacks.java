@@ -26,10 +26,10 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Items;
 
 final class StylePacks {
-    private static final int MAX_CARRIAGES = 16;
-    private static final int MAX_ENTRIES = 512;
-    private static final int MAX_ENTRY_BYTES = 1024 * 1024;
-    private static final long MAX_ARCHIVE_BYTES = 32L * MAX_ENTRY_BYTES;
+    static final int MAX_CARRIAGES = 16;
+    static final int MAX_ENTRIES = 512;
+    static final int MAX_ENTRY_BYTES = 1024 * 1024;
+    static final long MAX_ARCHIVE_BYTES = 32L * MAX_ENTRY_BYTES;
     private static final String KEYS = "skyrail_on_call.style_pack.";
 
     record Catalog(Map<String, TrainSeries> series, Map<String, Map<String, Map<String, String>>> languages) {}
@@ -68,72 +68,80 @@ final class StylePacks {
             if (zip.size() > MAX_ENTRIES || zip.stream().map(entry -> entry.getName()).distinct().count() != zip.size()) {
                 throw new IOException("Too many ZIP entries or duplicate paths");
             }
-            JsonObject manifest = json(zip, "pack.json");
-            if (integer(manifest.get("format_version")) != 1) {
-                throw new IllegalArgumentException("Unsupported pack format_version");
-            }
-            String pack = id(manifest.get("id"));
-            Map<String, String> english = translations(zip, "en_us", pack);
-            Map<String, Map<String, String>> languages = new LinkedHashMap<>();
-            languages.put("en_us", english);
-            for (var entry : zip.stream().toList()) {
-                String name = entry.getName();
-                if (name.matches("lang/[a-z0-9_]+\\.json") && !name.equals("lang/en_us.json")) {
-                    String locale = name.substring(5, name.length() - 5);
-                    languages.put(locale, translations(zip, locale, pack));
-                }
-            }
-
-            List<String> nameIds = new ArrayList<>();
-            if (zip.getEntry("train_names.json") != null) {
-                for (JsonElement name : json(zip, "train_names.json").getAsJsonArray("names")) {
-                    nameIds.add(id(name));
-                }
-            }
-            var blueprints = new LinkedHashMap<String, TrainTemplate>();
-            Map<String, TrainSeries> series = new LinkedHashMap<>();
-            for (JsonElement entry : json(zip, "blueprints/series.json").getAsJsonArray("series")) {
-                JsonObject definition = entry.getAsJsonObject();
-                String id = id(definition.get("id"));
-                var formation = new ArrayList<TrainSeries.CarriageRange>();
-                formation.add(part(zip, blueprints, "heads", definition.get("head"), 1, 1));
-                if (definition.has("carriages")) {
-                    for (JsonElement carriage : definition.getAsJsonArray("carriages")) {
-                        int min = carriage.isJsonObject() ? integer(carriage.getAsJsonObject().get("min")) : 1;
-                        int max = carriage.isJsonObject() ? integer(carriage.getAsJsonObject().get("max")) : 1;
-                        if (min < 0 || max < min || max > MAX_CARRIAGES) {
-                            throw new IllegalArgumentException("Invalid carriage range for " + id);
-                        }
-                        formation.add(part(zip, blueprints, "carriages", carriage, min, max));
-                    }
-                }
-                if (definition.has("tail")) {
-                    formation.add(part(zip, blueprints, "tails", definition.get("tail"), 1, 1));
-                }
-                if (formation.stream().mapToInt(TrainSeries.CarriageRange::max).sum() > MAX_CARRIAGES) {
-                    throw new IllegalArgumentException("Series " + id + " exceeds " + MAX_CARRIAGES + " carriages");
-                }
-                String seriesKey = "series." + pack + "." + id;
-                String fallback = english.getOrDefault(KEYS + seriesKey, id);
-                Component seriesName = display(seriesKey, fallback);
-                Component label = Component.empty().append(display("pack." + pack + ".name", english, pack))
-                    .append(" / ").append(seriesName);
-                var names = nameIds.isEmpty() ? List.of(seriesName) : nameIds.stream().map(name -> {
-                    String key = "train_name." + pack + "." + name;
-                    return english.containsKey(KEYS + key) ? display(key, english, fallback)
-                        : display(key, "%s", seriesName);
-                }).toList();
-                String fullId = pack + ":" + id;
-                ClaimCost cost = claimCost(definition.get("claimCost"), fullId);
-                if (series.putIfAbsent(fullId, new TrainSeries(fullId, label, List.copyOf(formation), names, cost)) != null) {
-                    throw new IllegalArgumentException("Duplicate series ID " + id);
-                }
-            }
-            if (series.isEmpty()) {
-                throw new IllegalArgumentException("No train series declared");
-            }
-            return new Catalog(series, Map.of(pack, Map.copyOf(languages)));
+            return read(zip.stream().map(entry -> entry.getName()).toList(), pathName -> bytes(zip, pathName));
         }
+    }
+
+    @FunctionalInterface
+    interface Entries {
+        byte[] read(String path) throws IOException;
+    }
+
+    static Catalog read(List<String> paths, Entries zip) throws IOException {
+        JsonObject manifest = json(zip, "pack.json");
+        if (integer(manifest.get("format_version")) != 1) {
+            throw new IllegalArgumentException("Unsupported pack format_version");
+        }
+        String pack = id(manifest.get("id"));
+        Map<String, String> english = translations(paths, zip, "en_us", pack);
+        Map<String, Map<String, String>> languages = new LinkedHashMap<>();
+        languages.put("en_us", english);
+        for (String name : paths) {
+            if (name.matches("lang/[a-z0-9_]+\\.json") && !name.equals("lang/en_us.json")) {
+                String locale = name.substring(5, name.length() - 5);
+                languages.put(locale, translations(paths, zip, locale, pack));
+            }
+        }
+
+        List<String> nameIds = new ArrayList<>();
+        if (paths.contains("train_names.json")) {
+            for (JsonElement name : json(zip, "train_names.json").getAsJsonArray("names")) {
+                nameIds.add(id(name));
+            }
+        }
+        var blueprints = new LinkedHashMap<String, TrainTemplate>();
+        Map<String, TrainSeries> series = new LinkedHashMap<>();
+        for (JsonElement entry : json(zip, "blueprints/series.json").getAsJsonArray("series")) {
+            JsonObject definition = entry.getAsJsonObject();
+            String id = id(definition.get("id"));
+            var formation = new ArrayList<TrainSeries.CarriageRange>();
+            formation.add(part(zip, blueprints, "heads", definition.get("head"), 1, 1));
+            if (definition.has("carriages")) {
+                for (JsonElement carriage : definition.getAsJsonArray("carriages")) {
+                    int min = carriage.isJsonObject() ? integer(carriage.getAsJsonObject().get("min")) : 1;
+                    int max = carriage.isJsonObject() ? integer(carriage.getAsJsonObject().get("max")) : 1;
+                    if (min < 0 || max < min || max > MAX_CARRIAGES) {
+                        throw new IllegalArgumentException("Invalid carriage range for " + id);
+                    }
+                    formation.add(part(zip, blueprints, "carriages", carriage, min, max));
+                }
+            }
+            if (definition.has("tail")) {
+                formation.add(part(zip, blueprints, "tails", definition.get("tail"), 1, 1));
+            }
+            if (formation.stream().mapToInt(TrainSeries.CarriageRange::max).sum() > MAX_CARRIAGES) {
+                throw new IllegalArgumentException("Series " + id + " exceeds " + MAX_CARRIAGES + " carriages");
+            }
+            String seriesKey = "series." + pack + "." + id;
+            String fallback = english.getOrDefault(KEYS + seriesKey, id);
+            Component seriesName = display(seriesKey, fallback);
+            Component label = Component.empty().append(display("pack." + pack + ".name", english, pack))
+                .append(" / ").append(seriesName);
+            var names = nameIds.isEmpty() ? List.of(seriesName) : nameIds.stream().map(name -> {
+                String key = "train_name." + pack + "." + name;
+                return english.containsKey(KEYS + key) ? display(key, english, fallback)
+                    : display(key, "%s", seriesName);
+            }).toList();
+            String fullId = pack + ":" + id;
+            ClaimCost cost = claimCost(definition.get("claimCost"), fullId);
+            if (series.putIfAbsent(fullId, new TrainSeries(fullId, label, List.copyOf(formation), names, cost)) != null) {
+                throw new IllegalArgumentException("Duplicate series ID " + id);
+            }
+        }
+        if (series.isEmpty()) {
+            throw new IllegalArgumentException("No train series declared");
+        }
+        return new Catalog(series, Map.of(pack, Map.copyOf(languages)));
     }
 
     @Nullable
@@ -176,10 +184,10 @@ final class StylePacks {
         return pack == null ? null : pack.getOrDefault(locale, Map.of()).get(key);
     }
 
-    private static Map<String, String> translations(ZipFile zip, String locale, String pack) throws IOException {
+    private static Map<String, String> translations(List<String> paths, Entries zip, String locale, String pack) throws IOException {
         String path = "lang/" + locale + ".json";
         Map<String, String> values = new LinkedHashMap<>();
-        if (zip.getEntry(path) != null) {
+        if (paths.contains(path)) {
             for (var entry : json(zip, path).entrySet()) {
                 String key = entry.getKey();
                 if (key.equals("pack." + pack + ".name") || key.startsWith("series." + pack + ".")
@@ -199,7 +207,7 @@ final class StylePacks {
         return Component.translatableWithFallback(KEYS + key, fallback, args);
     }
 
-    private static TrainSeries.CarriageRange part(ZipFile zip, Map<String, TrainTemplate> cache, String folder,
+    private static TrainSeries.CarriageRange part(Entries zip, Map<String, TrainTemplate> cache, String folder,
                                                   JsonElement reference, int min, int max) throws IOException {
         JsonObject options = reference != null && reference.isJsonObject() ? reference.getAsJsonObject() : null;
         String id = id(options == null ? reference : options.get("blueprint"));
@@ -216,7 +224,7 @@ final class StylePacks {
                 throw new IllegalArgumentException("Too many blueprint variants");
             }
             try {
-                var root = NbtIo.readCompressed(new ByteArrayInputStream(bytes(zip, path)), NbtAccounter.create(8L * MAX_ENTRY_BYTES));
+                var root = NbtIo.readCompressed(new ByteArrayInputStream(zip.read(path)), NbtAccounter.create(8L * MAX_ENTRY_BYTES));
                 if (front == null && root.contains("SkyrailFront")) {
                     front = Direction.byName(root.getString("SkyrailFront"));
                     if (front == null || !front.getAxis().isHorizontal()) {
@@ -255,11 +263,11 @@ final class StylePacks {
         return Integer.parseInt(value.getAsString());
     }
 
-    private static JsonObject json(ZipFile zip, String path) throws IOException {
-        return JsonParser.parseString(new String(bytes(zip, path), StandardCharsets.UTF_8)).getAsJsonObject();
+    private static JsonObject json(Entries zip, String path) throws IOException {
+        return JsonParser.parseString(new String(zip.read(path), StandardCharsets.UTF_8)).getAsJsonObject();
     }
 
-    private static byte[] bytes(ZipFile zip, String path) throws IOException {
+    static byte[] bytes(ZipFile zip, String path) throws IOException {
         var entry = zip.getEntry(path);
         if (entry == null || entry.isDirectory() || entry.getSize() > MAX_ENTRY_BYTES) {
             throw new IOException("Missing or oversized ZIP entry " + path);

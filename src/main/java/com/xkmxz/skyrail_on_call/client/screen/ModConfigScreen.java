@@ -24,7 +24,7 @@ import net.minecraft.world.item.ItemStack;
 public final class ModConfigScreen extends Screen {
     private enum Page {
         OVERVIEW("overview"), RUN("run"), GENERATION("generation"), CLAIM("claim"),
-        NAMES("names"), ASSETS("assets"), KEYS("keys");
+        NAMES("names"), ASSETS("assets"), TEMPLATES("template_editor"), KEYS("keys");
 
         final String key;
         Page(String key) { this.key = key; }
@@ -49,6 +49,7 @@ public final class ModConfigScreen extends Screen {
     private Page page = Page.OVERVIEW;
     private ConfigAssets assets;
     private ConfigNames names;
+    private ConfigTemplateEditor templates;
     private boolean enableTab;
     private int treeOffset;
     static final int FRAME_WIDTH = 432;
@@ -72,6 +73,7 @@ public final class ModConfigScreen extends Screen {
         if (names == null) {
             names = new ConfigNames(this);
             assets = new ConfigAssets(this);
+            templates = new ConfigTemplateEditor(this);
             if (editable()) {
                 var saved = Config.settings();
                 timeout = Integer.toString(saved.emptySeconds());
@@ -123,6 +125,7 @@ public final class ModConfigScreen extends Screen {
             case CLAIM -> claim();
             case NAMES -> names.render();
             case ASSETS -> assets.render();
+            case TEMPLATES -> templates.layout();
             case KEYS -> keys();
         }
     }
@@ -208,13 +211,13 @@ public final class ModConfigScreen extends Screen {
         for (int i = 1; i < Page.values().length; i++) {
             Page target = Page.values()[i];
             int px = left + (i - 1) % 2 * 162;
-            int py = body + Math.round((i - 1) / 2 * 53.5f);
-            addRenderableWidget(new ConfigButton(px, py, 158, 47, label(target.key), CARD, () -> select(target), false));
-            row(px, py, 158, 47, CARD);
+            int py = body + (i - 1) / 2 * 42;
+            addRenderableWidget(new ConfigButton(px, py, 158, 39, label(target.key), CARD, () -> select(target), false));
+            row(px, py, 158, 39, CARD);
             caption(label(target.key), px + 7, py + 5, 138, TEXT);
             caption(Component.literal("›"), px + 145, py + 5, 9, AMBER);
-            caption(label(target.key + "_summary"), px + 7, py + 20, 144, MUTED);
-            caption(label(target.key + "_source"), px + 7, py + 34, 144, AMBER);
+            caption(label(target.key + "_summary"), px + 7, py + 16, 144, MUTED);
+            caption(label(target.key + "_source"), px + 7, py + 27, 144, AMBER);
         }
         footerNote(label("config_path"));
         back(this::onClose);
@@ -563,6 +566,7 @@ public final class ModConfigScreen extends Screen {
         }
         if (page == Page.NAMES) names.renderPreview(graphics, font);
         if (page == Page.ASSETS) assets.renderValidation(graphics, font);
+        if (page == Page.TEMPLATES && editable()) templates.drawPreview(graphics, font);
         if (page == Page.CLAIM && editable()) {
             var id = ResourceLocation.tryParse(item);
             if (id != null && BuiltInRegistries.ITEM.containsKey(id)) {

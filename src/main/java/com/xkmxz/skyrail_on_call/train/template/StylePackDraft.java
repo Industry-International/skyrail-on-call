@@ -1,0 +1,211 @@
+package com.xkmxz.skyrail_on_call.train.template;
+
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
+
+public final class StylePackDraft {
+    public static final int MAX_CARRIAGES = StylePacks.MAX_CARRIAGES;
+    private static final String SERIES = "blueprints/series.json";
+    private static final String MANIFEST = "pack.json";
+    private final Map<String, byte[]> files = new LinkedHashMap<>();
+    private final JsonObject manifest;
+    private final JsonObject definitions;
+
+    private StylePackDraft(JsonObject manifest, JsonObject definitions) {
+        this.manifest = manifest;
+        this.definitions = definitions;
+    }
+
+    public static boolean validId(String id) {
+        return id.matches("[a-z][a-z_]{0,63}");
+    }
+
+    public static StylePackDraft create(String id) {
+        if (!validId(id)) throw new IllegalArgumentException();
+        var manifest = new JsonObject();
+        manifest.addProperty("format_version", 1);
+        manifest.addProperty("id", id);
+        var definitions = new JsonObject();
+        definitions.add("series", new JsonArray());
+        return new StylePackDraft(manifest, definitions);
+    }
+
+    public static StylePackDraft open(Path path) throws IOException {
+        StylePacks.read(path);
+        try (var zip = new ZipFile(path.toFile())) {
+            var draft = new StylePackDraft(json(StylePacks.bytes(zip, MANIFEST)), json(StylePacks.bytes(zip, SERIES)));
+            long size = 0;
+            for (var entry : zip.stream().filter(entry -> !entry.isDirectory()).toList()) {
+                var name = entry.getName();
+                if (name.startsWith("/") || name.contains("\\") || name.contains(":")
+                    || List.of(name.split("/")).stream().anyMatch(segment -> segment.equals("..") || segment.equals("."))) {
+                    throw new IOException("Invalid ZIP entry " + name);
+                }
+                byte[] contents = StylePacks.bytes(zip, name);
+                size += contents.length;
+                if (size > StylePacks.MAX_ARCHIVE_BYTES) throw new IOException("ZIP contents exceed size limit");
+                draft.files.put(name, contents);
+            }
+            return draft;
+        }
+    }
+
+    public String id() { return manifest.get("id").getAsString(); }
+    public JsonArray series() { return definitions.getAsJsonArray("series"); }
+
+    public static List<Path> installed() throws IOException {
+        Files.createDirectories(TrainTemplates.stylePackDirectory());
+        try (var paths = Files.list(TrainTemplates.stylePackDirectory())) {
+            return paths.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                .filter(path -> path.getFileName().toString().endsWith(".zip")).sorted().toList();
+        }
+    }
+
+    public Path installedTarget() throws IOException {
+        for (var path : installed()) {
+            try (var zip = new ZipFile(path.toFile())) {
+                if (id().equals(json(StylePacks.bytes(zip, MANIFEST)).get("id").getAsString())) return path;
+            } catch (IOException | RuntimeException invalid) {
+                // A broken archive with a different filename does not identify this pack.
+            }
+        }
+        return TrainTemplates.stylePackDirectory().resolve(id() + ".zip");
+    }
+
+    public List<String> blueprints(String folder) {
+        String prefix = "blueprints/" + folder + "/";
+        return files.keySet().stream().filter(path -> path.startsWith(prefix) && path.endsWith(".nbt"))
+            .map(path -> path.substring(prefix.length(), path.length() - 4)).filter(StylePackDraft::validId).sorted().toList();
+    }
+
+    public boolean hasBlueprint(String folder, String id) { return blueprints(folder).contains(id); }
+
+    public List<String> references(String folder, String id) {
+        return series().asList().stream().map(element -> element.getAsJsonObject()).filter(entry -> switch (folder) {
+            case "heads" -> id.equals(blueprint(entry.get("head")));
+            case "tails" -> id.equals(blueprint(entry.get("tail")));
+            default -> entry.has("carriages") && entry.getAsJsonArray("carriages").asList().stream()
+                .anyMatch(part -> id.equals(blueprint(part)));
+        }).map(entry -> entry.get("id").getAsString()).toList();
+    }
+
+    public static String blueprint(com.google.gson.JsonElement part) {
+        if (part == null) return "";
+        return (part.isJsonObject() ? part.getAsJsonObject().get("blueprint") : part).getAsString();
+    }
+
+    public void putBlueprint(String folder, String id, Path source) throws IOException {
+        if (!validId(id) || !List.of("heads", "carriages", "tails").contains(folder)) throw new IllegalArgumentException();
+        TrainTemplates.readFile(source);
+        byte[] contents;
+        try (var input = Files.newInputStream(source, LinkOption.NOFOLLOW_LINKS)) {
+            contents = input.readNBytes(StylePacks.MAX_ENTRY_BYTES + 1);
+        }
+        var entry = "blueprints/" + folder + "/" + id + ".nbt";
+        long size = files.values().stream().mapToLong(bytes -> bytes.length).sum();
+        if (files.containsKey(entry)) size -= files.get(entry).length;
+        if (contents.length > StylePacks.MAX_ENTRY_BYTES || size + contents.length > StylePacks.MAX_ARCHIVE_BYTES
+            || (!files.containsKey(entry) && files.size() >= StylePacks.MAX_ENTRIES - 2)) throw new IOException("ZIP size limit");
+        files.put(entry, contents);
+    }
+
+    public String translation(String locale, String key) {
+        var content = files.get("lang/" + locale + ".json");
+        if (content == null) return "";
+        var value = json(content).get(key);
+        return value == null ? "" : value.getAsString();
+    }
+
+    public void translation(String locale, String key, String value) {
+        String path = "lang/" + locale + ".json";
+        var entries = files.containsKey(path) ? json(files.get(path)) : new JsonObject();
+        if (value.isBlank()) entries.remove(key);
+        else entries.addProperty(key, value);
+        files.put(path, encode(entries));
+    }
+
+    public List<String> nameIds() {
+        var names = files.get("train_names.json");
+        return names == null ? List.of() : json(names).getAsJsonArray("names").asList().stream()
+            .map(element -> element.getAsString()).toList();
+    }
+
+    public void nameIds(List<String> ids) {
+        var names = files.containsKey("train_names.json") ? json(files.get("train_names.json")) : new JsonObject();
+        var list = new JsonArray();
+        ids.forEach(list::add);
+        names.add("names", list);
+        files.put("train_names.json", encode(names));
+    }
+
+    public TrainSeries preview(JsonObject series) throws IOException {
+        var document = new JsonObject();
+        var list = new JsonArray();
+        list.add(series);
+        document.add("series", list);
+        return validate(entries(document)).series().values().iterator().next();
+    }
+
+    public void write(Path target, boolean replace, boolean install) throws IOException {
+        var entries = entries(definitions);
+        validate(entries);
+        Files.createDirectories(target.toAbsolutePath().getParent());
+        Path stage = Files.createTempFile(target.toAbsolutePath().getParent(), "train-pack-", ".tmp");
+        try {
+            try (var zip = new ZipOutputStream(Files.newOutputStream(stage))) {
+                for (var entry : entries.entrySet()) {
+                    zip.putNextEntry(new ZipEntry(entry.getKey()));
+                    zip.write(entry.getValue());
+                    zip.closeEntry();
+                }
+            }
+            StylePacks.read(stage);
+            if (replace) Files.move(stage, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            else Files.move(stage, target);
+            if (install) TrainTemplates.reloadStylePacks();
+        } finally {
+            Files.deleteIfExists(stage);
+        }
+    }
+
+    private Map<String, byte[]> entries(JsonObject series) {
+        var entries = new LinkedHashMap<>(files);
+        entries.put(MANIFEST, encode(manifest));
+        entries.put(SERIES, encode(series));
+        return entries;
+    }
+
+    private static StylePacks.Catalog validate(Map<String, byte[]> entries) throws IOException {
+        if (entries.size() > StylePacks.MAX_ENTRIES || entries.values().stream().anyMatch(bytes -> bytes.length > StylePacks.MAX_ENTRY_BYTES)
+            || entries.values().stream().mapToLong(bytes -> bytes.length).sum() > StylePacks.MAX_ARCHIVE_BYTES) {
+            throw new IOException("ZIP contents exceed size limit");
+        }
+        return StylePacks.read(List.copyOf(entries.keySet()), path -> {
+            var entry = entries.get(path);
+            if (entry == null) throw new IOException("Missing ZIP entry " + path);
+            return entry;
+        });
+    }
+
+    private static JsonObject json(byte[] bytes) {
+        return JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
+    }
+
+    private static byte[] encode(JsonObject value) {
+        return (new GsonBuilder().setPrettyPrinting().create().toJson(value) + "\n").getBytes(StandardCharsets.UTF_8);
+    }
+}
