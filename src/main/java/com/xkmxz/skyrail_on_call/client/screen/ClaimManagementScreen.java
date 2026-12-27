@@ -26,7 +26,7 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
     ClaimManagementScreen(ClaimMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         imageWidth = 308;
-        imageHeight = 210;
+        imageHeight = 250;
     }
 
     @Override
@@ -58,6 +58,10 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
             () -> menu.view() == ClaimMenu.View.LIST, this::hasTrain);
         control("delete", 216, 185, 86, RED, () -> send(ClaimMenu.DELETE),
             () -> menu.view() == ClaimMenu.View.LIST, this::hasTrain);
+        control("remote_call", 129, 207, 83, AMBER, () -> send(ClaimMenu.REMOTE_CALL),
+            this::claimedList, this::hasTrain);
+        control("emergency_stop", 216, 207, 86, RED, () -> send(ClaimMenu.EMERGENCY_STOP),
+            this::claimedList, this::hasTrain);
         control("pay", 216, 185, 86, AMBER, () -> send(ClaimMenu.PAY),
             () -> menu.view() == ClaimMenu.View.NEARBY, this::hasTrain);
         control("choose_owner", 129, 185, 83, METAL, () -> send(ClaimMenu.CHOOSE_OWNER),
@@ -88,6 +92,10 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
 
     private boolean confirming() {
         return menu.view() == ClaimMenu.View.RELEASE || menu.view() == ClaimMenu.View.DELETE;
+    }
+
+    private boolean claimedList() {
+        return menu.view() == ClaimMenu.View.LIST;
     }
 
     private boolean hasTrain() {
@@ -184,6 +192,9 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
         }
         if (menu.row(0).isEmpty()) text(g, font, label("empty"), 9, 78, 123, MUTED);
         var footer = menu.footer();
+        if (claimedList() && footer.size() > 3) {
+            text(g, font, footer.get(3), 8, 233, 292, TEXT);
+        }
         if (footer.size() >= 3) {
             text(g, font, footer.get(1), 52, 169, 61, MUTED);
             text(g, font, footer.get(0), 149, 167, 145, AMBER);

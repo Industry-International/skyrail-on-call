@@ -4,6 +4,7 @@ import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.claim.TrainClaims;
+import com.xkmxz.skyrail_on_call.server.train.journey.RegistryTrainControls;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -32,7 +33,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
     public static final int PAGE_SIZE = 5;
     public static final int LIST = 5, NEARBY = 6, PREVIOUS = 7, NEXT = 8, BACK = 9,
         ADMIN = 10, PAY = 11, CHOOSE_OWNER = 12, RELEASE = 13, DELETE = 14,
-        CONFIRM_RELEASE = 15, CONFIRM_DELETE = 16, ASSIGN = 17;
+        CONFIRM_RELEASE = 15, CONFIRM_DELETE = 16, ASSIGN = 17, REMOTE_CALL = 18, EMERGENCY_STOP = 19;
     public enum View { LIST, NEARBY, RELEASE, DELETE, RECIPIENTS }
     private static final int DETAIL = PAGE_SIZE;
     private static final int FOOTER = PAGE_SIZE + 1;
@@ -48,6 +49,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
     private List<UUID> recipients = List.of();
     private UUID selected;
     private UUID recipient;
+    private Component trainActionFeedback;
     private int page;
     private int lastPage;
 
@@ -174,6 +176,12 @@ public final class ClaimMenu extends AbstractContainerMenu {
                 if (view() != View.DELETE) return false;
                 if (TrainClaims.delete(player, train, admin)) reset(View.LIST);
             }
+            case REMOTE_CALL, EMERGENCY_STOP -> {
+                if (view() != View.LIST || !canPreview(player, train) || train.invalid) return false;
+                trainActionFeedback = action == REMOTE_CALL
+                    ? RegistryTrainControls.call(player, train) : RegistryTrainControls.emergencyStop(train);
+                player.sendSystemMessage(trainActionFeedback);
+            }
             case ASSIGN -> {
                 if (!admin || view() != View.RECIPIENTS || recipient == null) return false;
                 ServerPlayer owner = player.serverLevel().getServer().getPlayerList().getPlayer(recipient);
@@ -189,6 +197,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
                     recipient = recipients.get(action);
                 } else if ((view() == View.LIST || view() == View.NEARBY) && action < visible.size()) {
                     selected = visible.get(action);
+                    trainActionFeedback = null;
                 }
             }
         }
@@ -199,6 +208,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
     private void reset(View next) {
         selected = null;
         recipient = null;
+        trainActionFeedback = null;
         page = 0;
         view.set(next.ordinal());
     }
@@ -232,9 +242,13 @@ public final class ClaimMenu extends AbstractContainerMenu {
             renderList(player);
         }
         pageFlags.set((page > 0 ? 1 : 0) | (page < lastPage ? 2 : 0) | (recipient != null ? 4 : 0));
-        display.setItem(FOOTER, icon(Component.empty(), List.of(quota(player),
+        List<Component> footer = new ArrayList<>(List.of(quota(player),
             Component.literal((page + 1) + " / " + (lastPage + 1)),
-            TrainClaims.message("price", Config.claimCostCount(), TrainClaims.costItem().getDescription()))));
+            TrainClaims.message("price", Config.claimCostCount(), TrainClaims.costItem().getDescription())));
+        if (trainActionFeedback != null) {
+            footer.add(trainActionFeedback);
+        }
+        display.setItem(FOOTER, icon(Component.empty(), footer));
         broadcastChanges();
     }
 

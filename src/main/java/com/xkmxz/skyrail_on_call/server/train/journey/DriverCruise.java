@@ -247,7 +247,7 @@ public final class DriverCruise {
         }
     }
 
-    private static void end(Train train) {
+    static void end(Train train) {
         CRUISES.remove(train);
         releaseSpeed(train);
     }

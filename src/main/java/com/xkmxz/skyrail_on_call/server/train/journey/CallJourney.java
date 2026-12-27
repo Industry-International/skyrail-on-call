@@ -335,7 +335,7 @@ public final class CallJourney {
         train.manualSteer = TravellingPoint.SteerDirection.NONE;
     }
 
-    private static boolean hasDriver(Train train) {
+    static boolean hasDriver(Train train) {
         for (var carriage : train.carriages) {
             var entity = carriage.anyAvailableEntity();
             if (entity != null && entity.getControllingPlayer().isPresent()) {

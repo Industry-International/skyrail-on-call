@@ -1,8 +1,12 @@
 package com.xkmxz.skyrail_on_call.mixin.create;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.graph.TrackGraph;
+import com.simibubi.create.content.trains.station.GlobalStation;
+import com.xkmxz.skyrail_on_call.server.train.journey.RemoteTrackDestination;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
 import java.util.Map;
@@ -15,10 +19,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value = Train.class, remap = false)
@@ -101,9 +107,36 @@ abstract class TrainMixin implements TemporaryTrain {
         skyrail$emptySince = gameTime;
     }
 
+    @WrapMethod(method = "tick")
+    private void skyrail$tickRemoteDestination(Level level, Operation<Void> original) {
+        Train train = (Train) (Object) this;
+        if (train.navigation.destination instanceof RemoteTrackDestination destination) {
+            destination.tick(train, () -> original.call(level));
+        } else {
+            original.call(level);
+        }
+    }
+
+    @Inject(method = "arriveAt", at = @At("HEAD"), cancellable = true)
+    private void skyrail$arriveAtRemoteDestination(GlobalStation station, CallbackInfo callback) {
+        if (station instanceof RemoteTrackDestination destination) {
+            destination.finishArrival((Train) (Object) this);
+            callback.cancel();
+        }
+    }
+
     @Inject(method = "write", at = @At("RETURN"))
     private void skyrail$save(DimensionPalette dimensions, HolderLookup.Provider registries,
                              CallbackInfoReturnable<CompoundTag> callback) {
+        Train train = (Train) (Object) this;
+        if (train.navigation.destination instanceof RemoteTrackDestination) {
+            CompoundTag saved = callback.getReturnValue();
+            // The temporary destination belongs only to this server session.
+            saved.remove("Navigation");
+            saved.remove("SpeedBeforeStall");
+            saved.putDouble("Speed", 0);
+            saved.putDouble("TargetSpeed", 0);
+        }
         if (skyrail$station == null && !skyrail$commandSpawned && skyrail$claimant == null) {
             return;
         }
