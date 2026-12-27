@@ -35,7 +35,9 @@ final class ConfigNames {
     void render() {
         int x = screen.left(), y = screen.body(), w = screen.right() - x;
         if (!screen.editable()) {
-            screen.caption(label("server_hint"), x, y, w, MUTED);
+            screen.heading(label("names"), label("readonly_hint"));
+            screen.notice(73, label("unavailable_values"), label("server_hint"));
+            screen.back(screen::onClose);
             return;
         }
         if (entries == null) {
@@ -48,15 +50,21 @@ final class ConfigNames {
             }
         }
         if (unreadable) {
-            screen.caption(label("names_error"), x, y, w, AMBER);
+            screen.heading(label("names"), label("names_hint"));
+            screen.notice(73, label("names_error"), Component.empty());
+            screen.back(screen::onClose);
             return;
         }
         if (editing) {
             editor(x, y, w);
             return;
         }
-        screen.caption(label("names_hint"), x, y, w, MUTED);
-        int count = Math.max(1, (screen.footer() - y - 54) / 20);
+        screen.heading(label("names"), label("names_hint"));
+        screen.row(96, 73, 321, 15, 0xFF403C33);
+        screen.caption(label("name_preview_column"), 102, 76, 74, AMBER);
+        screen.caption(label("name_source_column"), 184, 76, 147, AMBER);
+        screen.caption(label("name_style_column"), 341, 76, 70, AMBER);
+        int count = 3;
         offset = Math.clamp(offset, 0, Math.max(0, entries.size() - count));
         for (int i = offset; i < Math.min(entries.size(), offset + count); i++) {
             int index = i;
@@ -66,13 +74,32 @@ final class ConfigNames {
             } catch (RuntimeException invalid) {
                 name = label("invalid_name");
             }
-            screen.button(x, y + 15 + (i - offset) * 20, w, name, i == selected ? AMBER : WELL, () -> {
+            var entry = entries.get(i);
+            var object = entry.isJsonObject() ? entry.getAsJsonObject() : null;
+            int py = 91 + (i - offset) * 23;
+            screen.card(x, py, w, 21, name, () -> {
                 selected = index;
                 screen.redraw();
             });
+            if (i == selected) {
+                screen.row(x, py, w, 21, 0xFF513923);
+                screen.row(x, py, 2, 21, AMBER);
+            }
+            screen.caption(name, 102, py + 6, 74, TEXT);
+            Component source = object != null && object.has("translate") && object.get("translate").isJsonPrimitive()
+                ? Component.literal(object.get("translate").getAsString()) : label(entry.isJsonPrimitive() ? "literal" : "json");
+            screen.caption(source, 184, py + 6, 147, MUTED);
+            var style = name.getStyle();
+            var styleName = Component.empty();
+            if (style.getColor() != null) styleName.append(style.getColor().serialize());
+            if (style.isBold()) styleName.append(" ").append(label("bold"));
+            if (style.isItalic()) styleName.append(" ").append(label("italic"));
+            screen.caption(styleName.getString().isBlank() ? label("default_style") : styleName, 341, py + 6, 70, MUTED);
         }
-        int bar = screen.footer() - 21;
-        int action = Math.min(74, (w - 47) / 3);
+        screen.notice(195, label("names_source"), label("names_format"));
+        screen.footerNote(label("names_footer"));
+        int bar = 165;
+        int action = 62;
         screen.button(x, bar, action, label("add"), AMBER, () -> edit(-1));
         screen.button(x + action + 2, bar, action, label("edit"), METAL, () -> edit(selected)).active = selected >= 0;
         screen.button(x + 2 * (action + 2), bar, action, label("remove"), METAL, () -> {
@@ -119,10 +146,14 @@ final class ConfigNames {
     }
 
     private void editor(int x, int y, int w) {
+        screen.heading(label("name_edit_title"), label("name_edit_hint"));
+        screen.footerNote(label("name_draft_footer"));
         String[] tabs = {"literal", "translate", "json"};
         for (int i = 0; i < tabs.length; i++) {
             int index = i;
-            screen.button(x + i * (w / 3), y, w / 3 - 3, label(tabs[i]), i == mode ? AMBER : METAL, () -> {
+            int[] positions = {96, 150, 199};
+            int[] widths = {51, 46, 74};
+            screen.button(positions[i], y, widths[i], label(tabs[i]), i == mode ? AMBER : METAL, () -> {
                 if (index != mode) {
                     if (index == 2) draft = entry().toString();
                     else if (mode == 2) {
@@ -141,34 +172,38 @@ final class ConfigNames {
                 screen.redraw();
             });
         }
-        screen.field(x, y + 24, w, label(tabs[mode]), draft, 8192, value -> {
+        screen.caption(label(tabs[mode]), x + 2, 95, w, MUTED);
+        screen.field(x, 106, w - 5, label(tabs[mode]), draft, 8192, value -> {
             draft = value;
             updatePreview();
         });
         if (mode != 2) {
-            screen.field(x, y + 49, w / 2 - 3, label("color"), color, 32, value -> {
+            screen.caption(label("color"), x + 2, 128, 100, MUTED);
+            screen.caption(label("type_style"), 211, 128, 100, MUTED);
+            screen.field(x, 140, 98, label("color"), color, 32, value -> {
                 color = value;
                 updatePreview();
             });
-            screen.button(x + w / 2, y + 49, w / 4 - 3, label("bold"), bold ? AMBER : METAL, () -> {
+            screen.button(210, 140, 56, label("bold"), bold ? AMBER : METAL, () -> {
                 bold = !bold;
                 updatePreview();
                 screen.redraw();
             });
-            screen.button(x + w * 3 / 4, y + 49, w / 4 - 2, label("italic"), italic ? AMBER : METAL, () -> {
+            screen.button(269, 140, 56, label("italic"), italic ? AMBER : METAL, () -> {
                 italic = !italic;
                 updatePreview();
                 screen.redraw();
             });
-            screen.caption(label("color_hint"), x, y + 69, w, MUTED);
+            screen.caption(label("color_hint"), x, 161, w, MUTED);
         }
-        screen.caption(label("preview"), x, y + 87, w, AMBER);
-        screen.row(x, y + 98, w, 22, WELL);
-        screen.button(screen.right() - 118, screen.footer(), 55, label("cancel"), METAL, () -> {
+        screen.row(x, 180, w - 5, 41, 0xFF322B20);
+        screen.row(x, 180, 2, 41, AMBER);
+        screen.caption(label("preview"), x + 7, 186, w - 14, AMBER);
+        screen.button(326, screen.footer(), 46, label("cancel"), METAL, () -> {
             editing = false;
             screen.redraw();
         });
-        screen.button(screen.right() - 59, screen.footer(), 59, label("apply"), AMBER, () -> {
+        screen.button(375, screen.footer(), 47, label("save_to_list"), AMBER, () -> {
             try {
                 var value = entry();
                 TrainNames.parseName(value, registries());
@@ -205,7 +240,7 @@ final class ConfigNames {
     }
 
     void renderPreview(net.minecraft.client.gui.GuiGraphics graphics, net.minecraft.client.gui.Font font) {
-        if (editing && screen.editable()) text(graphics, font, preview, screen.left() + 5, screen.body() + 105,
+        if (editing && screen.editable()) text(graphics, font, preview, screen.left() + 5, 203,
             screen.right() - screen.left() - 10, TEXT);
     }
 }

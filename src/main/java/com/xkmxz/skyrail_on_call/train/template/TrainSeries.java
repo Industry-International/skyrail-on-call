@@ -8,7 +8,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 
 public record TrainSeries(Component label, List<CarriageRange> formation, List<Component> names) {
-    public record CarriageRange(TrainTemplate blueprint, int min, int max) {}
+    public record CarriageRange(TrainTemplate blueprint, int min, int max, boolean tail) {}
 
     public List<TrainTemplate> sample() {
         var result = new ArrayList<TrainTemplate>();

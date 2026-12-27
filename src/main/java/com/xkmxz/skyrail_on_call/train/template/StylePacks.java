@@ -196,7 +196,7 @@ final class StylePacks {
             }
             cache.put(key, template);
         }
-        return new TrainSeries.CarriageRange(template, min, max);
+        return new TrainSeries.CarriageRange(template, min, max, folder.equals("tails"));
     }
 
     private static String id(JsonElement element) {

@@ -31,6 +31,7 @@ import net.minecraft.world.phys.Vec3;
 
 final class CallDispatch {
     private static final int LOAD_TIMEOUT = 20 * 15;
+    private static final int CANDIDATE_LOAD_TIMEOUT = 20 * 4;
     private static final int MAX_CHUNKS = 64;
     private static final int MAX_REQUESTS = 8;
     private static final int MIN_APPROACH = 24;
@@ -163,7 +164,11 @@ final class CallDispatch {
         private final ArrayDeque<Candidate> candidates;
         private final long deadline;
         private Tickets tickets;
+        private long candidateDeadline;
         private boolean obstructed;
+        private Candidate firstSlowCandidate;
+        private final Set<Set<ChunkPos>> slowLoads = new HashSet<>();
+        private boolean retryingSlowCandidate;
 
         Request(ServerLevel level, UUID caller, GlobalPos station, BlockPos stop, TrainPlacement.TrackAnchor anchor,
                 List<TrainTemplate> formation, TrainSeries series, List<Candidate> candidates) {
@@ -190,7 +195,7 @@ final class CallDispatch {
                 return true;
             }
             if (now >= deadline) {
-                notifyCaller("call_load_timeout");
+                notifyTimeout();
                 return true;
             }
             while (!candidates.isEmpty()) {
@@ -210,9 +215,24 @@ final class CallDispatch {
                     candidates.removeFirst();
                     continue;
                 }
-                tickets.update(chunks);
-                if (!tickets.ready()) {
-                    return false;
+                if (!retryingSlowCandidate && slowLoads.contains(chunks) && !tickets.ready(chunks)) {
+                    candidates.removeFirst();
+                    continue;
+                }
+                if (!tickets.chunks.equals(chunks)) {
+                    tickets.update(chunks);
+                    candidateDeadline = now + CANDIDATE_LOAD_TIMEOUT;
+                }
+                if (!tickets.ready(chunks)) {
+                    if (retryingSlowCandidate || now < candidateDeadline) {
+                        return false;
+                    }
+                    if (firstSlowCandidate == null) {
+                        firstSlowCandidate = candidate;
+                    }
+                    slowLoads.add(Set.copyOf(chunks));
+                    candidates.removeFirst();
+                    continue;
                 }
                 candidates.removeFirst();
                 var journey = new JourneyState(stop, axis, 1, now, candidate.arrivalSide());
@@ -230,8 +250,20 @@ final class CallDispatch {
                 }
                 obstructed |= "obstructed".equals(result);
             }
+            if (!retryingSlowCandidate && firstSlowCandidate != null) {
+                retryingSlowCandidate = true;
+                candidates.add(firstSlowCandidate);
+                return false;
+            }
             notifyCaller(obstructed ? "obstructed" : "no_approach");
             return true;
+        }
+
+        private void notifyTimeout() {
+            var unloaded = tickets.chunks.stream().filter(chunk -> !tickets.ready(chunk)).toList();
+            LogUtils.getLogger().warn("Train dispatch timed out in {} at {} (unready chunks: {})",
+                level.dimension().location(), stop, unloaded);
+            notifyCaller("call_load_timeout");
         }
 
         void notifyCaller(String result) {
@@ -267,9 +299,13 @@ final class CallDispatch {
             }
         }
 
-        boolean ready() {
-            return chunks.stream().allMatch(chunk -> level.getChunkSource().getChunkNow(chunk.x, chunk.z) != null
-                && level.isPositionEntityTicking(chunk.getWorldPosition()));
+        boolean ready(Set<ChunkPos> required) {
+            return required.stream().allMatch(this::ready);
+        }
+
+        boolean ready(ChunkPos chunk) {
+            return level.getChunkSource().getChunkNow(chunk.x, chunk.z) != null
+                && level.isPositionEntityTicking(chunk.getWorldPosition());
         }
 
         void close() {

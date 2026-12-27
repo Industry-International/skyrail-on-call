@@ -7,91 +7,196 @@ import com.xkmxz.skyrail_on_call.config.TrainGeneration;
 import com.xkmxz.skyrail_on_call.train.template.TemplateValidationException;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
+import java.awt.EventQueue;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import javax.swing.JFileChooser;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import net.minecraft.Util;
-import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 
 final class ConfigAssets {
     private final ModConfigScreen screen;
     private boolean zip = true;
+    private boolean choosing;
+    private boolean directionsOpen;
     private int offset;
     private String pack;
+    private String inspected;
     private Path pending;
     private String templateId;
     private Direction front;
     private TrainTemplates.Preview blueprint;
     private Map<String, TrainSeries> archive = Map.of();
+    private Component validation = Component.empty();
+    private ClaimGui.MetalButton confirm;
+    private ClaimGui.MetalButton directionButton;
 
     ConfigAssets(ModConfigScreen screen) { this.screen = screen; }
 
     void render() {
-        int x = screen.left(), y = screen.body(), w = screen.right() - x;
         if (!screen.editable()) {
-            screen.caption(label("server_hint"), x, y, w, MUTED);
+            screen.heading(label("assets"), label("readonly_hint"));
+            screen.notice(73, label("unavailable_values"), label("server_hint"));
+            screen.back(screen::onClose);
             return;
         }
-        if (pending != null) {
-            importPage(x, y, w);
-            return;
-        }
-        screen.button(x, y, w / 2 - 3, label("packs"), zip ? AMBER : METAL, () -> tab(true));
-        screen.button(x + w / 2 + 2, y, w / 2 - 2, label("blueprints"), zip ? METAL : AMBER, () -> tab(false));
-        List<String> ids = new ArrayList<>();
-        for (String id : screen.choices().keySet()) {
-            String owner = TrainGeneration.packOf(id);
-            if (!zip && owner.isEmpty() || zip && pack != null && pack.equals(owner)) ids.add(id);
-            else if (zip && pack == null && !owner.isEmpty() && !ids.contains(owner)) ids.add(owner);
-        }
-        int count = Math.max(1, (screen.footer() - y - 68) / 20);
-        offset = Math.clamp(offset, 0, Math.max(0, ids.size() - count));
-        for (int i = offset; i < Math.min(ids.size(), offset + count); i++) {
-            String id = ids.get(i);
-            if (zip && pack == null) {
-                screen.button(x, y + 24 + (i - offset) * 20, w, TrainTemplates.packLabel(id), BRONZE, () -> {
-                    pack = id;
-                    offset = 0;
-                    screen.redraw();
-                });
-            } else {
-                Component name = TrainTemplates.groupLabel(id, screen.choices().get(id));
-                screen.button(x, y + 24 + (i - offset) * 20, w, name, WELL, () -> inspect(id, name));
+        if (pending != null && templateId != null) {
+            blueprintImport();
+        } else if (inspected != null) {
+            TrainSeries series = pending == null ? TrainTemplates.selection(inspected) : archive.get(inspected);
+            if (series != null) {
+                formation(series);
+                return;
             }
+            inspected = null;
+            listing();
+        } else {
+            listing();
         }
-        int bar = screen.footer() - 21;
-        screen.caption(label(zip ? "drop_zip" : "drop_nbt"), x, bar - 14, w, MUTED);
-        screen.button(x, bar, Math.min(118, w - 95), label("open_folder"), AMBER,
-            () -> Util.getPlatform().openFile((zip ? TrainTemplates.stylePackDirectory() : TrainTemplates.importedDirectory()).toFile()));
-        if (pack != null) screen.button(x + Math.min(122, w - 92), bar, 45, label("back"), METAL, () -> tab(true));
-        screen.button(x + w - 40, bar, 18, Component.literal("▲"), METAL, () -> {
-            offset--;
-            screen.redraw();
-        }).active = offset > 0;
-        screen.button(x + w - 19, bar, 18, Component.literal("▼"), METAL, () -> {
-            offset++;
-            screen.redraw();
-        }).active = offset + count < ids.size();
     }
 
-    private void inspect(String id, Component name) {
-        TrainSeries result = TrainTemplates.selection(id);
-        if (result != null) {
-            screen.game().setScreen(new ConfirmScreen(accepted -> screen.game().setScreen(screen), name,
-                Component.literal(id).append("\n").append(result.preview()), label("back"), label("close")));
+    private void listing() {
+        boolean importing = pending != null;
+        screen.heading(label("assets"), importing ? label("validated_zip", archive.size())
+            : label(zip ? "packs_hint" : "blueprints_hint"));
+        screen.button(96, 72, 57, label("packs"), zip ? AMBER : METAL, () -> tab(true));
+        screen.button(156, 72, 76, label("blueprints"), zip ? METAL : AMBER, () -> tab(false));
+        List<String> ids;
+        if (importing) ids = List.copyOf(archive.keySet());
+        else if (!zip) ids = screen.choices().keySet().stream().filter(id -> !id.contains(":")).toList();
+        else if (pack != null) ids = screen.choices().keySet().stream().filter(id -> TrainGeneration.packOf(id).equals(pack)).toList();
+        else ids = screen.choices().keySet().stream().map(TrainGeneration::packOf).filter(id -> !id.isEmpty()).distinct().toList();
+
+        int count = 3;
+        offset = Math.clamp(offset, 0, Math.max(0, ids.size() - count));
+        int end = Math.min(offset + count, ids.size());
+        for (int i = offset; i < end; i++) {
+            String id = ids.get(i);
+            int y = 93 + (i - offset) * 27;
+            boolean packRow = zip && pack == null && !importing;
+            Component title = packRow ? TrainTemplates.packLabel(id) : importing ? archive.get(id).label()
+                : TrainTemplates.groupLabel(id, screen.choices().get(id));
+            screen.row(96, y, 321, 25, 0xFF302D26);
+            screen.caption(title, 103, y + 3, 219, TEXT);
+            Component detail = packRow ? label("pack_file", id + ".zip", screen.choices().keySet().stream()
+                .filter(key -> TrainGeneration.packOf(key).equals(id)).count())
+                : Component.literal(zip ? id : id + ".nbt");
+            screen.caption(detail, 103, y + 15, 219, MUTED);
+            screen.button(330, y + 5, 80, label(zip ? "view_formation" : "view_blueprint"), BRONZE, () -> {
+                if (packRow) {
+                    pack = id;
+                    offset = 0;
+                } else inspected = id;
+                screen.redraw();
+            });
         }
+        int bar = 100 + 27 * Math.max(1, end - offset);
+        if (!importing) {
+            screen.button(96, bar, 64, label(zip ? "import_zip" : "import_nbt"), AMBER, this::chooseFile);
+            screen.button(164, bar, 65, label("open_folder"), METAL, () ->
+                Util.getPlatform().openFile((zip ? TrainTemplates.stylePackDirectory() : TrainTemplates.importedDirectory()).toFile()));
+        }
+        if (offset > 0 || end < ids.size()) {
+            screen.button(379, bar, 17, Component.literal("▲"), BRONZE, () -> scroll(-1)).active = offset > 0;
+            screen.button(400, bar, 17, Component.literal("▼"), BRONZE, () -> scroll(1)).active = end < ids.size();
+        }
+        if (importing) {
+            importActions();
+        } else {
+            screen.notice(195, label(zip ? "packs_notice" : "nbt_notice"), label(zip ? "packs_existing" : "drop_nbt"));
+            screen.footerNote(label(zip ? "drop_zip" : "assets_nbt_path"));
+            screen.back(pack == null ? screen::onClose : () -> tab(true));
+        }
+    }
+
+    private void formation(TrainSeries series) {
+        var parts = series.formation();
+        var middle = parts.stream().skip(1).filter(part -> !part.tail()).toList();
+        var tail = parts.stream().filter(TrainSeries.CarriageRange::tail).findFirst();
+        screen.heading(series.label(), label(zip || pending != null ? "formation_id" : "blueprint_file",
+            zip || pending != null ? inspected : inspected + ".nbt"));
+        partCard(96, label("formation_head"), Component.literal(parts.getFirst().blueprint().name()),
+            Component.literal(parts.getFirst().blueprint().name()));
+        if (inspected.contains(":")) {
+            screen.caption(Component.literal("→"), 193, 99, 11, AMBER);
+            screen.caption(Component.literal("→"), 303, 99, 11, AMBER);
+            var detail = Component.empty();
+            for (var part : middle) {
+                if (!detail.getSiblings().isEmpty()) detail.append(" → ");
+                detail.append(part.blueprint().name() + " ×" + range(part.min(), part.max()));
+            }
+            partCard(206, label("formation_middle"), label("carriage_count", range(
+                middle.stream().mapToInt(TrainSeries.CarriageRange::min).sum(),
+                middle.stream().mapToInt(TrainSeries.CarriageRange::max).sum())), detail);
+            var tailName = tail.map(part -> Component.literal(part.blueprint().name()));
+            partCard(316, label("formation_tail"), tailName.isPresent() ? tailName.get() : label("formation_no_tail"),
+                tailName.isPresent() ? tailName.get() : label("formation_no_tail"));
+        }
+        screen.row(96, 136, 321, 25, 0xFF302D26);
+        screen.caption(series.preview(), 103, 145, 306, TEXT);
+        screen.row(96, 165, 321, 25, 0xFF302D26);
+        screen.caption(label("formation_validation"), 103, 168, 306, TEXT);
+        screen.caption(label("formation_validation_hint"), 103, 179, 306, MUTED);
+        screen.notice(201, label("validation_passed"), label("formation_validation_note"));
+        screen.footerNote(label(inspected.contains(":") ? "assets_zip_path" : "assets_nbt_path"));
+        screen.back(() -> { inspected = null; screen.redraw(); });
+    }
+
+    private void partCard(int x, Component title, Component detail, Component tooltip) {
+        screen.card(x, 84, 95, 45, title, () -> {}).describe(tooltip);
+        screen.caption(title, x + 6, 90, 83, AMBER);
+        screen.caption(detail, x + 6, 109, 83, TEXT);
+    }
+
+    private void scroll(int step) {
+        offset += step;
+        screen.redraw();
     }
 
     private void tab(boolean zip) {
         this.zip = zip;
         pack = null;
+        pending = null;
+        inspected = null;
         offset = 0;
         screen.redraw();
+    }
+
+    private void chooseFile() {
+        if (choosing) return;
+        choosing = true;
+        String extension = zip ? "zip" : "nbt";
+        String title = label(zip ? "import_zip" : "import_nbt").getString();
+        var game = screen.game();
+        EventQueue.invokeLater(() -> {
+            Path selected = null;
+            boolean failed = false;
+            try {
+                var chooser = new JFileChooser();
+                chooser.setDialogTitle(title);
+                chooser.setAcceptAllFileFilterUsed(false);
+                chooser.setFileFilter(new FileNameExtensionFilter("*." + extension, extension));
+                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) selected = chooser.getSelectedFile().toPath();
+            } catch (RuntimeException error) {
+                failed = true;
+            }
+            Path result = selected;
+            boolean unavailable = failed;
+            game.execute(() -> {
+                choosing = false;
+                if (game.screen != screen || !screen.editable()) return;
+                if (unavailable) screen.message(label("file_picker_failed"));
+                else if (result != null) drop(List.of(result));
+            });
+        });
     }
 
     void drop(List<Path> files) {
@@ -106,101 +211,128 @@ final class ConfigAssets {
         front = null;
         blueprint = null;
         archive = Map.of();
+        inspected = null;
+        pack = null;
+        offset = 0;
+        directionsOpen = false;
+        confirm = null;
         try {
             if (lower.endsWith(".zip")) {
+                zip = true;
                 archive = TrainTemplates.previewPack(pending);
-            } else if (templateId == null) {
-                throw new IOException();
-            }
+            } else if (templateId != null) {
+                zip = false;
+                validate();
+            } else throw new IOException();
             screen.message(Component.empty());
+        } catch (TemplateValidationException invalid) {
+            pending = null;
+            screen.message(invalid.reason());
         } catch (IOException | RuntimeException error) {
             pending = null;
             screen.message(label("invalid_asset"));
         }
     }
 
-    private void importPage(int x, int y, int w) {
-        screen.caption(Component.literal(pending.getFileName().toString()), x, y, w, AMBER);
-        if (templateId == null) {
-            screen.caption(label("validated_zip", archive.size()), x, y + 20, w, TEXT);
-            int count = Math.max(1, (screen.footer() - y - 49) / 16);
-            int index = 0;
-            for (var entry : archive.entrySet()) {
-                if (index >= count) break;
-                screen.button(x, y + 36 + index * 19, w, Component.literal(entry.getKey()), WELL,
-                    () -> screen.game().setScreen(new ConfirmScreen(result -> screen.game().setScreen(screen),
-                        entry.getValue().label(), entry.getValue().preview(), label("back"), label("close"))));
-                index++;
-            }
-        } else {
-            screen.caption(label("template_id"), x, y + 20, w, MUTED);
-            screen.field(x, y + 31, w, label("template_id"), templateId, 64, value -> {
-                templateId = value;
-                blueprint = null;
-            });
-            int step = w / 5;
-            Direction[] directions = {null, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
-            for (int i = 0; i < directions.length; i++) {
-                Direction dir = directions[i];
-                screen.button(x + i * step, y + 55, step - 2, direction(dir), dir == front ? AMBER : METAL, () -> {
-                    front = dir;
-                    blueprint = null;
+    private void blueprintImport() {
+        screen.heading(label("import_nbt_title"), Component.literal(pending.getFileName().toString()));
+        infoRow(74, label("template_id"), label("template_id_hint"));
+        screen.field(294, 82, 90, label("template_id"), templateId, 64, value -> {
+            templateId = value;
+            validate();
+            directionButton.setMessage(direction(shownDirection()).append(" ▾"));
+        });
+        infoRow(112, label("front"), label("front_hint"));
+        directionButton = screen.button(294, 121, 90, direction(shownDirection()).append(" ▾"), BRONZE, () -> {
+            directionsOpen = !directionsOpen;
+            screen.redraw();
+        });
+        infoRow(151, label("bogey_validation"), Component.empty());
+        screen.row(96, 196, 321, 31, 0xFF322B20);
+        screen.row(96, 196, 2, 31, AMBER);
+        screen.caption(label("save_location"), 103, 200, 306, AMBER);
+        if (directionsOpen) {
+            Direction[] options = {null, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
+            for (int i = 0; i < options.length; i++) {
+                Direction option = options[i];
+                screen.button(294, 137 + i * 15, 90, direction(option), option == front ? AMBER : BRONZE, () -> {
+                    front = option;
+                    directionsOpen = false;
+                    validate();
                     screen.redraw();
                 });
             }
-            screen.button(x, y + 79, Math.min(120, w), label("validate"), METAL, this::validate);
-            if (blueprint != null) {
-                screen.caption(label("validated_nbt", direction(blueprint.front()), blueprint.template().bogeySpacing(),
-                    blueprint.dimensions().getX(), blueprint.dimensions().getY(), blueprint.dimensions().getZ(), blueprint.seats()),
-                    x, y + 104, w, GREEN);
-                screen.caption(Component.literal("imported/" + templateId + ".nbt"), x, y + 121, w, MUTED);
-            }
         }
-        screen.button(screen.right() - 117, screen.footer(), 55, label("cancel"), METAL, () -> {
-            pending = null;
-            screen.message(Component.empty());
-        });
-        screen.button(screen.right() - 58, screen.footer(), 58, label("import"), AMBER, this::commit);
+        importActions();
     }
 
-    private static Component direction(Direction direction) {
-        return direction == null ? label("auto") : Component.translatable("skyrail_on_call.template.direction." + direction.getName());
+    private Direction shownDirection() {
+        return front == null && blueprint != null ? blueprint.front() : front;
     }
 
-    private boolean validate() {
+    private void infoRow(int y, Component title, Component detail) {
+        screen.row(96, y, 321, 33, 0xFF302D26);
+        screen.caption(title, 102, y + 5, 180, TEXT);
+        screen.caption(detail, 102, y + 19, 180, MUTED);
+    }
+
+    private void importActions() {
+        screen.button(326, screen.footer(), 46, label("cancel"), METAL, () -> tab(zip));
+        confirm = screen.button(375, screen.footer(), 47, label("confirm_import"), AMBER, this::commit);
+        confirm.active = templateId == null || blueprint != null;
+    }
+
+    private static net.minecraft.network.chat.MutableComponent direction(Direction direction) {
+        return direction == null ? label("auto").copy() : Component.translatable("skyrail_on_call.template.direction." + direction.getName());
+    }
+
+    private void validate() {
+        blueprint = null;
         try {
             if (!TrainTemplates.validId(templateId) || TrainTemplates.DEFAULT_ID.equals(templateId)) {
-                screen.message(Component.translatable("skyrail_on_call.template.error.filename"));
-                return false;
+                validation = Component.translatable("skyrail_on_call.template.error.filename");
+            } else if (Files.exists(TrainTemplates.importedDirectory().resolve(templateId + ".nbt"))) {
+                validation = label("duplicate_blueprint");
+            } else {
+                blueprint = TrainTemplates.previewBlueprint(pending, templateId, front);
+                validation = label("bogey_spacing", blueprint.template().bogeySpacing());
             }
-            blueprint = TrainTemplates.previewBlueprint(pending, templateId, front);
-            screen.message(Component.empty());
-            return true;
         } catch (TemplateValidationException invalid) {
-            screen.message(invalid.reason());
+            validation = invalid.reason();
         } catch (IOException | RuntimeException invalid) {
-            screen.message(label("invalid_asset"));
+            validation = label("invalid_asset");
         }
-        return false;
+        if (confirm != null) confirm.active = blueprint != null;
+    }
+
+    void renderValidation(GuiGraphics graphics, Font font) {
+        if (!screen.editable() || pending == null || templateId == null) return;
+        int tint = blueprint == null ? AMBER : GREEN;
+        text(graphics, font, validation, 102, 170, 186, tint);
+        graphics.fill(294, 160, 384, 175, 0xFF403C33);
+        text(graphics, font, label(blueprint == null ? "validation_failed" : "validation_passed"), 301, 164, 76, tint);
+        text(graphics, font, Component.literal("train_templates/imported/" + templateId + ".nbt"), 103, 213, 306, TEXT);
     }
 
     private void commit() {
-        if (!screen.editable() || pending == null) return;
-        if (templateId != null && blueprint == null) {
-            validate();
-            return;
-        }
+        if (!screen.editable() || pending == null || templateId != null && blueprint == null) return;
         try {
             if (templateId == null) TrainTemplates.installPack(pending);
             else TrainTemplates.importNewBlueprint(pending, templateId, front);
             boolean wasZip = templateId == null;
             pending = null;
+            offset = 0;
             screen.refreshChoices();
             screen.message(label(wasZip ? "pack_restart" : "imported"));
         } catch (TemplateValidationException invalid) {
             screen.message(invalid.reason());
         } catch (IOException | RuntimeException error) {
+            if (templateId != null) validate();
             screen.message(label("import_failed"));
         }
+    }
+
+    private static String range(int min, int max) {
+        return min == max ? Integer.toString(min) : min + "–" + max;
     }
 }

@@ -33,9 +33,10 @@ public final class ModConfigScreen extends Screen {
     private record Panel(int x, int y, int width, int height, int color) {}
     private record TreeRow(String pack, String id) {}
 
-    private static final int ROW = 21;
+    private static final int ROW = 20;
     private final Screen parent;
     private final List<Caption> captions = new ArrayList<>();
+    private final List<net.minecraft.util.FormattedCharSequence> headingLines = new ArrayList<>();
     private final List<Panel> panels = new ArrayList<>();
     private final Set<String> expanded = new HashSet<>();
     private final Map<String, Integer> packs = new LinkedHashMap<>();
@@ -47,7 +48,14 @@ public final class ModConfigScreen extends Screen {
     private ConfigNames names;
     private boolean enableTab;
     private int treeOffset;
-    private int x, y, w, h, left, right, body;
+    private static final int FRAME_WIDTH = 432;
+    private static final int FRAME_HEIGHT = 273;
+    private static final int STEEL = 0xFFBAB9B0;
+    private static final int SURFACE = 0xFF25241F;
+    private static final int CARD = 0xFF302D26;
+    private static final int RULE = 0xFF50483B;
+    private float scale, originX, originY;
+    private final int left = 96, right = 417, body = 73;
     private String timeout, speed, stop, limit, item, cost;
     private Component feedback = Component.empty();
 
@@ -88,24 +96,22 @@ public final class ModConfigScreen extends Screen {
     void redraw() {
         clearWidgets();
         captions.clear();
+        headingLines.clear();
         panels.clear();
         visibleChances.clear();
-        w = Math.min(width - 12, 490);
-        h = Math.min(height - 10, 312);
-        x = (width - w) / 2;
-        y = (height - h) / 2;
-        left = x + Math.min(110, w / 4 + 8);
-        right = x + w - 10;
-        body = y + 49;
+        scale = Math.min(1f, Math.min((width - 8f) / FRAME_WIDTH, (height - 8f) / FRAME_HEIGHT));
+        originX = (width - FRAME_WIDTH * scale) / 2;
+        originY = (height - FRAME_HEIGHT * scale) / 2;
         for (Page entry : Page.values()) {
-            button(x + 9, y + 30 + entry.ordinal() * 20, left - x - 22, label(entry.key),
-                entry == page ? AMBER : BRONZE, () -> select(entry));
+            int top = 33 + Math.round(entry.ordinal() * 21.5f);
+            button(12, top, 66, label(entry.key), entry == page ? AMBER : BRONZE, () -> select(entry));
+            row(16, top + 6, 2, 5, entry == page ? 0xFF684C28 : 0xFFB88A4E);
         }
-        caption(title, x + 9, y + 8, w - 118, INK);
+        caption(title, 10, 7, 250, INK);
         caption(label(page == Page.KEYS ? "local" : editable() ? "local_config" : "readonly"),
-            right - 98, y + 8, 98, INK);
-        caption(label(page.key), left, y + 31, right - left, AMBER);
-        if (!feedback.getString().isEmpty()) caption(feedback, x + 9, y + h - 20, w - 126, INK);
+            272, 7, 126, INK);
+        caption(Component.literal("Esc"), 405, 7, 20, INK);
+        if (!feedback.getString().isEmpty()) caption(feedback, 9, 257, 305, INK);
         switch (page) {
             case OVERVIEW -> overview();
             case RUN -> run();
@@ -130,7 +136,7 @@ public final class ModConfigScreen extends Screen {
     int left() { return left; }
     int right() { return right; }
     int body() { return body; }
-    int footer() { return y + h - 24; }
+    int footer() { return 254; }
     net.minecraft.client.Minecraft game() { return minecraft; }
 
     void message(Component message) {
@@ -147,7 +153,7 @@ public final class ModConfigScreen extends Screen {
     }
 
     MetalButton button(int x, int y, int width, Component text, int color, Runnable action) {
-        return addRenderableWidget(new MetalButton(x, y, width, 17, text, color, action));
+        return addRenderableWidget(new ConfigButton(x, y, width, 15, text, color, action));
     }
 
     EditBox field(int x, int y, int width, Component label, String value, int maxLength,
@@ -159,53 +165,93 @@ public final class ModConfigScreen extends Screen {
         return addRenderableWidget(box);
     }
 
+    void heading(Component title, Component subtitle) {
+        caption(title, 97, 37, 317, TEXT);
+        var lines = font.split(subtitle, 317);
+        for (int i = 0; i < Math.min(2, lines.size()); i++) {
+            headingLines.add(lines.get(i));
+        }
+        row(97, 66, 318, 1, RULE);
+    }
+
+    void footerNote(Component note) {
+        if (feedback.getString().isEmpty()) caption(note, 9, 257, 305, INK);
+    }
+
+    void notice(int top, Component title, Component description) {
+        row(left, top, right - left, 31, 0xFF322B20);
+        row(left, top, 2, 31, AMBER);
+        caption(title, left + 7, top + 4, right - left - 14, AMBER);
+        caption(description, left + 7, top + 17, right - left - 14, TEXT);
+    }
+
+    MetalButton card(int x, int y, int width, int height, Component title, Runnable action) {
+        row(x, y, width, height, CARD);
+        return addRenderableWidget(new ConfigButton(x, y, width, height, title, CARD, action, false));
+    }
+
+    void back(Runnable action) {
+        button(375, footer(), 47, label("back"), METAL, action);
+    }
+
     void actions(Component apply, Runnable action, boolean enabled) {
-        button(right - 112, footer(), 51, label("cancel"), METAL, this::onClose);
-        button(right - 57, footer(), 57, apply, AMBER, action).active = enabled;
+        button(326, footer(), 46, label("cancel"), METAL, this::onClose);
+        button(375, footer(), 47, apply, AMBER, action).active = enabled;
     }
 
     private void overview() {
-        int cell = (right - left - 6) / 2;
+        heading(label("overview"), label("overview_hint"));
         for (int i = 1; i < Page.values().length; i++) {
             Page target = Page.values()[i];
-            int px = left + (i - 1) % 2 * (cell + 6);
-            int py = body + (i - 1) / 2 * 36;
-            row(px, py, cell, 32, WELL);
-            button(px + 3, py + 2, cell - 6, label(target.key), BRONZE, () -> select(target));
-            caption(label(target.key + "_source"), px + 5, py + 21, cell - 10, MUTED);
+            int px = left + (i - 1) % 2 * 162;
+            int py = body + Math.round((i - 1) / 2 * 53.5f);
+            addRenderableWidget(new ConfigButton(px, py, 158, 47, label(target.key), CARD, () -> select(target), false));
+            row(px, py, 158, 47, CARD);
+            caption(label(target.key), px + 7, py + 5, 138, TEXT);
+            caption(Component.literal("›"), px + 145, py + 5, 9, AMBER);
+            caption(label(target.key + "_summary"), px + 7, py + 20, 144, MUTED);
+            caption(label(target.key + "_source"), px + 7, py + 34, 144, AMBER);
         }
-        caption(label("config_path"), left, body + 113, right - left, MUTED);
+        footerNote(label("config_path"));
+        back(this::onClose);
     }
 
     private void run() {
-        setting(0, "timeout", "timeout_unit", timeout, value -> timeout = value);
-        setting(1, "speed", "speed_unit", speed, value -> speed = value);
-        setting(2, "stop", "stop_unit", stop, value -> stop = value);
+        heading(label("run"), label(editable() ? "run_hint" : "readonly_hint"));
+        setting(0, "timeout", "seconds", timeout, value -> timeout = value);
+        setting(1, "speed", "blocks_per_second", speed, value -> speed = value);
+        setting(2, "stop", "seconds", stop, value -> stop = value);
+        if (editable()) notice(201, label("individual_stop"), label("station_hint"));
+        else notice(201, label("unavailable_values"), label("server_hint"));
         commonActions();
     }
 
     private void claim() {
-        setting(0, "limit", "limit_unit", limit, value -> limit = value);
+        heading(label("claim"), label("claim_hint"));
+        setting(0, "limit", "trains", limit, value -> limit = value);
         setting(1, "cost_item", null, item, value -> item = value);
-        setting(2, "cost_count", "cost_count_unit", cost, value -> cost = value);
+        setting(2, "cost_count", "items", cost, value -> cost = value);
+        if (editable()) {
+            row(left, 201, right - left, 31, 0xFF322B20);
+            row(left, 201, 2, 31, AMBER);
+            caption(label("claim_cost"), left + 7, 205, right - left - 14, AMBER);
+        } else notice(201, label("unavailable_values"), label("server_hint"));
         commonActions();
     }
 
     private void setting(int index, String key, String unit, String value, java.util.function.Consumer<String> change) {
-        int py = body + index * 38;
-        int available = right - left;
-        int fieldWidth = Math.max(62, available * 42 / 100);
-        int fieldX = right - fieldWidth - 5;
-        row(left, py, available, 34, WELL);
-        caption(label(key), left + 5, py + 5, fieldX - left - 9, TEXT);
-        var display = field(fieldX, py + 4, fieldWidth, label(key), editable() ? value : "—", 128, change);
-        display.setEditable(editable());
-        caption(label(unit == null ? key + "_hint" : unit), left + 5, py + 21, available - 10, MUTED);
+        int py = body + Math.round(index * 40.5f);
+        row(left, py, right - left, 36, CARD);
+        caption(label(key), left + 7, py + 6, 185, TEXT);
+        caption(label(unit == null ? key + "_hint" : key + "_unit"), left + 7, py + 21, 185, MUTED);
+        if (editable()) field(293, py + 10, 91, label(key), value, 128, change);
+        else button(293, py + 10, 91, Component.literal("—"), CARD, () -> {}).active = false;
+        if (unit != null) caption(label(unit), 388, py + 14, 29, MUTED);
     }
 
     private void commonActions() {
+        footerNote(label(editable() ? "run_source" : "config_path"));
         actions(label("apply"), this::save, editable());
-        if (!editable()) caption(label("server_hint"), left, body + 118, right - left, MUTED);
     }
 
     private void save() {
@@ -249,17 +295,25 @@ public final class ModConfigScreen extends Screen {
     private TrainGeneration generationDraft() { return new TrainGeneration(packs, groups); }
 
     private void generation() {
-        commonActions();
-        if (!editable()) return;
+        caption(label("generation_title"), 97, 37, 317, TEXT);
+        actions(label("apply"), this::save, editable());
+        if (!editable()) {
+            notice(73, label("unavailable_values"), label("server_hint"));
+            return;
+        }
         int available = right - left;
-        button(left, body, available / 2 - 2, label("probability"), enableTab ? METAL : AMBER, () -> switchTab(false));
-        button(left + available / 2 + 2, body, available / 2 - 2, label("enabled"), enableTab ? AMBER : METAL, () -> switchTab(true));
+        button(left, 54, 65, label("probability"), enableTab ? METAL : AMBER, () -> switchTab(false));
+        button(164, 54, 54, label("enabled"), enableTab ? AMBER : METAL, () -> switchTab(true));
+        caption(label("tree_groups"), 99, 76, 121, MUTED);
+        caption(label(enableTab ? "enabled_count" : "weight_mode"), 224, 76, 62, MUTED);
+        if (!enableTab) caption(label("weight"), 300, 76, 48, MUTED);
+        caption(label(enableTab ? "pack_toggle" : "global_chance"), 356, 76, 61, MUTED);
         Map<String, List<String>> tree = new LinkedHashMap<>();
         choices.keySet().forEach(id -> tree.computeIfAbsent(TrainGeneration.packOf(id), key -> new ArrayList<>()).add(id));
         var probabilities = generationDraft().probabilities(choices.keySet());
         var rows = new ArrayList<TreeRow>();
         tree.forEach((pack, children) -> {
-            if (enableTab || children.stream().anyMatch(probabilities::containsKey)) {
+            if (enableTab || pack.isEmpty() || children.stream().anyMatch(probabilities::containsKey)) {
                 rows.add(new TreeRow(pack, null));
                 if (expanded.contains(pack)) for (String id : children) {
                     if (enableTab || probabilities.containsKey(id)) rows.add(new TreeRow(pack, id));
@@ -267,20 +321,27 @@ public final class ModConfigScreen extends Screen {
             }
         });
 
-        int pageSize = Math.max(1, (footer() - body - 44) / ROW);
+        int pageSize = 7;
         treeOffset = Math.clamp(treeOffset, 0, Math.max(0, rows.size() - pageSize));
         int last = Math.min(rows.size(), treeOffset + pageSize);
         for (int i = treeOffset; i < last; i++) {
             TreeRow entry = rows.get(i);
-            int py = body + 22 + (i - treeOffset) * ROW;
+            int py = 88 + (i - treeOffset) * ROW;
             if (entry.id == null) packRow(entry.pack, tree.get(entry.pack), probabilities, py);
             else groupRow(entry.id, probabilities, py);
         }
-        int bar = footer() - 21;
-        caption(label(probabilities.isEmpty() ? "empty_pool" : "active_groups", probabilities.size()),
-            left, bar + 4, available - 48, probabilities.isEmpty() ? AMBER : MUTED);
-        button(right - 42, bar, 19, Component.literal("▲"), METAL, () -> scrollTree(-1)).active = treeOffset > 0;
-        button(right - 20, bar, 19, Component.literal("▼"), METAL, () -> scrollTree(1)).active = last < rows.size();
+        int bar = 229;
+        if (probabilities.isEmpty() && rows.size() - treeOffset <= 3) {
+            caption(label("empty_pool"), 116, 165, 273, AMBER);
+            caption(label("enable_hint"), 116, 182, 273, MUTED);
+        }
+        if (enableTab) caption(label("enabled_summary", probabilities.size(), choices.size()), left, bar + 3, 187, MUTED);
+        else if (!probabilities.isEmpty()) caption(label("chance_total"), 347, bar + 3, 68, AMBER);
+        footerNote(label(enableTab ? probabilities.isEmpty() ? "empty_pool" : "enable_footer" : "probability_footer"));
+        if (!enableTab) caption(label(probabilities.isEmpty() ? "empty_pool" : "active_groups", probabilities.size()),
+            left, bar + 3, available - 120, probabilities.isEmpty() ? AMBER : MUTED);
+        button(303, bar, 18, Component.literal("▲"), METAL, () -> scrollTree(-1)).active = treeOffset > 0;
+        button(324, bar, 18, Component.literal("▼"), METAL, () -> scrollTree(1)).active = last < rows.size();
     }
 
     private void switchTab(boolean enabled) {
@@ -319,7 +380,7 @@ public final class ModConfigScreen extends Screen {
             });
         mode.active = !pack.isEmpty();
         mode.describe(label(weight > 0 ? "pack_mode_hint" : "direct_mode_hint"));
-        if (weight > 0) weight(py, weight, value -> packs.put(pack, value));
+        if (weight > 0) weight(py, () -> packs.get(pack), value -> packs.put(pack, value));
         double probability = ids.stream().mapToDouble(id -> odds.getOrDefault(id, 0d)).sum();
         chance(py, probability);
     }
@@ -330,25 +391,27 @@ public final class ModConfigScreen extends Screen {
     }
 
     private void groupRow(String id, Map<String, Double> odds, int py) {
-        row(left + 8, py, right - left - 8, 17, WELL);
+        row(left + 7, py - 3, 1, 13, RULE);
+        row(left + 7, py + 7, 8, 1, RULE);
+        row(left + 16, py, right - left - 16, 18, CARD);
         var label = TrainTemplates.groupLabel(id, choices.get(id));
-        caption(label, left + 15, py + 4, right - left - (enableTab ? 88 : 125), TEXT);
+        caption(label, left + 22, py + 4, right - left - (enableTab ? 100 : 177), TEXT);
         int value = groups.getOrDefault(id, -1);
         if (enableTab) {
             button(right - 69, py, 68, label(value > 0 ? "on" : "off"), value > 0 ? AMBER : METAL,
                 () -> bulk(List.of(id), value < 0)).describe(Component.literal(id));
         } else {
-            weight(py, value, next -> groups.put(id, next));
+            weight(py, () -> groups.get(id), next -> groups.put(id, next));
             chance(py, odds.getOrDefault(id, 0d));
         }
     }
 
-    private void weight(int py, int value, java.util.function.IntConsumer change) {
+    private void weight(int py, java.util.function.IntSupplier value, java.util.function.IntConsumer change) {
         button(right - 103, py, 14, Component.literal("−"), METAL, () -> {
-            change.accept(Math.max(1, value - 1));
+            change.accept(Math.max(1, value.getAsInt() - 1));
             redraw();
         });
-        var field = field(right - 87, py, 37, label("weight"), Integer.toString(value), 7, text -> {
+        var field = field(right - 87, py, 37, label("weight"), Integer.toString(value.getAsInt()), 7, text -> {
             try {
                 int weight = Integer.parseInt(text);
                 if (weight < 1 || weight > TrainGeneration.MAX_WEIGHT) return;
@@ -360,7 +423,7 @@ public final class ModConfigScreen extends Screen {
         });
         field.setFilter(text -> text.chars().allMatch(ch -> ch >= '0' && ch <= '9'));
         button(right - 48, py, 14, Component.literal("+"), METAL, () -> {
-            change.accept(Math.min(TrainGeneration.MAX_WEIGHT, value + 1));
+            change.accept(Math.min(TrainGeneration.MAX_WEIGHT, value.getAsInt() + 1));
             redraw();
         });
     }
@@ -371,7 +434,11 @@ public final class ModConfigScreen extends Screen {
         var odds = generationDraft().probabilities(choices.keySet());
         var tree = new LinkedHashMap<String, List<String>>();
         choices.keySet().forEach(id -> {
-            if (odds.containsKey(id)) tree.computeIfAbsent(TrainGeneration.packOf(id), key -> new ArrayList<>()).add(id);
+            String pack = TrainGeneration.packOf(id);
+            if (odds.containsKey(id) || pack.isEmpty()) {
+                List<String> ids = tree.computeIfAbsent(pack, key -> new ArrayList<>());
+                if (odds.containsKey(id)) ids.add(id);
+            }
         });
         List<Double> values = new ArrayList<>();
         tree.forEach((pack, ids) -> {
@@ -382,8 +449,33 @@ public final class ModConfigScreen extends Screen {
         for (var row : visibleChances.entrySet()) row.setValue(values.get(i++));
     }
 
+    private double designX(double value) { return (value - originX) / scale; }
+    private double designY(double value) { return (value - originY) / scale; }
+
+    @Override
+    public boolean mouseClicked(double mx, double my, int button) {
+        return super.mouseClicked(designX(mx), designY(my), button);
+    }
+
+    @Override
+    public boolean mouseReleased(double mx, double my, int button) {
+        return super.mouseReleased(designX(mx), designY(my), button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        return super.mouseDragged(designX(mx), designY(my), button, dx / scale, dy / scale);
+    }
+
+    @Override
+    public void mouseMoved(double mx, double my) {
+        super.mouseMoved(designX(mx), designY(my));
+    }
+
     @Override
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
+        mx = designX(mx);
+        my = designY(my);
         if (vertical != 0 && page == Page.GENERATION && editable() && mx >= left && mx <= right && my >= body && my < footer()) {
             scrollTree(vertical > 0 ? -1 : 1);
             return true;
@@ -392,18 +484,25 @@ public final class ModConfigScreen extends Screen {
     }
 
     private void keys() {
-        int line = body + 3;
+        heading(label("keys"), label("keys_hint"));
+        int line = 75;
         for (String key : List.of("cruise", "station")) {
-            caption(Component.translatable("key.skyrail_on_call." + key), left, line, right - left - 46, TEXT);
+            row(left, line, right - left, 25, CARD);
+            caption(Component.translatable("key.skyrail_on_call." + key), left + 7, line + 3, right - left - 59, TEXT);
             var mapping = java.util.Arrays.stream(minecraft.options.keyMappings)
                 .filter(binding -> binding.getName().equals("key.skyrail_on_call." + key)).findFirst();
             int py = line;
-            mapping.ifPresent(value -> caption(value.getTranslatedKeyMessage(), right - 43, py, 43, AMBER));
-            caption(label(key + "_hint"), left, line + 13, right - left, MUTED);
-            line += 35;
+            mapping.ifPresent(value -> {
+                row(right - 46, py + 4, 38, 17, SURFACE);
+                caption(value.getTranslatedKeyMessage(), right - 42, py + 8, 34, AMBER);
+            });
+            caption(label(key + "_hint"), left + 7, line + 14, right - left - 59, MUTED);
+            line += 28;
         }
-        button(left, line, Math.min(155, right - left), label("open_keys"), AMBER,
+        button(left, 138, 100, label("open_keys"), AMBER,
             () -> minecraft.setScreen(new KeyBindsScreen(this, minecraft.options)));
+        footerNote(label("keys_footer"));
+        back(this::onClose);
     }
 
     @Override
@@ -412,18 +511,82 @@ public final class ModConfigScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(graphics, mouseX, mouseY, partialTick);
-        panel(graphics, x, y, w, h, METAL, false);
-        panel(graphics, x + 5, y + 24, left - x - 12, h - 52, WELL, true);
-        panel(graphics, left - 5, y + 24, right - left + 11, h - 52, 0xFF25241F, true);
-        for (var box : panels) panel(graphics, box.x, box.y, box.width, box.height, box.color, true);
+        graphics.pose().pushPose();
+        graphics.pose().translate(originX, originY, 0);
+        graphics.pose().scale(scale, scale, 1);
+        super.render(graphics, (int) Math.floor(designX(mouseX)), (int) Math.floor(designY(mouseY)), partialTick);
+        graphics.pose().popPose();
+    }
+
+    @Override
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        graphics.fill(0, 0, FRAME_WIDTH, FRAME_HEIGHT, 0xFF171511);
+        graphics.fill(1, 1, 431, 272, STEEL);
+        graphics.fill(1, 1, 431, 2, 0xFFE8E3D5);
+        graphics.fill(1, 271, 431, 272, 0xFF716F66);
+        graphics.fill(1, 22, 431, 23, 0xFF716F66);
+        graphics.fill(1, 250, 431, 251, 0xFF716F66);
+        configPanel(graphics, 7, 27, 76, 219, SURFACE, 0xFF827D70, INK);
+        configPanel(graphics, 88, 27, 337, 219, SURFACE, 0xFF827D70, INK);
+        for (var box : panels) graphics.fill(box.x, box.y, box.x + box.width, box.y + box.height, box.color);
         for (var line : captions) text(graphics, font, line.text, line.x, line.y, line.width, line.color);
+        for (int i = 0; i < headingLines.size(); i++) {
+            graphics.drawString(font, headingLines.get(i), 97, 50 + i * 9, MUTED, false);
+        }
         if (page == Page.GENERATION && !enableTab && editable()) {
             visibleChances.forEach((py, probability) -> text(graphics, font,
                 Component.literal(String.format(java.util.Locale.ROOT, "%.1f%%", probability * 100)),
-                right - 31, py + 4, 31, AMBER));
+                right - 36, py + 4, 35, AMBER));
         }
         if (page == Page.NAMES) names.renderPreview(graphics, font);
+        if (page == Page.ASSETS) assets.renderValidation(graphics, font);
+        if (page == Page.CLAIM && editable()) {
+            var id = ResourceLocation.tryParse(item);
+            if (id != null && BuiltInRegistries.ITEM.containsKey(id)) {
+                text(graphics, font, label("claim_cost_preview", cost, BuiltInRegistries.ITEM.get(id).getDescription(), limit),
+                    left + 7, 218, right - left - 14, TEXT);
+            }
+        }
+    }
+
+    private static void configPanel(GuiGraphics g, int x, int y, int width, int height, int fill, int light, int shade) {
+        g.fill(x, y, x + width, y + height, INK);
+        g.fill(x + 1, y + 1, x + width - 1, y + height - 1, fill);
+        g.fill(x + 1, y + 1, x + width - 1, y + 2, light);
+        g.fill(x + 1, y + 1, x + 2, y + height - 1, light);
+        g.fill(x + 1, y + height - 2, x + width - 1, y + height - 1, shade);
+        g.fill(x + width - 2, y + 1, x + width - 1, y + height - 1, shade);
+    }
+
+    private static final class ConfigButton extends MetalButton {
+        private final boolean drawLabel;
+
+        ConfigButton(int x, int y, int width, int height, Component label, int color, Runnable action) {
+            this(x, y, width, height, label, color, action, true);
+        }
+
+        ConfigButton(int x, int y, int width, int height, Component label, int color, Runnable action, boolean drawLabel) {
+            super(x, y, width, height, label, color, action);
+            this.drawLabel = drawLabel;
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            int x = getX(), y = getY();
+            boolean light = active && (color == AMBER || color == METAL);
+            if (drawLabel) {
+                int fill = !active ? 0xFF403C33 : color == AMBER ? 0xFFE4B757
+                    : color == BRONZE ? 0xFF513923 : color == METAL ? STEEL : color;
+                configPanel(g, x, y, width, height, fill, light ? 0xFFFFE1A4 : 0xFF675F4D,
+                    light ? 0xFF96713B : 0xFF292720);
+                var font = net.minecraft.client.Minecraft.getInstance().font;
+                int textWidth = Math.min(font.width(getMessage()), width - 6);
+                text(g, font, getMessage(), x + (width - textWidth) / 2, y + (height - 8) / 2,
+                    width - 6, light ? INK : TEXT);
+            }
+            if (active && isHoveredOrFocused()) g.renderOutline(x, y, width, height, AMBER);
+        }
     }
 }

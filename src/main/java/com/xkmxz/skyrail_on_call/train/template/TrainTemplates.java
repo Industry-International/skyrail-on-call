@@ -217,7 +217,7 @@ public final class TrainTemplates {
         if (id.contains(":")) return series(id);
         TrainTemplate template = validId(id) ? load(id) : null;
         return template == null ? null : new TrainSeries(Component.literal(template.name()),
-            List.of(new TrainSeries.CarriageRange(template, 1, 1)), List.of());
+            List.of(new TrainSeries.CarriageRange(template, 1, 1, false)), List.of());
     }
 
     public static Component packLabel(String id) {
