@@ -18,17 +18,21 @@ final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMen
     private MetalButton skipButton;
     private MetalButton minus;
     private MetalButton plus;
+    private MetalButton forwardButton;
+    private MetalButton reverseButton;
     private MetalButton apply;
     private EditBox seconds;
     private String draft;
     private boolean skip;
+    private boolean reverse;
 
     TrainSettingsScreen(TrainSettingsMenu menu, Inventory inventory, Component trainName) {
         super(menu, inventory, trainName);
         imageWidth = 276;
-        imageHeight = 174;
+        imageHeight = 207;
         draft = Integer.toString(menu.seconds());
         skip = menu.skip();
+        reverse = menu.reverse();
     }
 
     @Override
@@ -48,11 +52,13 @@ final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMen
             refresh();
         });
         addRenderableWidget(seconds);
-        button(166, 153, 42, label("cancel"), this::onClose);
-        apply = button(213, 153, 54, label("apply"), () -> {
+        forwardButton = button(138, 153, 59, label("forward"), () -> direction(false));
+        reverseButton = button(201, 153, 61, label("reverse"), () -> direction(true));
+        button(166, 186, 42, label("cancel"), this::onClose);
+        apply = button(213, 186, 54, label("apply"), () -> {
             int value = value();
             if (value > 0) {
-                PacketDistributor.sendToServer(new TrainSettingsPayload(menu.containerId, value, skip));
+                PacketDistributor.sendToServer(new TrainSettingsPayload(menu.containerId, value, skip, reverse));
             }
         });
         apply.color = AMBER;
@@ -77,6 +83,11 @@ final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMen
             1, Config.MAX_STATION_STOP_SECONDS)));
     }
 
+    private void direction(boolean reverse) {
+        this.reverse = reverse;
+        refresh();
+    }
+
     private int value() {
         int value = draft.isEmpty() ? 0 : Integer.parseInt(draft);
         return value <= Config.MAX_STATION_STOP_SECONDS ? value : 0;
@@ -85,6 +96,8 @@ final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMen
     private void refresh() {
         stopButton.color = skip ? METAL : AMBER;
         skipButton.color = skip ? AMBER : METAL;
+        forwardButton.color = reverse ? METAL : AMBER;
+        reverseButton.color = reverse ? AMBER : METAL;
         seconds.setEditable(!skip);
         if (skip) {
             seconds.setFocused(false);
@@ -101,11 +114,12 @@ final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMen
         panel(g, x, y, imageWidth, imageHeight, DARK, true);
         panel(g, x, y, imageWidth, 22, METAL, false);
         panel(g, x + 6, y + 27, 264, 23, BRONZE, true);
-        panel(g, x + 6, y + 55, 264, 88, WELL, true);
+        panel(g, x + 6, y + 55, 264, 121, WELL, true);
         panel(g, x + 181, y + 106, 60, 17, 0xFF222221, true);
-        panel(g, x, y + 148, imageWidth, 26, METAL, false);
+        panel(g, x, y + 181, imageWidth, 26, METAL, false);
         g.hLine(x + 13, x + 262, y + 73, 0xFF5D5B50);
         g.hLine(x + 13, x + 262, y + 100, 0xFF4D4B43);
+        g.hLine(x + 13, x + 262, y + 146, 0xFF4D4B43);
         text(g, font, label("title"), x + 8, y + 7, 220, INK);
         text(g, font, Component.translatable("key.keyboard.escape"), x + 247, y + 7, 22, INK);
         text(g, font, title, x + 13, y + 34, 176, AMBER);
@@ -117,7 +131,8 @@ final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMen
         text(g, font, label("unit"), x + 221, y + 111, 17, MUTED);
         text(g, font, label(value() == 0 ? "range" : skip ? "skip_hint" : "stop_hint"),
             x + 13, y + 129, 249, MUTED);
-        text(g, font, label(menu.claimed() ? "persist" : "session"), x + 8, y + 157, 154, INK);
+        text(g, font, label("direction"), x + 13, y + 158, 118, TEXT);
+        text(g, font, label(menu.claimed() ? "persist" : "session"), x + 8, y + 190, 154, INK);
     }
 
     @Override

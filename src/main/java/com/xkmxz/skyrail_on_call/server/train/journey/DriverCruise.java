@@ -33,7 +33,7 @@ public final class DriverCruise {
     private static final Map<Train, Session> SESSIONS = new HashMap<>();
     private static final Map<Train, Cruise> CRUISES = new HashMap<>();
 
-    private record Cruise(int direction, int gear, UUID claimant) {}
+    private record Cruise(int cabForward, int gear, UUID claimant) {}
 
     private static final class Session {
         final CarriageContraptionEntity entity;
@@ -95,13 +95,14 @@ public final class DriverCruise {
         if (gearChange == 0) {
             if (cruise != null) {
                 end(train);
-            } else if (!train.derailed && train.graph != null && (session.direction > 0 || train.doubleEnded)) {
+            } else if (!train.derailed && train.graph != null
+                && supportsDirection(train, StationStops.reverses(train))) {
                 CRUISES.put(train, new Cruise(session.direction, START_GEAR, session.claimant));
             } else {
                 session.unavailableUntil = player.getServer().getTickCount() + 40;
             }
         } else if (cruise != null) {
-            CRUISES.put(train, new Cruise(cruise.direction(), Math.clamp(cruise.gear() + gearChange, 1, GEARS),
+            CRUISES.put(train, new Cruise(cruise.cabForward(), Math.clamp(cruise.gear() + gearChange, 1, GEARS),
                 cruise.claimant()));
         }
     }
@@ -149,7 +150,7 @@ public final class DriverCruise {
                 releaseSpeed(train);
                 continue;
             }
-            int direction = cruise.direction();
+            int direction = StationStops.reverses(train) ? -cruise.cabForward() : cruise.cabForward();
             int movingDirection = train.speed * direction < 0 ? -direction : direction;
             var front = CallJourney.front(train, movingDirection);
             var level = front.node1 == null ? null : server.getLevel(front.node1.getLocation().getDimension());
@@ -173,7 +174,8 @@ public final class DriverCruise {
         server.getPlayerList().getPlayers().forEach(player -> {
             Train train = TemporaryTrains.playerTrain(player);
             if (train != null && !isDriving(player, train) && now % 10 == 0) {
-                Component status = StationStops.status(train, player.serverLevel().getGameTime());
+                Component status = StationStops.status(train, player.serverLevel().getGameTime(),
+                    player.clientInformation().language());
                 if (status != null) {
                     player.displayClientMessage(status, true);
                 }
@@ -194,6 +196,16 @@ public final class DriverCruise {
     static boolean isDriving(ServerPlayer player, Train train) {
         Session session = SESSIONS.get(train);
         return session != null && isCurrent(train, session) && session.isDriver(player);
+    }
+
+    static boolean supportsDirection(Train train, boolean reverse) {
+        if (train.doubleEnded) {
+            return true;
+        }
+        Cruise cruise = CRUISES.get(train);
+        Session session = SESSIONS.get(train);
+        int cabForward = cruise != null ? cruise.cabForward() : session == null ? 1 : session.direction;
+        return reverse ? cabForward < 0 : cabForward > 0;
     }
 
     static boolean allowsPassengerInput(ServerPlayer player, Train train) {
@@ -236,7 +248,7 @@ public final class DriverCruise {
             message.append(" · ").append(Component.translatable(MESSAGE + session.reason.name().toLowerCase(Locale.ROOT)));
         }
         Component station = gear > 0 ? StationStops.status(session.entity.getCarriage().train,
-            driver.serverLevel().getGameTime()) : null;
+            driver.serverLevel().getGameTime(), driver.clientInformation().language()) : null;
         if (station != null) {
             message.append(" ? ").append(station);
         }

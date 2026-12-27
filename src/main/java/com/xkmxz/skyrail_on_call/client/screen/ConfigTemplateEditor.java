@@ -278,6 +278,7 @@ final class ConfigTemplateEditor {
 
     private final class PackEditor {
         private StylePackDraft draft;
+        private Path installedSource;
         private int selected, installedOffset, seriesOffset, partsOffset;
         private String newId = "", mode = "";
         private String targetId = "", english = "", chinese = "", nameIds = "", translationId = "";
@@ -326,7 +327,7 @@ final class ConfigTemplateEditor {
             screen.field(101, 78, 103, label("editor_new_id"), newId, 64, value -> newId = value);
             button(101, 99, 103, "editor_new_pack", AMBER, () -> {
                 if (!StylePackDraft.validId(newId.strip())) { screen.message(label("editor_invalid_id")); return; }
-                load(StylePackDraft.create(newId.strip()));
+                load(StylePackDraft.create(newId.strip()), null);
             });
             button(101, 125, 103, "editor_open_zip", BRONZE, () -> screen.chooseFile(label("editor_open_zip"), "zip", null, this::open));
             if (draft != null) button(101, 150, 103, "editor_resume", BRONZE, () -> go(""));
@@ -334,12 +335,17 @@ final class ConfigTemplateEditor {
         }
 
         private void open(Path path) {
-            try { load(StylePackDraft.open(path)); }
+            try {
+                Path absolute = path.toAbsolutePath().normalize();
+                Path directory = TrainTemplates.stylePackDirectory().toAbsolutePath().normalize();
+                load(StylePackDraft.open(path), directory.equals(absolute.getParent()) ? absolute : null);
+            }
             catch (IOException | RuntimeException failure) { error(failure); }
         }
 
-        private void load(StylePackDraft value) {
+        private void load(StylePackDraft value, Path installedSource) {
             draft = value;
+            this.installedSource = installedSource;
             selected = seriesOffset = partsOffset = 0;
             loadFee();
             go("");
@@ -699,8 +705,14 @@ final class ConfigTemplateEditor {
             Runnable save = () -> {
                 try {
                     if (current() != null) draft.series().set(selected, seriesWithFee());
+                    if (installedSource != null && Files.isRegularFile(installedSource, LinkOption.NOFOLLOW_LINKS)) {
+                        draft.refreshStationNames(installedSource);
+                    }
                     draft.write(path, exists, install);
-                    if (install) screen.refreshChoices();
+                    if (install) {
+                        installedSource = path.toAbsolutePath().normalize();
+                        screen.refreshChoices();
+                    }
                     screen.message(label(install ? "editor_applied" : "editor_exported"));
                 } catch (IOException | RuntimeException failure) { error(failure); }
             };

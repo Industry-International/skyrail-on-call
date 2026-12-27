@@ -95,11 +95,11 @@ public final class CallJourney {
             // 兼容更新前在上车等待阶段保存的列车。
             case BOARDING -> change(journey, occupied ? Phase.CRUISE : Phase.WAITING, now);
             case CRUISE -> {
-                var front = front(train, journey.direction());
+                int direction = StationStops.reverses(train) ? -journey.direction() : journey.direction();
+                var front = front(train, train.speed * direction < 0 ? -direction : direction);
                 ServerLevel level = front.node1 == null ? null : server.getLevel(front.node1.getLocation().getDimension());
-                if (level != null && train.graph != null && !train.derailed) {
-                    cruise(train, level, journey.direction(), Double.POSITIVE_INFINITY, Config.maxCruiseSpeed(),
-                        StationStops.of(train));
+                if (level != null) {
+                    driveFromCab(train, level, direction, Config.maxCruiseSpeed());
                 } else {
                     drive(train, 0);
                 }
@@ -310,11 +310,10 @@ public final class CallJourney {
                 if (sign != null && stops.accepts(sign.position())
                     && (found[0] == null || sign.distance() < found[0].distance()
                         && sign.position().distanceToSqr(found[0].position()) > EPSILON * EPSILON)) {
-                    stop = new StationStops.Stop(sign.position(), CallStopNames.displayName(level, sign.track()),
-                        clear + sign.distance());
+                    stop = new StationStops.Stop(sign.position(), Component.translatable("skyrail_on_call.station.call_sign"),
+                        CallStopNames.assignedName(level, sign.track()), clear + sign.distance());
                 } else if (found[0] != null) {
-                    var candidate = found[0];
-                    stop = new StationStops.Stop(candidate.position(), candidate.name(), clear + candidate.distance());
+                    stop = found[0].atDistance(clear + found[0].distance());
                 }
             }
             clear += SCOUT_STEP;

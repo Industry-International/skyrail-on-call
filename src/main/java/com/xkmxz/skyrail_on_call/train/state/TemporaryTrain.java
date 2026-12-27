@@ -8,7 +8,9 @@ public interface TemporaryTrain {
 
     boolean skyrail$skipStations();
 
-    void skyrail$stopPreferences(int seconds, boolean skip);
+    boolean skyrail$reverseCruise();
+
+    void skyrail$cruisePreferences(int seconds, boolean skip, boolean reverse);
 
     String skyrail$templateId();
 

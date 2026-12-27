@@ -31,7 +31,7 @@ import org.slf4j.Logger;
 public final class ModConfigScreen extends Screen {
     private enum Page {
         OVERVIEW("overview"), RUN("run"), GENERATION("generation"), CLAIM("claim"),
-        NAMES("names"), ASSETS("assets"), TEMPLATES("template_editor"), KEYS("keys");
+        NAMES("names"), STATIONS("station_names"), ASSETS("assets"), TEMPLATES("template_editor"), KEYS("keys");
 
         final String key;
         Page(String key) { this.key = key; }
@@ -57,6 +57,7 @@ public final class ModConfigScreen extends Screen {
     private Page page = Page.OVERVIEW;
     private ConfigAssets assets;
     private ConfigNames names;
+    private ConfigStationNames stationNames;
     private ConfigTemplateEditor templates;
     private boolean enableTab;
     private int treeOffset;
@@ -80,6 +81,7 @@ public final class ModConfigScreen extends Screen {
     protected void init() {
         if (names == null) {
             names = new ConfigNames(this);
+            stationNames = new ConfigStationNames(this);
             assets = new ConfigAssets(this);
             templates = new ConfigTemplateEditor(this);
             if (editable()) {
@@ -151,6 +153,7 @@ public final class ModConfigScreen extends Screen {
             case GENERATION -> generation();
             case CLAIM -> claim();
             case NAMES -> names.render();
+            case STATIONS -> stationNames.render();
             case ASSETS -> assets.render();
             case TEMPLATES -> templates.layout();
             case KEYS -> keys();
@@ -162,6 +165,7 @@ public final class ModConfigScreen extends Screen {
         feedback = Component.empty();
         treeOffset = 0;
         if (editable() && (entry == Page.GENERATION || entry == Page.ASSETS)) refreshChoices();
+        if (editable() && entry == Page.STATIONS) stationNames.refresh();
         redraw();
     }
 
@@ -535,6 +539,9 @@ public final class ModConfigScreen extends Screen {
         my = designY(my);
         if (vertical != 0 && page == Page.GENERATION && editable() && mx >= left && mx <= right && my >= body && my < footer()) {
             scrollTree(vertical > 0 ? -1 : 1);
+            return true;
+        }
+        if (vertical != 0 && page == Page.STATIONS && editable() && stationNames.scroll(mx, my, vertical > 0 ? -1 : 1)) {
             return true;
         }
         return super.mouseScrolled(mx, my, horizontal, vertical);

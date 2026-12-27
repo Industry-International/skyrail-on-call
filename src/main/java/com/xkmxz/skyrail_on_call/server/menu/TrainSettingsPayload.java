@@ -10,21 +10,22 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
-public record TrainSettingsPayload(int menuId, int seconds, boolean skip) implements CustomPacketPayload {
+public record TrainSettingsPayload(int menuId, int seconds, boolean skip, boolean reverse) implements CustomPacketPayload {
     private static final Type<TrainSettingsPayload> TYPE =
         new Type<>(ResourceLocation.fromNamespaceAndPath(Skyrail_on_call.ID, "train_settings"));
     private static final StreamCodec<RegistryFriendlyByteBuf, TrainSettingsPayload> CODEC = StreamCodec.composite(
         ByteBufCodecs.VAR_INT, TrainSettingsPayload::menuId,
         ByteBufCodecs.VAR_INT, TrainSettingsPayload::seconds,
         ByteBufCodecs.BOOL, TrainSettingsPayload::skip,
+        ByteBufCodecs.BOOL, TrainSettingsPayload::reverse,
         TrainSettingsPayload::new);
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToServer(TYPE, CODEC, (payload, context) -> {
+        event.registrar("2").playToServer(TYPE, CODEC, (payload, context) -> {
             if (context.player() instanceof ServerPlayer player && player.containerMenu instanceof TrainSettingsMenu menu
                 && menu.containerId == payload.menuId() && payload.seconds() >= 1
                 && payload.seconds() <= Config.MAX_STATION_STOP_SECONDS) {
-                menu.apply(player, payload.seconds(), payload.skip());
+                menu.apply(player, payload.seconds(), payload.skip(), payload.reverse());
             }
         });
     }

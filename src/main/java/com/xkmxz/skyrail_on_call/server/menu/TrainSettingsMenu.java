@@ -21,6 +21,7 @@ public final class TrainSettingsMenu extends AbstractContainerMenu {
     private final boolean claimed;
     private final int seconds;
     private final boolean skip;
+    private final boolean reverse;
 
     public static void open(ServerPlayer player, Train train) {
         if (!StationStops.canConfigure(player, train)) {
@@ -29,25 +30,29 @@ public final class TrainSettingsMenu extends AbstractContainerMenu {
         UUID claimant = TemporaryTrains.data(train).skyrail$claimant();
         int seconds = StationStops.seconds(train);
         boolean skip = StationStops.skips(train);
+        boolean reverse = StationStops.reverses(train);
         player.openMenu(new SimpleMenuProvider((id, inventory, viewer) ->
-            new TrainSettingsMenu(id, train, claimant, claimant != null, seconds, skip), train.name), buffer -> {
+            new TrainSettingsMenu(id, train, claimant, claimant != null, seconds, skip, reverse), train.name), buffer -> {
                 buffer.writeBoolean(claimant != null);
                 buffer.writeVarInt(seconds);
                 buffer.writeBoolean(skip);
+                buffer.writeBoolean(reverse);
             });
     }
 
     public TrainSettingsMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
-        this(id, null, null, buffer.readBoolean(), buffer.readVarInt(), buffer.readBoolean());
+        this(id, null, null, buffer.readBoolean(), buffer.readVarInt(), buffer.readBoolean(), buffer.readBoolean());
     }
 
-    private TrainSettingsMenu(int id, Train train, UUID claimant, boolean claimed, int seconds, boolean skip) {
+    private TrainSettingsMenu(int id, Train train, UUID claimant, boolean claimed, int seconds, boolean skip,
+                              boolean reverse) {
         super(ClaimMenuTypes.TRAIN_SETTINGS.get(), id);
         this.train = train;
         this.claimant = claimant;
         this.claimed = claimed;
         this.seconds = seconds;
         this.skip = skip;
+        this.reverse = reverse;
     }
 
     public boolean claimed() {
@@ -62,9 +67,12 @@ public final class TrainSettingsMenu extends AbstractContainerMenu {
         return skip;
     }
 
-    void apply(ServerPlayer player, int seconds, boolean skip) {
-        if (stillValid(player) && train != null) {
-            StationStops.configure(player, train, seconds, skip);
+    public boolean reverse() {
+        return reverse;
+    }
+
+    void apply(ServerPlayer player, int seconds, boolean skip, boolean reverse) {
+        if (stillValid(player) && StationStops.configure(player, train, seconds, skip, reverse)) {
             player.closeContainer();
         }
     }

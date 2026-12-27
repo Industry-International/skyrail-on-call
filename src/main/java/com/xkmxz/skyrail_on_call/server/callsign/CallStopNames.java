@@ -1,46 +1,49 @@
 package com.xkmxz.skyrail_on_call.server.callsign;
 
+import com.xkmxz.skyrail_on_call.train.template.StationNameGroup.StationName;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ThreadLocalRandom;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
 
 public final class CallStopNames extends SavedData {
     private static final Factory<CallStopNames> FACTORY = new Factory<>(CallStopNames::new, CallStopNames::load, null);
-    private final Map<BlockPos, String> names = new HashMap<>();
+    private final Map<BlockPos, StationName> names = new HashMap<>();
 
-    public static Component displayName(ServerLevel level, BlockPos track) {
+    @Nullable
+    public static StationName assignedName(ServerLevel level, BlockPos track) {
         CallStopNames data = get(level);
-        String saved = data.names.get(track);
+        StationName saved = data.names.get(track);
         if (saved != null) {
-            return Component.literal(saved);
+            return saved;
         }
         var pool = TrainTemplates.stationNames();
         if (pool.isEmpty()) {
-            return Component.translatable("skyrail_on_call.station.call_sign");
+            return null;
         }
-        String name = pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
+        StationName name = pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
         data.put(track, name);
-        return Component.literal(name);
+        return name;
     }
 
     public static void rename(ServerLevel level, BlockPos track, String name) {
-        get(level).put(track, name);
+        get(level).put(track, StationName.legacy(name));
     }
 
     private static CallStopNames get(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(FACTORY, "skyrail_on_call_station_names");
     }
 
-    private void put(BlockPos track, String name) {
+    private void put(BlockPos track, StationName name) {
         names.put(track.immutable(), name);
         setDirty();
     }
@@ -49,9 +52,22 @@ public final class CallStopNames extends SavedData {
         var data = new CallStopNames();
         for (Tag value : root.getList("Stations", Tag.TAG_COMPOUND)) {
             CompoundTag station = (CompoundTag) value;
-            String name = station.getString("Name");
-            if (station.contains("Track", Tag.TAG_LONG) && TrainTemplates.validStationName(name)) {
-                data.names.put(BlockPos.of(station.getLong("Track")), name);
+            if (!station.contains("Track", Tag.TAG_LONG)) continue;
+            BlockPos track = BlockPos.of(station.getLong("Track"));
+            if (station.contains("Translations", Tag.TAG_COMPOUND)) {
+                var stored = station.getCompound("Translations");
+                var translations = new TreeMap<String, String>();
+                stored.getAllKeys().forEach(locale -> translations.put(locale, stored.getString(locale)));
+                try {
+                    data.names.put(track, new StationName(translations));
+                    continue;
+                } catch (IllegalArgumentException invalid) {
+                    // Recover the plain name if the translation data is invalid.
+                }
+            }
+            String legacy = station.getString("Name");
+            if (TrainTemplates.validStationName(legacy)) {
+                data.names.put(track, StationName.legacy(legacy));
             }
         }
         return data;
@@ -63,7 +79,10 @@ public final class CallStopNames extends SavedData {
         names.forEach((track, name) -> {
             var station = new CompoundTag();
             station.putLong("Track", track.asLong());
-            station.putString("Name", name);
+            station.putString("Name", name.display("en_us"));
+            var translations = new CompoundTag();
+            name.translations().forEach(translations::putString);
+            station.put("Translations", translations);
             stations.add(station);
         });
         root.put("Stations", stations);

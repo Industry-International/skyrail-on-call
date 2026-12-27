@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.List;
 import java.util.TreeSet;
@@ -124,8 +125,39 @@ public final class TrainTemplates {
         return stylePacks().series().keySet();
     }
 
-    public static List<String> stationNames() {
-        return stylePacks().stationNames();
+    public static List<StationNameGroup.StationName> stationNames() {
+        var packNames = stylePacks().stationNames();
+        var local = LocalStationNames.current();
+        if (!local.enabled() || local.names().isEmpty()) {
+            return packNames;
+        }
+        var combined = new LinkedHashSet<>(packNames);
+        combined.addAll(local.names());
+        return List.copyOf(combined);
+    }
+
+    public static Map<String, StationNameGroup> stationNameGroups() throws IOException {
+        var groups = new LinkedHashMap<>(stylePacks().stationGroups());
+        groups.put("", LocalStationNames.read());
+        return groups;
+    }
+
+    public static synchronized void saveStationNameGroup(String id, StationNameGroup expected, StationNameGroup group)
+        throws IOException {
+        if (id.isEmpty()) {
+            LocalStationNames.save(expected, group);
+            return;
+        }
+        Path source = stylePacks().sources().get(id);
+        if (source == null) {
+            throw new IOException("The style pack is no longer installed: " + id);
+        }
+        var draft = StylePackDraft.open(source);
+        if (!id.equals(draft.id()) || !expected.equals(draft.stationNames())) {
+            throw new IOException("The style pack station names changed on disk: " + id);
+        }
+        draft.stationNames(group);
+        draft.write(source, true, true);
     }
 
     public static boolean validStationName(String name) {

@@ -5,10 +5,12 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
+import com.xkmxz.skyrail_on_call.train.template.StationNameGroup.StationName;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import javax.annotation.Nullable;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -19,11 +21,24 @@ public final class StationStops {
     private static final String TEXT = "skyrail_on_call.station.";
     private static final Map<Train, StationStops> STATES = new HashMap<>();
 
-    record Stop(Vec3 position, Component name, double distance) {}
+    record Stop(Vec3 position, Component name, @Nullable StationName localized, double distance) {
+        Stop(Vec3 position, Component name, double distance) {
+            this(position, name, null, distance);
+        }
+
+        Stop atDistance(double distance) {
+            return new Stop(position, name, localized, distance);
+        }
+
+        Component displayName(String locale) {
+            return localized == null ? name : Component.literal(localized.display(locale));
+        }
+    }
 
     private final UUID claimant;
     private int seconds;
     private boolean skip;
+    private boolean reverse;
     private boolean skipNext;
     private boolean running;
     private Stop bypassed;
@@ -68,16 +83,26 @@ public final class StationStops {
         return state.claimant == null ? state.skip : TemporaryTrains.data(train).skyrail$skipStations();
     }
 
-    public static void configure(ServerPlayer player, Train train, int seconds, boolean skip) {
+    public static boolean reverses(Train train) {
+        var state = of(train);
+        return state.claimant == null ? state.reverse : TemporaryTrains.data(train).skyrail$reverseCruise();
+    }
+
+    public static boolean configure(ServerPlayer player, Train train, int seconds, boolean skip, boolean reverse) {
         if (!canConfigure(player, train) || seconds < 1 || seconds > Config.MAX_STATION_STOP_SECONDS) {
-            return;
+            return false;
+        }
+        if (!DriverCruise.supportsDirection(train, reverse)) {
+            player.displayClientMessage(Component.translatable(TEXT + "settings.direction_unavailable"), true);
+            return false;
         }
         var state = of(train);
         if (state.claimant == null) {
             state.seconds = seconds;
             state.skip = skip;
+            state.reverse = reverse;
         } else {
-            TemporaryTrains.data(train).skyrail$stopPreferences(seconds, skip);
+            TemporaryTrains.data(train).skyrail$cruisePreferences(seconds, skip, reverse);
             Create.RAILWAYS.markTracksDirty();
         }
         if (skip) {
@@ -87,6 +112,7 @@ public final class StationStops {
             }
         }
         player.displayClientMessage(Component.translatable(TEXT + "saved"), true);
+        return true;
     }
 
     static void skip(ServerPlayer player, Train train) {
@@ -108,14 +134,20 @@ public final class StationStops {
     boolean waiting(Train train, ServerLevel level, int direction, Vec3 front) {
         boolean changedDirection = running && this.direction != direction;
         if (changedDirection) {
+            if (holding != null) {
+                bypass(holding);
+            }
             cancelStop();
-            bypassed = null;
         }
         this.direction = direction;
         running = true;
-        if (bypassed != null && (bypassDirection != direction
-            || bypassed.position().distanceToSqr(front) > 16 && bypassed.distance() <= 0)) {
-            bypassed = null;
+        if (bypassed != null) {
+            double distance = bypassed.position().distanceToSqr(front);
+            if (distance > 16 || bypassDirection != direction && distance > SAME_PLATFORM * SAME_PLATFORM) {
+                bypassed = null;
+            } else {
+                bypassDirection = direction;
+            }
         }
         if (holding == null) {
             return false;
@@ -157,7 +189,7 @@ public final class StationStops {
     }
 
     private void bypass(Stop stop) {
-        bypassed = new Stop(stop.position(), stop.name(), 0);
+        bypassed = stop.atDistance(0);
         bypassDirection = direction;
     }
 
@@ -188,13 +220,13 @@ public final class StationStops {
         }
     }
 
-    static Component status(Train train, long now) {
+    static Component status(Train train, long now, String locale) {
         var state = STATES.get(train);
         if (state == null || !state.running) {
             return null;
         }
         if (state.holding != null) {
-            return Component.translatable(TEXT + "holding", state.holding.name(),
+            return Component.translatable(TEXT + "holding", state.holding.displayName(locale),
                 Math.max(0, (state.departure - now + 19) / 20));
         }
         if (skips(train)) {
@@ -203,7 +235,8 @@ public final class StationStops {
         if (state.skipNext) {
             return Component.translatable(TEXT + "skip_next");
         }
-        return state.upcoming == null ? null : Component.translatable(TEXT + "approach", state.upcoming.name());
+        return state.upcoming == null ? null
+            : Component.translatable(TEXT + "approach", state.upcoming.displayName(locale));
     }
 
     static void clean() {

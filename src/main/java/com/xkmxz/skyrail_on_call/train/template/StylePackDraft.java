@@ -21,6 +21,7 @@ public final class StylePackDraft {
     public static final int MAX_CARRIAGES = StylePacks.MAX_CARRIAGES;
     private static final String SERIES = "blueprints/series.json";
     private static final String MANIFEST = "pack.json";
+    private static final String STATION_NAMES = "station_names.json";
     private final Map<String, byte[]> files = new LinkedHashMap<>();
     private final JsonObject manifest;
     private final JsonObject definitions;
@@ -154,6 +155,33 @@ public final class StylePackDraft {
         ids.forEach(list::add);
         names.add("names", list);
         files.put("train_names.json", encode(names));
+    }
+
+    StationNameGroup stationNames() {
+        var pool = files.get(STATION_NAMES);
+        boolean enabled = StylePacks.enabled(manifest, "use_station_names");
+        return pool == null ? new StationNameGroup(enabled, List.of()) : StationNameGroup.read(enabled, json(pool));
+    }
+
+    void stationNames(StationNameGroup group) {
+        var pool = files.containsKey(STATION_NAMES) ? json(files.get(STATION_NAMES)) : new JsonObject();
+        pool.add("names", group.jsonNames());
+        files.put(STATION_NAMES, encode(pool));
+        manifest.addProperty("use_station_names", group.enabled());
+    }
+
+    public void refreshStationNames(Path installedPack) throws IOException {
+        try (var zip = new ZipFile(installedPack.toFile())) {
+            JsonObject current = json(StylePacks.bytes(zip, MANIFEST));
+            if (!id().equals(current.get("id").getAsString())) {
+                throw new IOException("The installed style pack ID changed");
+            }
+            var enabled = current.get("use_station_names");
+            if (enabled == null) manifest.remove("use_station_names");
+            else manifest.add("use_station_names", enabled);
+            if (zip.getEntry(STATION_NAMES) == null) files.remove(STATION_NAMES);
+            else files.put(STATION_NAMES, StylePacks.bytes(zip, STATION_NAMES));
+        }
     }
 
     public TrainSeries preview(JsonObject series) throws IOException {

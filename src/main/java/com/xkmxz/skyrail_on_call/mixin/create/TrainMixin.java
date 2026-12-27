@@ -38,6 +38,7 @@ abstract class TrainMixin implements TemporaryTrain {
 
     @Unique private int skyrail$stationStopSeconds;
     @Unique private boolean skyrail$skipStations;
+    @Unique private boolean skyrail$reverseCruise;
 
     @Override
     public int skyrail$stationStopSeconds() {
@@ -50,9 +51,15 @@ abstract class TrainMixin implements TemporaryTrain {
     }
 
     @Override
-    public void skyrail$stopPreferences(int seconds, boolean skip) {
+    public boolean skyrail$reverseCruise() {
+        return skyrail$reverseCruise;
+    }
+
+    @Override
+    public void skyrail$cruisePreferences(int seconds, boolean skip, boolean reverse) {
         skyrail$stationStopSeconds = seconds;
         skyrail$skipStations = skip;
+        skyrail$reverseCruise = reverse;
     }
 
     @Override
@@ -73,7 +80,7 @@ abstract class TrainMixin implements TemporaryTrain {
     @Override
     public void skyrail$claimant(UUID owner) {
         if (!java.util.Objects.equals(skyrail$claimant, owner)) {
-            skyrail$stopPreferences(0, false);
+            skyrail$cruisePreferences(0, false, false);
         }
         skyrail$claimant = owner;
     }
@@ -158,6 +165,7 @@ abstract class TrainMixin implements TemporaryTrain {
                 tag.putInt("StationStopSeconds", skyrail$stationStopSeconds);
             }
             tag.putBoolean("SkipStations", skyrail$skipStations);
+            tag.putBoolean("ReverseCruise", skyrail$reverseCruise);
         } else if (skyrail$station != null) {
             tag.putString("Dimension", skyrail$station.dimension().location().toString());
             tag.putLong("Sign", skyrail$station.pos().asLong());
@@ -182,8 +190,9 @@ abstract class TrainMixin implements TemporaryTrain {
         data.skyrail$templateId(tag.getString("TemplateId"));
         if (tag.hasUUID("Claimant")) {
             data.skyrail$claimant(tag.getUUID("Claimant"));
-            data.skyrail$stopPreferences(Math.clamp(tag.getInt("StationStopSeconds"), 0,
-                com.xkmxz.skyrail_on_call.config.Config.MAX_STATION_STOP_SECONDS), tag.getBoolean("SkipStations"));
+            data.skyrail$cruisePreferences(Math.clamp(tag.getInt("StationStopSeconds"), 0,
+                com.xkmxz.skyrail_on_call.config.Config.MAX_STATION_STOP_SECONDS), tag.getBoolean("SkipStations"),
+                tag.getBoolean("ReverseCruise"));
         } else if (dimension != null && tag.contains("Sign", Tag.TAG_LONG)) {
             data.skyrail$station(GlobalPos.of(ResourceKey.create(Registries.DIMENSION, dimension),
                 BlockPos.of(tag.getLong("Sign"))));
