@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "com.xkmxz.skyrail_on_call.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["create.CarriageAccess", "tongdarailway.RailwayFeatureMixin", "create.TrainMixin"],
+  "mixins": ["create.CarriageAccess", "create.CarriageInteractionMixin", "create.CarriageClaimMixin", "tongdarailway.RailwayFeatureMixin", "create.TrainMixin"],
   "injectors": {"defaultRequire": 1}
 }

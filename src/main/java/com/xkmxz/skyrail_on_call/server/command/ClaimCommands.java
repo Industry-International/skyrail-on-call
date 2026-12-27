@@ -30,9 +30,9 @@ final class ClaimCommands {
                     StringArgumentType.getString(context, "search")))))
             .then(Commands.literal("add").then(Commands.argument("player", EntityArgument.player())
                 .then(Commands.argument("train", UuidArgument.uuid()).executes(context ->
-                    TrainClaims.claim(context.getSource().getPlayerOrException(),
+                    TrainClaims.assign(context.getSource().getPlayerOrException(),
                         EntityArgument.getPlayer(context, "player"),
-                        Create.RAILWAYS.trains.get(UuidArgument.getUuid(context, "train")), true) ? 1 : 0))));
+                        Create.RAILWAYS.trains.get(UuidArgument.getUuid(context, "train"))) ? 1 : 0))));
     }
 
     private ClaimCommands() {}

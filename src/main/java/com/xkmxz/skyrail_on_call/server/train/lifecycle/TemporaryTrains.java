@@ -8,6 +8,7 @@ import com.simibubi.create.content.trains.entity.RemoveTrainPacket;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.track.ITrackBlock;
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.config.TrainNames;
 import com.xkmxz.skyrail_on_call.mixin.create.CarriageAccess;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
@@ -21,7 +22,6 @@ import java.util.UUID;
 import net.createmod.catnip.platform.CatnipServices;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
@@ -175,7 +175,7 @@ public final class TemporaryTrains {
         }
 
         try {
-            train.name = Component.translatable("skyrail_on_call.train");
+            train.name = TrainNames.randomName();
             if (station == null) {
                 data(train).skyrail$markCommandSpawned();
             } else {

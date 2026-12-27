@@ -6,6 +6,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import java.util.UUID;
+import javax.annotation.Nullable;
 import net.createmod.catnip.platform.CatnipServices;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
@@ -13,6 +14,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
@@ -32,36 +34,35 @@ public final class TrainClaims {
         return BuiltInRegistries.ITEM.get(Config.claimCostItem());
     }
 
-    public static boolean claim(ServerPlayer actor, ServerPlayer owner, Train train, boolean admin) {
-        if ((admin && !actor.hasPermissions(2)) || (!admin && actor != owner)
-            || !isNearbyTemporary(actor.serverLevel(), actor.position(), train)) {
+    public static boolean assign(ServerPlayer actor, ServerPlayer owner, Train train) {
+        return actor.hasPermissions(2) ? claim(actor, owner, train, null) : feedback(actor, "unavailable");
+    }
+
+    public static boolean payAndClaim(ServerPlayer player, Train train, SimpleContainer payment) {
+        return claim(player, player, train, payment);
+    }
+
+    private static boolean claim(ServerPlayer actor, ServerPlayer owner, Train train, @Nullable SimpleContainer payment) {
+        if (!isNearbyTemporary(actor.serverLevel(), actor.position(), train)) {
             return feedback(actor, "unavailable");
         }
         if (count(owner.getUUID()) >= Config.claimLimit()) {
             return feedback(actor, "limit");
         }
-        if (!admin) {
+        if (payment != null) {
             Item item = costItem();
             int cost = Config.claimCostCount();
             if (item == Items.AIR) {
                 return feedback(actor, "invalid_cost");
             }
-            var items = actor.getInventory().items;
-            int available = items.stream().filter(stack -> stack.is(item)).mapToInt(stack -> stack.getCount()).sum();
-            if (available < cost) {
+            if (payment.countItem(item) < cost) {
                 return feedback(actor, "insufficient", cost, item.getDescription());
             }
-            for (var stack : items) {
-                if (cost == 0) {
-                    break;
-                }
-                if (stack.is(item)) {
-                    int used = Math.min(cost, stack.getCount());
-                    stack.shrink(used);
-                    cost -= used;
+            for (int slot = 0; cost > 0 && slot < payment.getContainerSize(); slot++) {
+                if (payment.getItem(slot).is(item)) {
+                    cost -= payment.removeItem(slot, cost).getCount();
                 }
             }
-            actor.getInventory().setChanged();
         }
         var data = TemporaryTrains.data(train);
         data.skyrail$claimant(owner.getUUID());
@@ -91,8 +92,7 @@ public final class TrainClaims {
     }
 
     public static boolean delete(ServerPlayer player, Train train, boolean admin) {
-        if (train == null || TemporaryTrains.data(train).skyrail$claimant() == null
-            || (admin ? !player.hasPermissions(2) : !isOwner(train, player.getUUID()))) {
+        if (!canManage(player, train, admin)) {
             return feedback(player, "unavailable");
         }
         if (TemporaryTrains.hasPassengers(train)) {
@@ -101,6 +101,27 @@ public final class TrainClaims {
         TemporaryTrains.remove(train);
         player.sendSystemMessage(message("deleted", train.name));
         return true;
+    }
+
+    public static boolean release(ServerPlayer player, Train train, boolean admin) {
+        if (!canManage(player, train, admin)) {
+            return feedback(player, "unavailable");
+        }
+        var data = TemporaryTrains.data(train);
+        data.skyrail$claimant(null);
+        data.skyrail$markCommandSpawned();
+        train.owner = null;
+        data.skyrail$emptySince(TemporaryTrains.hasPassengers(train) ? -1
+            : player.serverLevel().getServer().overworld().getGameTime());
+        Create.RAILWAYS.markTracksDirty();
+        CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
+        player.sendSystemMessage(message("released", train.name));
+        return true;
+    }
+
+    private static boolean canManage(ServerPlayer player, Train train, boolean admin) {
+        return train != null && TemporaryTrains.data(train).skyrail$claimant() != null
+            && (admin ? player.hasPermissions(2) : isOwner(train, player.getUUID()));
     }
 
     public static GlobalPos location(ServerPlayer player, Train train) {
