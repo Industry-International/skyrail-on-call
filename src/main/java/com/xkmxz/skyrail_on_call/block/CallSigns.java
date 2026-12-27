@@ -2,11 +2,10 @@ package com.xkmxz.skyrail_on_call.block;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
-import com.xkmxz.skyrail_on_call.item.CallSignItem;
+import com.xkmxz.skyrail_on_call.item.SkyrailItems;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.CreativeModeTab;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -18,7 +17,6 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 public final class CallSigns {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(Skyrail_on_call.ID);
-    private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(Skyrail_on_call.ID);
     private static final DeferredRegister<CreativeModeTab> CREATIVE_TABS =
         DeferredRegister.create(Registries.CREATIVE_MODE_TAB, Skyrail_on_call.ID);
     private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
@@ -29,17 +27,22 @@ public final class CallSigns {
         BLOCK_ENTITIES.register("call_sign", () -> BlockEntityType.Builder.of(CallSignEntity::new, CALL_SIGN.get()).build(null));
 
     static {
-        ITEMS.register("call_sign", () -> new CallSignItem(CALL_SIGN.get(), new Item.Properties()));
         CREATIVE_TABS.register("main", () -> CreativeModeTab.builder()
             .title(Component.translatable("itemGroup.skyrail_on_call.main"))
             .icon(() -> new ItemStack(CALL_SIGN.get()))
-            .displayItems((parameters, output) -> output.accept(CALL_SIGN.get()))
+            .displayItems((parameters, output) -> {
+                output.accept(SkyrailItems.CALL_SIGN.get());
+                output.accept(SkyrailItems.TRAIN_REGISTER.get());
+                if (parameters.hasPermissions()) {
+                    output.accept(SkyrailItems.TRAIN_REGISTRY_MANAGER.get());
+                }
+            })
             .build());
     }
 
     public static void register(IEventBus bus) {
         BLOCKS.register(bus);
-        ITEMS.register(bus);
+        SkyrailItems.register(bus);
         CREATIVE_TABS.register(bus);
         BLOCK_ENTITIES.register(bus);
     }
