@@ -1,4 +1,4 @@
-package com.xkmxz.skyrail_on_call.train;
+package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.Create;
@@ -8,7 +8,12 @@ import com.simibubi.create.content.trains.entity.RemoveTrainPacket;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.track.ITrackBlock;
 import com.xkmxz.skyrail_on_call.config.Config;
-import com.xkmxz.skyrail_on_call.mixin.CarriageAccess;
+import com.xkmxz.skyrail_on_call.mixin.create.CarriageAccess;
+import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
+import com.xkmxz.skyrail_on_call.train.state.JourneyState;
+import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
+import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
+import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -30,10 +35,10 @@ public final class TemporaryTrains {
     public record LocatedTrain(Train train, BlockPos pos, double distanceSquared) {
     }
 
-    static Train find(ServerLevel level, BlockPos signPos) {
+    public static Train find(ServerLevel level, BlockPos signPos) {
         GlobalPos station = GlobalPos.of(level.dimension(), signPos);
         for (Train train : Create.RAILWAYS.trains.values()) {
-            if (station.equals(data(train).skyrail$station())) {
+            if (isTemporary(data(train)) && station.equals(data(train).skyrail$station())) {
                 return train;
             }
         }
@@ -87,7 +92,7 @@ public final class TemporaryTrains {
                 if (placement == null || !CallJourney.connects(level, placement, stop, direction * distance)) {
                     continue;
                 }
-                var journey = new CallJourney(track, stop.forward(), direction, now);
+                var journey = new JourneyState(track, stop.forward(), direction, now);
                 String result = spawn(level, caller, station, start, placement, journey);
                 if ("called".equals(result)) {
                     return "approaching";
@@ -145,7 +150,7 @@ public final class TemporaryTrains {
     }
 
     private static String spawn(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos track,
-                                TrainPlacement placement, CallJourney journey) {
+                                TrainPlacement placement, JourneyState journey) {
         if (!hasClearSpace(level, placement)) {
             return "obstructed";
         }
@@ -172,7 +177,7 @@ public final class TemporaryTrains {
                 data(train).skyrail$journey(journey);
             }
             data(train).skyrail$emptySince(journey == null ? level.getServer().overworld().getGameTime() : -1);
-            carriage.setContraption(level, template.contraption(level, placement.forward()));
+            carriage.setContraption(level, TemplateContraptions.create(template, level, placement.forward()));
             train.collectInitiallyOccupiedSignalBlocks();
             Create.RAILWAYS.addTrain(train);
             Create.RAILWAYS.markTracksDirty();
@@ -196,18 +201,9 @@ public final class TemporaryTrains {
             }
             LocatedTrain nearest = null;
             for (var carriage : train.carriages) {
-                var dimensional = carriage.getDimensionalIfPresent(level.dimension());
-                Vec3 position;
-                if (dimensional != null && dimensional.positionAnchor != null) {
-                    position = dimensional.positionAnchor;
-                } else {
-                    var point = carriage.getLeadingPoint();
-                    if (train.graph == null || point.edge == null || point.node1 == null
-                        || !level.dimension().equals(point.node1.getLocation().getDimension())
-                        || point.edge.isInterDimensional()) {
-                        continue;
-                    }
-                    position = point.getPosition(train.graph);
+                Vec3 position = position(train, carriage, level);
+                if (position == null) {
+                    continue;
                 }
                 double distanceSquared = position.distanceToSqr(center);
                 if (distanceSquared <= maxDistanceSquared && (nearest == null
@@ -223,6 +219,19 @@ public final class TemporaryTrains {
         return matches;
     }
 
+    public static Vec3 position(Train train, com.simibubi.create.content.trains.entity.Carriage carriage, ServerLevel level) {
+        var dimensional = carriage.getDimensionalIfPresent(level.dimension());
+        if (dimensional != null && dimensional.positionAnchor != null) {
+            return dimensional.positionAnchor;
+        }
+        var point = carriage.getLeadingPoint();
+        if (train.graph == null || point.edge == null || point.node1 == null
+            || !level.dimension().equals(point.node1.getLocation().getDimension()) || point.edge.isInterDimensional()) {
+            return null;
+        }
+        return point.getPosition(train.graph);
+    }
+
     public static int clear(ServerLevel level, Vec3 center, int radius) {
         List<LocatedTrain> matches = locate(level, center, radius);
         for (LocatedTrain match : matches) {
@@ -231,8 +240,8 @@ public final class TemporaryTrains {
         return matches.size();
     }
 
-    private static boolean isTemporary(TemporaryTrain train) {
-        return train.skyrail$station() != null || train.skyrail$commandSpawned();
+    public static boolean isTemporary(TemporaryTrain train) {
+        return train.skyrail$claimant() == null && (train.skyrail$station() != null || train.skyrail$commandSpawned());
     }
 
     public static void tick(ServerTickEvent.Post event) {
@@ -245,9 +254,9 @@ public final class TemporaryTrains {
                 continue;
             }
             boolean occupied = hasPassengers(train);
-            CallJourney journey = data.skyrail$journey();
+            JourneyState journey = data.skyrail$journey();
             if (journey != null) {
-                if (journey.tick(event.getServer(), train, data, occupied, now, emptyTimeoutTicks)) {
+                if (CallJourney.tick(event.getServer(), train, data, journey, occupied, now, emptyTimeoutTicks)) {
                     expired.add(train);
                 }
                 continue;
@@ -272,7 +281,7 @@ public final class TemporaryTrains {
         }
     }
 
-    private static boolean hasPassengers(Train train) {
+    public static boolean hasPassengers(Train train) {
         for (var carriage : train.carriages) {
             if (!((CarriageAccess) carriage).skyrail$storedPassengers().isEmpty()) {
                 return true;
@@ -286,7 +295,7 @@ public final class TemporaryTrains {
         return false;
     }
 
-    private static void remove(Train train) {
+    public static void remove(Train train) {
         train.leaveStation();
         Create.RAILWAYS.removeTrain(train.id);
         for (var carriage : train.carriages) {
@@ -296,7 +305,7 @@ public final class TemporaryTrains {
         CatnipServices.NETWORK.sendToAllClients(new RemoveTrainPacket(train));
     }
 
-    private static TemporaryTrain data(Train train) {
+    public static TemporaryTrain data(Train train) {
         return (TemporaryTrain) train;
     }
 }

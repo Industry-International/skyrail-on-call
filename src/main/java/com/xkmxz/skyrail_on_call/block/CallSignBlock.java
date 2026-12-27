@@ -1,9 +1,9 @@
-package com.xkmxz.skyrail_on_call.callsign;
+package com.xkmxz.skyrail_on_call.block;
 
 import com.mojang.serialization.MapCodec;
-import com.xkmxz.skyrail_on_call.train.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
+import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
@@ -53,12 +53,7 @@ final class CallSignBlock extends Block implements EntityBlock {
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
                                                 BlockHitResult hit) {
         if (level instanceof ServerLevel server && player instanceof ServerPlayer caller) {
-            String result = "too_far";
-            if (caller.canInteractWithBlock(pos, 0) && pos.closerToCenterThan(caller.getEyePosition(), 6)) {
-                result = level.getBlockEntity(pos) instanceof CallSignEntity sign
-                    ? TemporaryTrains.call(server, caller, pos, sign.track()) : "unbound";
-            }
-            caller.displayClientMessage(Component.translatable("skyrail_on_call." + result), true);
+            CallSignActions.call(server, caller, pos);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

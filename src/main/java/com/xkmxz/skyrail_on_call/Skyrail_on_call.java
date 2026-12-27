@@ -1,9 +1,9 @@
 package com.xkmxz.skyrail_on_call;
 
-import com.xkmxz.skyrail_on_call.callsign.CallSignCommands;
-import com.xkmxz.skyrail_on_call.callsign.CallSigns;
+import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.config.Config;
-import com.xkmxz.skyrail_on_call.train.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.server.command.CallSignCommands;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;

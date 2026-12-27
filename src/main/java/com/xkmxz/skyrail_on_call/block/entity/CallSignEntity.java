@@ -1,5 +1,6 @@
-package com.xkmxz.skyrail_on_call.callsign;
+package com.xkmxz.skyrail_on_call.block.entity;
 
+import com.xkmxz.skyrail_on_call.block.CallSigns;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -10,7 +11,7 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class CallSignEntity extends BlockEntity {
     private BlockPos track;
 
-    CallSignEntity(BlockPos pos, BlockState state) {
+    public CallSignEntity(BlockPos pos, BlockState state) {
         super(CallSigns.CALL_SIGN_ENTITY.get(), pos, state);
     }
 

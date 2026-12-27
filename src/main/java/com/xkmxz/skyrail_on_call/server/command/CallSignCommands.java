@@ -1,9 +1,12 @@
-package com.xkmxz.skyrail_on_call.callsign;
+package com.xkmxz.skyrail_on_call.server.command;
 
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import com.xkmxz.skyrail_on_call.train.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.block.CallSigns;
+import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
+import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -21,25 +24,29 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 public final class CallSignCommands {
-    static final int MAX_BIND_DISTANCE = 16;
     private static final int DEFAULT_QUERY_RADIUS = 64;
     private static final int MAX_QUERY_RADIUS = 256;
 
     public static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("skyrail")
-            .requires(source -> source.hasPermission(2))
+            .then(ClaimCommands.personal())
+            .then(ClaimCommands.admin())
             .then(Commands.literal("bind")
+                .requires(source -> source.hasPermission(2))
                 .then(Commands.argument("sign", BlockPosArgument.blockPos())
                     .then(Commands.argument("track", BlockPosArgument.blockPos())
                         .executes(CallSignCommands::bind))))
             .then(Commands.literal("clear")
+                .requires(source -> source.hasPermission(2))
                 .then(Commands.argument("radius", IntegerArgumentType.integer(1))
                     .executes(context -> clear(context.getSource(), IntegerArgumentType.getInteger(context, "radius")))))
             .then(Commands.literal("spawn")
+                .requires(source -> source.hasPermission(2))
                 .executes(context -> spawn(context.getSource(), TemporaryTrains.MAX_SPAWN_RADIUS))
                 .then(Commands.argument("radius", IntegerArgumentType.integer(1, TemporaryTrains.MAX_SPAWN_RADIUS))
                     .executes(context -> spawn(context.getSource(), IntegerArgumentType.getInteger(context, "radius")))))
             .then(Commands.literal("query")
+                .requires(source -> source.hasPermission(2))
                 .then(Commands.literal("train")
                     .executes(context -> queryTrains(context.getSource(), DEFAULT_QUERY_RADIUS))
                     .then(Commands.argument("radius", IntegerArgumentType.integer(1, MAX_QUERY_RADIUS))
@@ -63,7 +70,7 @@ public final class CallSignCommands {
             source.sendFailure(Component.translatable("skyrail_on_call.already_called"));
             return 0;
         }
-        if (signPos.distSqr(track) > MAX_BIND_DISTANCE * MAX_BIND_DISTANCE
+        if (signPos.distSqr(track) > CallSignActions.MAX_BIND_DISTANCE * CallSignActions.MAX_BIND_DISTANCE
             || !TemporaryTrains.canPlaceOnTrack(level, track)) {
             source.sendFailure(Component.translatable("skyrail_on_call.invalid_track"));
             return 0;

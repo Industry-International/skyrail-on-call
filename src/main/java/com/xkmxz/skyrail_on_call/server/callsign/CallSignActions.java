@@ -1,0 +1,64 @@
+package com.xkmxz.skyrail_on_call.server.callsign;
+
+import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
+import com.xkmxz.skyrail_on_call.item.CallSignItem;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
+
+public final class CallSignActions {
+    public static final int MAX_BIND_DISTANCE = 16;
+
+    public static void call(ServerLevel server, ServerPlayer caller, BlockPos pos) {
+        String result = "too_far";
+        if (caller.canInteractWithBlock(pos, 0) && pos.closerToCenterThan(caller.getEyePosition(), 6)) {
+            result = server.getBlockEntity(pos) instanceof CallSignEntity sign
+                ? TemporaryTrains.call(server, caller, pos, sign.track()) : "unbound";
+        }
+        caller.displayClientMessage(Component.translatable("skyrail_on_call." + result), true);
+    }
+
+    public static boolean selectTrack(ServerLevel level, Player player, ItemStack stack, BlockPos track) {
+        if (!player.canInteractWithBlock(track, 0)) {
+            return false;
+        }
+        CompoundTag target = new CompoundTag();
+        target.putString("Dimension", level.dimension().location().toString());
+        target.putLong("Track", track.asLong());
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.put(CallSignItem.SELECTION, target));
+        player.displayClientMessage(Component.translatable("skyrail_on_call.track_selected", track.toShortString()), true);
+        return true;
+    }
+
+    public static String validatePlacement(ServerLevel level, BlockPos sign, CompoundTag target) {
+        BlockPos track = BlockPos.of(target.getLong("Track"));
+        int limit = MAX_BIND_DISTANCE;
+        if (!target.getString("Dimension").equals(level.dimension().location().toString())
+            || sign.distSqr(track) > limit * limit) {
+            return "selection_out_of_range";
+        }
+        if (TemporaryTrains.hasTrain(level, sign)) {
+            return "already_called";
+        }
+        if (!TemporaryTrains.canPlaceOnTrack(level, track)) {
+            return "invalid_track";
+        }
+        return null;
+    }
+
+    public static void bindSelection(CallSignEntity sign, Player player, BlockPos track) {
+        sign.bind(track);
+        if (player != null) {
+            player.displayClientMessage(Component.translatable("skyrail_on_call.bound", track.toShortString()), true);
+        }
+    }
+
+    private CallSignActions() {}
+}

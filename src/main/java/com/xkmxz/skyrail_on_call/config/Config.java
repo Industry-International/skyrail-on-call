@@ -1,7 +1,8 @@
 package com.xkmxz.skyrail_on_call.config;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
-import com.xkmxz.skyrail_on_call.train.TrainTemplates;
+import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.common.ModConfigSpec;
@@ -10,6 +11,9 @@ public final class Config {
     private static final ModConfigSpec SPEC;
     private static final ModConfigSpec.IntValue EMPTY_TIMEOUT_SECONDS;
     private static final ModConfigSpec.DoubleValue MAX_CRUISE_SPEED;
+    private static final ModConfigSpec.IntValue CLAIM_LIMIT;
+    private static final ModConfigSpec.IntValue CLAIM_COST_COUNT;
+    private static final ModConfigSpec.ConfigValue<String> CLAIM_COST_ITEM;
     private static final ModConfigSpec.ConfigValue<String> TRAIN_TEMPLATE;
 
     static {
@@ -27,6 +31,15 @@ public final class Config {
             .comment("叫车时使用的列车模板 ID，对应 train_templates 下的 JSON 文件名。")
             .translation("skyrail_on_call.configuration.trainTemplate")
             .define(TrainTemplates.CONFIG_KEY, TrainTemplates.DEFAULT_ID, TrainTemplates::validId);
+        builder.pop();
+        builder.translation("skyrail_on_call.configuration.trainClaims").push("trainClaims");
+        CLAIM_LIMIT = builder.translation("skyrail_on_call.configuration.claimLimit")
+            .defineInRange("maxPerPlayer", 3, 0, Integer.MAX_VALUE);
+        CLAIM_COST_ITEM = builder.translation("skyrail_on_call.configuration.claimCostItem")
+            .define("costItem", "minecraft:gold_ingot",
+                value -> value instanceof String id && ResourceLocation.tryParse(id) != null);
+        CLAIM_COST_COUNT = builder.translation("skyrail_on_call.configuration.claimCostCount")
+            .defineInRange("costCount", 16, 1, Integer.MAX_VALUE);
         builder.pop();
         SPEC = builder.build();
     }
@@ -46,6 +59,18 @@ public final class Config {
 
     public static double maxCruiseSpeed() {
         return MAX_CRUISE_SPEED.get() / 20;
+    }
+
+    public static int claimLimit() {
+        return CLAIM_LIMIT.get();
+    }
+
+    public static ResourceLocation claimCostItem() {
+        return ResourceLocation.parse(CLAIM_COST_ITEM.get());
+    }
+
+    public static int claimCostCount() {
+        return CLAIM_COST_COUNT.get();
     }
 
     private Config() {

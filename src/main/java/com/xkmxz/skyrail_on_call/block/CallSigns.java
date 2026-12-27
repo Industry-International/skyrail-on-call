@@ -1,6 +1,8 @@
-package com.xkmxz.skyrail_on_call.callsign;
+package com.xkmxz.skyrail_on_call.block;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
+import com.xkmxz.skyrail_on_call.item.CallSignItem;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.CreativeModeTab;
@@ -23,7 +25,7 @@ public final class CallSigns {
         DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, Skyrail_on_call.ID);
     public static final DeferredHolder<Block, ? extends Block> CALL_SIGN = BLOCKS.register("call_sign",
         () -> new CallSignBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_CYAN).strength(1.5F).noOcclusion()));
-    static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CallSignEntity>> CALL_SIGN_ENTITY =
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CallSignEntity>> CALL_SIGN_ENTITY =
         BLOCK_ENTITIES.register("call_sign", () -> BlockEntityType.Builder.of(CallSignEntity::new, CALL_SIGN.get()).build(null));
 
     static {

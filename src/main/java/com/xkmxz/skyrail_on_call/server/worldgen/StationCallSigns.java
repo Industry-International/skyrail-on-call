@@ -1,9 +1,9 @@
-package com.xkmxz.skyrail_on_call.worldgen;
+package com.xkmxz.skyrail_on_call.server.worldgen;
 
 import com.hxzhitang.tongdarailway.railway.CloudLines.Station;
 import com.hxzhitang.tongdarailway.structure.StationTemplate;
-import com.xkmxz.skyrail_on_call.callsign.CallSignEntity;
-import com.xkmxz.skyrail_on_call.callsign.CallSigns;
+import com.xkmxz.skyrail_on_call.block.CallSigns;
+import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.ChunkPos;

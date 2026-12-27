@@ -1,4 +1,4 @@
-package com.xkmxz.skyrail_on_call.train;
+package com.xkmxz.skyrail_on_call.train.template;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -60,7 +60,7 @@ public final class TrainTemplates {
         return value instanceof String id && id.matches("[a-z0-9][a-z0-9_-]{0,63}");
     }
 
-    static TrainTemplate selected() {
+    public static TrainTemplate selected() {
         String id = Config.trainTemplate();
         TrainTemplate template = load(directory().resolve(id + ".json"));
         if (template != null) {

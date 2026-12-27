@@ -1,5 +1,4 @@
-
-package com.xkmxz.skyrail_on_call.mixin;
+package com.xkmxz.skyrail_on_call.mixin.create;
 
 import com.simibubi.create.content.trains.entity.Carriage;
 import java.util.Map;

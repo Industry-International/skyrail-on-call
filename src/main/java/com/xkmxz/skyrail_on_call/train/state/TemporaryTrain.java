@@ -1,11 +1,16 @@
-package com.xkmxz.skyrail_on_call.train;
+package com.xkmxz.skyrail_on_call.train.state;
 
+import java.util.UUID;
 import net.minecraft.core.GlobalPos;
 
 public interface TemporaryTrain {
-    CallJourney skyrail$journey();
+    UUID skyrail$claimant();
 
-    void skyrail$journey(CallJourney journey);
+    void skyrail$claimant(UUID owner);
+
+    JourneyState skyrail$journey();
+
+    void skyrail$journey(JourneyState journey);
 
     boolean skyrail$commandSpawned();
 

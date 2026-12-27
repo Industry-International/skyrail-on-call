@@ -1,11 +1,10 @@
-
-package com.xkmxz.skyrail_on_call.mixin;
+package com.xkmxz.skyrail_on_call.mixin.create;
 
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.graph.TrackGraph;
-import com.xkmxz.skyrail_on_call.train.CallJourney;
-import com.xkmxz.skyrail_on_call.train.TemporaryTrain;
+import com.xkmxz.skyrail_on_call.train.state.JourneyState;
+import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -25,17 +24,28 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value = Train.class, remap = false)
 abstract class TrainMixin implements TemporaryTrain {
     @Unique private boolean skyrail$commandSpawned;
-    @Unique private CallJourney skyrail$journey;
+    @Unique private UUID skyrail$claimant;
+    @Unique private JourneyState skyrail$journey;
     @Unique private GlobalPos skyrail$station;
     @Unique private long skyrail$emptySince = -1;
 
     @Override
-    public CallJourney skyrail$journey() {
+    public UUID skyrail$claimant() {
+        return skyrail$claimant;
+    }
+
+    @Override
+    public void skyrail$claimant(UUID owner) {
+        skyrail$claimant = owner;
+    }
+
+    @Override
+    public JourneyState skyrail$journey() {
         return skyrail$journey;
     }
 
     @Override
-    public void skyrail$journey(CallJourney journey) {
+    public void skyrail$journey(JourneyState journey) {
         skyrail$journey = journey;
     }
 
@@ -72,11 +82,13 @@ abstract class TrainMixin implements TemporaryTrain {
     @Inject(method = "write", at = @At("RETURN"))
     private void skyrail$save(DimensionPalette dimensions, HolderLookup.Provider registries,
                              CallbackInfoReturnable<CompoundTag> callback) {
-        if (skyrail$station == null && !skyrail$commandSpawned) {
+        if (skyrail$station == null && !skyrail$commandSpawned && skyrail$claimant == null) {
             return;
         }
         CompoundTag tag = new CompoundTag();
-        if (skyrail$station != null) {
+        if (skyrail$claimant != null) {
+            tag.putUUID("Claimant", skyrail$claimant);
+        } else if (skyrail$station != null) {
             tag.putString("Dimension", skyrail$station.dimension().location().toString());
             tag.putLong("Sign", skyrail$station.pos().asLong());
             if (skyrail$journey != null) {
@@ -96,11 +108,13 @@ abstract class TrainMixin implements TemporaryTrain {
         CompoundTag tag = train.getCompound("skyrail_on_call");
         ResourceLocation dimension = ResourceLocation.tryParse(tag.getString("Dimension"));
         TemporaryTrain data = (TemporaryTrain) callback.getReturnValue();
-        if (dimension != null && tag.contains("Sign", Tag.TAG_LONG)) {
+        if (tag.hasUUID("Claimant")) {
+            data.skyrail$claimant(tag.getUUID("Claimant"));
+        } else if (dimension != null && tag.contains("Sign", Tag.TAG_LONG)) {
             data.skyrail$station(GlobalPos.of(ResourceKey.create(Registries.DIMENSION, dimension),
                 BlockPos.of(tag.getLong("Sign"))));
             if (tag.contains("Journey", Tag.TAG_COMPOUND)) {
-                data.skyrail$journey(CallJourney.load(tag.getCompound("Journey")));
+                data.skyrail$journey(JourneyState.load(tag.getCompound("Journey")));
             }
         } else if (tag.getBoolean("CommandSpawned")) {
             data.skyrail$markCommandSpawned();

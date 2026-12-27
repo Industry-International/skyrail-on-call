@@ -1,7 +1,8 @@
-package com.xkmxz.skyrail_on_call.callsign;
+package com.xkmxz.skyrail_on_call.item;
 
 import com.simibubi.create.content.trains.track.ITrackBlock;
-import com.xkmxz.skyrail_on_call.train.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
+import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
@@ -21,10 +22,10 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
-final class CallSignItem extends BlockItem {
-    private static final String SELECTION = "SkyrailSelection";
+public final class CallSignItem extends BlockItem {
+    public static final String SELECTION = "SkyrailSelection";
 
-    CallSignItem(Block block, Properties properties) {
+    public CallSignItem(Block block, Properties properties) {
         super(block, properties);
     }
 
@@ -36,15 +37,10 @@ final class CallSignItem extends BlockItem {
             return InteractionResult.PASS;
         }
         Player player = context.getPlayer();
-        if (level instanceof ServerLevel && player != null) {
-            if (!player.canInteractWithBlock(track, 0)) {
+        if (level instanceof ServerLevel server && player != null) {
+            if (!CallSignActions.selectTrack(server, player, stack, track)) {
                 return InteractionResult.FAIL;
             }
-            CompoundTag target = new CompoundTag();
-            target.putString("Dimension", level.dimension().location().toString());
-            target.putLong("Track", track.asLong());
-            CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.put(SELECTION, target));
-            player.displayClientMessage(Component.translatable("skyrail_on_call.track_selected", track.toShortString()), true);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
@@ -54,18 +50,9 @@ final class CallSignItem extends BlockItem {
         ItemStack stack = context.getItemInHand();
         CompoundTag target = selection(stack);
         if (context.getLevel() instanceof ServerLevel level && target.contains("Track", Tag.TAG_LONG)) {
-            BlockPos track = BlockPos.of(target.getLong("Track"));
-            BlockPos sign = context.getClickedPos();
-            int limit = CallSignCommands.MAX_BIND_DISTANCE;
-            if (!target.getString("Dimension").equals(level.dimension().location().toString())
-                || sign.distSqr(track) > limit * limit) {
-                return reject(context, "selection_out_of_range");
-            }
-            if (TemporaryTrains.hasTrain(level, sign)) {
-                return reject(context, "already_called");
-            }
-            if (!TemporaryTrains.canPlaceOnTrack(level, track)) {
-                return reject(context, "invalid_track");
+            String failure = CallSignActions.validatePlacement(level, context.getClickedPos(), target);
+            if (failure != null) {
+                return reject(context, failure);
             }
         }
         return super.place(context);
@@ -77,11 +64,7 @@ final class CallSignItem extends BlockItem {
         CompoundTag target = selection(stack);
         if (level instanceof ServerLevel && target.contains("Track", Tag.TAG_LONG)
             && level.getBlockEntity(pos) instanceof CallSignEntity sign) {
-            BlockPos track = BlockPos.of(target.getLong("Track"));
-            sign.bind(track);
-            if (player != null) {
-                player.displayClientMessage(Component.translatable("skyrail_on_call.bound", track.toShortString()), true);
-            }
+            CallSignActions.bindSelection(sign, player, BlockPos.of(target.getLong("Track")));
             return true;
         }
         return updated;

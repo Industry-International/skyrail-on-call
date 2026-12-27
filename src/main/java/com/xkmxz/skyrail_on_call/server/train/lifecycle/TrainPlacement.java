@@ -1,4 +1,4 @@
-package com.xkmxz.skyrail_on_call.train;
+package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.trains.entity.Carriage;
@@ -8,6 +8,8 @@ import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.graph.TrackGraphHelper;
 import com.simibubi.create.content.trains.graph.TrackGraphLocation;
 import com.simibubi.create.content.trains.track.ITrackBlock;
+import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
+import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.List;
 import net.createmod.catnip.data.Couple;
 import net.minecraft.core.BlockPos;
@@ -18,7 +20,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-record TrainPlacement(TrackGraph graph, Direction forward, BlockPos anchor,
+public record TrainPlacement(TrackGraph graph, Direction forward, BlockPos anchor,
                       List<TravellingPoint> wheels, TrainTemplate template) {
     private static final double EPSILON = 0.001;
 
