@@ -115,6 +115,10 @@ public final class StylePackDraft {
         try (var input = Files.newInputStream(source, LinkOption.NOFOLLOW_LINKS)) {
             contents = input.readNBytes(StylePacks.MAX_ENTRY_BYTES + 1);
         }
+        putBlueprint(folder, id, contents);
+    }
+
+    void putBlueprint(String folder, String id, byte[] contents) throws IOException {
         var entry = "blueprints/" + folder + "/" + id + ".nbt";
         long size = files.values().stream().mapToLong(bytes -> bytes.length).sum();
         if (files.containsKey(entry)) size -= files.get(entry).length;

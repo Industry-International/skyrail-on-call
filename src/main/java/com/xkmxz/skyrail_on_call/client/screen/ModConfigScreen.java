@@ -6,12 +6,15 @@ import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.TrainGeneration;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
+import com.mojang.logging.LogUtils;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -20,6 +23,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.util.tinyfd.TinyFileDialogs;
+
+import org.slf4j.Logger;
 
 public final class ModConfigScreen extends Screen {
     private enum Page {
@@ -35,6 +42,7 @@ public final class ModConfigScreen extends Screen {
     private record TreeRow(String pack, String id) {}
     private record ItemPreview(ItemStack stack, int x, int y) {}
 
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final int ROW = 20;
     private final Screen parent;
     private final List<Caption> captions = new ArrayList<>();
@@ -91,6 +99,25 @@ public final class ModConfigScreen extends Screen {
 
     boolean editable() {
         return Config.isLoaded() && (minecraft.level == null || minecraft.hasSingleplayerServer());
+    }
+
+    void chooseFile(Component title, String extension, Path suggestion, Consumer<Path> onSelected) {
+        if (!editable()) return;
+        Path selected;
+        try (var stack = MemoryStack.stackPush()) {
+            String pattern = "*." + extension;
+            var filters = stack.pointers(stack.UTF8(pattern));
+            String result = suggestion == null
+                ? TinyFileDialogs.tinyfd_openFileDialog(title.getString(), "", filters, pattern, false)
+                : TinyFileDialogs.tinyfd_saveFileDialog(title.getString(), suggestion.toString(), filters, pattern);
+            if (result == null) return;
+            selected = Path.of(result);
+        } catch (RuntimeException | LinkageError failure) {
+            LOGGER.warn("Could not open the {} file dialog", extension, failure);
+            message(label(suggestion == null ? "file_picker_failed" : "file_save_picker_failed"));
+            return;
+        }
+        if (minecraft.screen == this && editable()) onSelected.accept(selected);
     }
 
     @Override

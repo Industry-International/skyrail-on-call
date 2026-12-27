@@ -11,7 +11,6 @@ import com.xkmxz.skyrail_on_call.train.template.BlueprintClaimCosts;
 import com.xkmxz.skyrail_on_call.train.template.StylePackDraft;
 import com.xkmxz.skyrail_on_call.train.template.TemplateValidationException;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
-import java.awt.EventQueue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -19,8 +18,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
-import javax.swing.JFileChooser;
-import javax.swing.filechooser.FileNameExtensionFilter;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.ConfirmScreen;
@@ -37,7 +34,6 @@ final class ConfigTemplateEditor {
     private final Fee packFee = new Fee();
     private final Fee blueprintFee = new Fee();
     private boolean single;
-    private boolean choosing;
     private List<Component> preview = List.of();
     private TrainTemplates.Preview vehiclePreview;
     private List<String> formationPreview = List.of();
@@ -117,34 +113,6 @@ final class ConfigTemplateEditor {
         }, label("editor_confirm"), detail));
     }
 
-    private void choose(String extension, Path suggestion, Consumer<Path> consumer) {
-        if (choosing) return;
-        choosing = true;
-        var game = screen.game();
-        EventQueue.invokeLater(() -> {
-            Path file = null;
-            boolean failed = false;
-            try {
-                var dialog = new JFileChooser();
-                dialog.setAcceptAllFileFilterUsed(false);
-                dialog.setFileFilter(new FileNameExtensionFilter("*." + extension, extension));
-                if (suggestion != null) dialog.setSelectedFile(suggestion.toFile());
-                int result = suggestion == null ? dialog.showOpenDialog(null) : dialog.showSaveDialog(null);
-                if (result == JFileChooser.APPROVE_OPTION) file = dialog.getSelectedFile().toPath();
-            } catch (RuntimeException failure) {
-                failed = true;
-            }
-            Path selected = file;
-            boolean unavailable = failed;
-            game.execute(() -> {
-                choosing = false;
-                if (game.screen != screen || !screen.editable()) return;
-                if (unavailable) screen.message(label("file_picker_failed"));
-                else if (selected != null) consumer.accept(selected);
-            });
-        });
-    }
-
     private final class Fee {
         private boolean custom;
         private String item, count;
@@ -221,7 +189,7 @@ final class ConfigTemplateEditor {
             screen.caption(Component.literal(id + ".nbt"), 179, 62, 103, AMBER);
             caption("editor_front", 179, 79, 58);
             screen.button(232, 75, 50, direction(front), BRONZE, this::cycle);
-            button(179, 96, 103, "editor_replace_nbt", BRONZE, () -> choose("nbt", null, path -> {
+            button(179, 96, 103, "editor_replace_nbt", BRONZE, () -> screen.chooseFile(label("import_nbt"), "nbt", null, path -> {
                 source = path;
                 front = null;
                 update();
@@ -360,7 +328,7 @@ final class ConfigTemplateEditor {
                 if (!StylePackDraft.validId(newId.strip())) { screen.message(label("editor_invalid_id")); return; }
                 load(StylePackDraft.create(newId.strip()));
             });
-            button(101, 125, 103, "editor_open_zip", BRONZE, () -> choose("zip", null, this::open));
+            button(101, 125, 103, "editor_open_zip", BRONZE, () -> screen.chooseFile(label("editor_open_zip"), "zip", null, this::open));
             if (draft != null) button(101, 150, 103, "editor_resume", BRONZE, () -> go(""));
             screen.back(screen::onClose);
         }
@@ -638,7 +606,7 @@ final class ConfigTemplateEditor {
             String id = blueprintId.strip();
             String role = folder;
             if (!StylePackDraft.validId(id)) { screen.message(label("editor_invalid_id")); return; }
-            choose("nbt", null, path -> {
+            screen.chooseFile(label("import_nbt"), "nbt", null, path -> {
                 Runnable importFile = () -> {
                     try {
                         draft.putBlueprint(role, id, path);
@@ -706,7 +674,7 @@ final class ConfigTemplateEditor {
         }
 
         private void export() {
-            choose("zip", Path.of(draft.id() + ".zip"), path -> {
+            screen.chooseFile(label("editor_export"), "zip", Path.of(draft.id() + ".zip"), path -> {
                 var target = path.getFileName().toString().endsWith(".zip") ? path
                     : path.resolveSibling(path.getFileName() + ".zip");
                 try {

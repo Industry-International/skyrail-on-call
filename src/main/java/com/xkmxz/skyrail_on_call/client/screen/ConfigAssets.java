@@ -9,15 +9,12 @@ import com.xkmxz.skyrail_on_call.train.template.BlueprintClaimCosts;
 import com.xkmxz.skyrail_on_call.train.template.TemplateValidationException;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
-import java.awt.EventQueue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import javax.swing.JFileChooser;
-import javax.swing.filechooser.FileNameExtensionFilter;
 import net.minecraft.Util;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -28,7 +25,6 @@ import net.minecraft.network.chat.Component;
 final class ConfigAssets {
     private final ModConfigScreen screen;
     private boolean zip = true;
-    private boolean choosing;
     private boolean directionsOpen;
     private int offset;
     private String pack;
@@ -233,32 +229,8 @@ final class ConfigAssets {
     }
 
     private void chooseFile() {
-        if (choosing) return;
-        choosing = true;
-        String extension = zip ? "zip" : "nbt";
-        String title = label(zip ? "import_zip" : "import_nbt").getString();
-        var game = screen.game();
-        EventQueue.invokeLater(() -> {
-            Path selected = null;
-            boolean failed = false;
-            try {
-                var chooser = new JFileChooser();
-                chooser.setDialogTitle(title);
-                chooser.setAcceptAllFileFilterUsed(false);
-                chooser.setFileFilter(new FileNameExtensionFilter("*." + extension, extension));
-                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) selected = chooser.getSelectedFile().toPath();
-            } catch (RuntimeException error) {
-                failed = true;
-            }
-            Path result = selected;
-            boolean unavailable = failed;
-            game.execute(() -> {
-                choosing = false;
-                if (game.screen != screen || !screen.editable()) return;
-                if (unavailable) screen.message(label("file_picker_failed"));
-                else if (result != null) drop(List.of(result));
-            });
-        });
+        screen.chooseFile(label(zip ? "import_zip" : "import_nbt"), zip ? "zip" : "nbt", null,
+            path -> drop(List.of(path)));
     }
 
     void drop(List<Path> files) {

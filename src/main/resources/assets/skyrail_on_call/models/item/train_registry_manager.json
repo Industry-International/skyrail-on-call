@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "minecraft:item/written_book"
+    "layer0": "skyrail_on_call:item/train_registry_manager"
   }
 }

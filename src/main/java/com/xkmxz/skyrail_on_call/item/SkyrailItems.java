@@ -17,6 +17,9 @@ public final class SkyrailItems {
     public static final DeferredItem<TrainRegistryItem> TRAIN_REGISTRY_MANAGER = ITEMS.register("train_registry_manager",
         () -> new TrainRegistryItem(new Item.Properties().stacksTo(1), true));
 
+    public static final DeferredItem<TrainCollectorItem> TRAIN_COLLECTOR = ITEMS.register("train_collector",
+        () -> new TrainCollectorItem(new Item.Properties().stacksTo(1)));
+
     public static void register(IEventBus bus) {
         ITEMS.register(bus);
     }
