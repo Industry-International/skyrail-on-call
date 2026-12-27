@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import javax.annotation.Nonnull;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -56,17 +57,18 @@ public final class ClaimMenu extends ChestMenu {
     }
 
     @Override
-    public boolean stillValid(Player player) {
+    public boolean stillValid(@Nonnull Player player) {
         return !admin || player.hasPermissions(2);
     }
 
     @Override
-    public ItemStack quickMoveStack(Player player, int slot) {
+    @Nonnull
+    public ItemStack quickMoveStack(@Nonnull Player player, int slot) {
         return ItemStack.EMPTY;
     }
 
     @Override
-    public void clicked(int slot, int button, ClickType type, Player viewer) {
+    public void clicked(int slot, int button, @Nonnull ClickType type, @Nonnull Player viewer) {
         if (!(viewer instanceof ServerPlayer player) || !stillValid(player)
             || type != ClickType.PICKUP || button != 0 || slot < 0 || slot >= 54) {
             broadcastFullState();

@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.block.entity;
 
 import com.xkmxz.skyrail_on_call.block.CallSigns;
+import javax.annotation.Nonnull;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -25,7 +26,7 @@ public final class CallSignEntity extends BlockEntity {
     }
 
     @Override
-    protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+    protected void saveAdditional(@Nonnull CompoundTag tag, @Nonnull HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
         if (track != null) {
             tag.putLong("Track", track.asLong());
@@ -33,7 +34,7 @@ public final class CallSignEntity extends BlockEntity {
     }
 
     @Override
-    protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+    protected void loadAdditional(@Nonnull CompoundTag tag, @Nonnull HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         track = tag.contains("Track", Tag.TAG_LONG) ? BlockPos.of(tag.getLong("Track")) : null;
     }

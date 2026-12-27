@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.block;
 import com.mojang.serialization.MapCodec;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
+import javax.annotation.Nonnull;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -35,23 +36,28 @@ final class CallSignBlock extends Block implements EntityBlock {
     }
 
     @Override
+    @Nonnull
     protected MapCodec<CallSignBlock> codec() {
         return CODEC;
     }
 
     @Override
-    protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+    @Nonnull
+    protected VoxelShape getShape(@Nonnull BlockState state, @Nonnull BlockGetter level, @Nonnull BlockPos pos,
+                                  @Nonnull CollisionContext context) {
         return SHAPE;
     }
 
     @Override
-    public CallSignEntity newBlockEntity(BlockPos pos, BlockState state) {
+    @Nonnull
+    public CallSignEntity newBlockEntity(@Nonnull BlockPos pos, @Nonnull BlockState state) {
         return new CallSignEntity(pos, state);
     }
 
     @Override
-    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
-                                                BlockHitResult hit) {
+    @Nonnull
+    protected InteractionResult useWithoutItem(@Nonnull BlockState state, @Nonnull Level level, @Nonnull BlockPos pos,
+                                                @Nonnull Player player, @Nonnull BlockHitResult hit) {
         if (level instanceof ServerLevel server && player instanceof ServerPlayer caller) {
             CallSignActions.call(server, caller, pos);
         }

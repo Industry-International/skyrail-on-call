@@ -72,7 +72,8 @@ public final class CallJourney {
                     if (remaining <= EPSILON) {
                         drive(train, 0);
                         change(journey, occupied ? Phase.CRUISE : Phase.WAITING, now);
-                        var caller = server.getPlayerList().getPlayer(train.owner);
+                        var owner = train.owner;
+                        var caller = owner == null ? null : server.getPlayerList().getPlayer(owner);
                         if (caller != null && caller.serverLevel() == level) {
                             caller.displayClientMessage(net.minecraft.network.chat.Component
                                 .translatable("skyrail_on_call.called"), true);

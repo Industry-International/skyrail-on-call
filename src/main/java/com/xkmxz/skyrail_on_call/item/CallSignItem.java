@@ -4,6 +4,8 @@ import com.simibubi.create.content.trains.track.ITrackBlock;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
 import java.util.List;
+import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
@@ -30,7 +32,8 @@ public final class CallSignItem extends BlockItem {
     }
 
     @Override
-    public InteractionResult onItemUseFirst(ItemStack stack, UseOnContext context) {
+    @Nonnull
+    public InteractionResult onItemUseFirst(@Nonnull ItemStack stack, @Nonnull UseOnContext context) {
         Level level = context.getLevel();
         BlockPos track = context.getClickedPos();
         if (!(level.getBlockState(track).getBlock() instanceof ITrackBlock)) {
@@ -46,7 +49,8 @@ public final class CallSignItem extends BlockItem {
     }
 
     @Override
-    public InteractionResult place(BlockPlaceContext context) {
+    @Nonnull
+    public InteractionResult place(@Nonnull BlockPlaceContext context) {
         ItemStack stack = context.getItemInHand();
         CompoundTag target = selection(stack);
         if (context.getLevel() instanceof ServerLevel level && target.contains("Track", Tag.TAG_LONG)) {
@@ -59,7 +63,8 @@ public final class CallSignItem extends BlockItem {
     }
 
     @Override
-    protected boolean updateCustomBlockEntityTag(BlockPos pos, Level level, Player player, ItemStack stack, BlockState state) {
+    protected boolean updateCustomBlockEntityTag(@Nonnull BlockPos pos, @Nonnull Level level, @Nullable Player player,
+                                                  @Nonnull ItemStack stack, @Nonnull BlockState state) {
         boolean updated = super.updateCustomBlockEntityTag(pos, level, player, stack, state);
         CompoundTag target = selection(stack);
         if (level instanceof ServerLevel && target.contains("Track", Tag.TAG_LONG)
@@ -71,7 +76,8 @@ public final class CallSignItem extends BlockItem {
     }
 
     @Override
-    public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
+    public void appendHoverText(@Nonnull ItemStack stack, @Nonnull TooltipContext context,
+                                @Nonnull List<Component> tooltip, @Nonnull TooltipFlag flag) {
         super.appendHoverText(stack, context, tooltip, flag);
         CompoundTag target = selection(stack);
         if (target.contains("Track", Tag.TAG_LONG)) {
