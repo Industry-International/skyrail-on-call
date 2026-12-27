@@ -144,18 +144,49 @@ public final class CallJourney {
         if (!followTrack(train.graph, target, wheelOffset * journey.arrivalSide())) {
             return Double.POSITIVE_INFINITY;
         }
-        TravellingPoint scout = copy(front(train, journey.direction()));
-        for (double distance = 0; distance <= MAX_APPROACH_DISTANCE + 2; distance += 1) {
-            if (scout.edge == target.edge || (scout.node1 == target.node2 && scout.node2 == target.node1)) {
-                double position = scout.edge == target.edge ? target.position : scout.edge.getLength() - target.position;
-                double delta = (position - scout.position) * journey.direction();
-                if (delta >= -EPSILON && !scout.edge.isTurn()) {
-                    return distance + Math.max(0, delta);
-                }
+        int direction = journey.direction();
+        TravellingPoint scout = copy(front(train, direction));
+        for (double distance = 0; distance <= MAX_APPROACH_DISTANCE + 2; distance += SCOUT_STEP) {
+            double delta = distanceOnEdge(scout, target, direction);
+            if (Math.abs(delta) <= EPSILON) {
+                return distance;
             }
-            if (!followTrack(train.graph, scout, journey.direction())) {
+            if (delta > 0 && Double.isFinite(delta) && !scout.edge.isTurn()) {
+                return distance + delta;
+            }
+
+            TravellingPoint before = copy(scout);
+            if (!followTrack(train.graph, scout, direction * SCOUT_STEP)) {
                 break;
             }
+            if (delta > 0 && distanceOnEdge(scout, target, direction) <= 0) {
+                // Create uses a scaled Bezier parameter for position on a curve.
+                // Search the last step in movement units so braking uses the distance the train can actually travel.
+                double low = 0;
+                double high = SCOUT_STEP;
+                while (high - low > EPSILON / 4) {
+                    double mid = (low + high) / 2;
+                    var probe = copy(before);
+                    if (followTrack(train.graph, probe, direction * mid)
+                        && distanceOnEdge(probe, target, direction) > 0) {
+                        low = mid;
+                    } else {
+                        high = mid;
+                    }
+                }
+                return distance + low;
+            }
+        }
+        return Double.POSITIVE_INFINITY;
+    }
+
+    private static double distanceOnEdge(TravellingPoint scout, TravellingPoint target, int direction) {
+        if (scout.edge == target.edge) {
+            return (target.position - scout.position) * direction;
+        }
+        if (scout.node1 == target.node2 && scout.node2 == target.node1) {
+            double reversePosition = (1 - target.position / target.edge.getLength()) * scout.edge.getLength();
+            return (reversePosition - scout.position) * direction;
         }
         return Double.POSITIVE_INFINITY;
     }

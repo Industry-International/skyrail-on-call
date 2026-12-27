@@ -1,40 +1,58 @@
 package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import com.simibubi.create.AllBlocks;
+import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageBogey;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
+import com.simibubi.create.content.trains.graph.TrackEdge;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.graph.TrackGraphHelper;
-import com.simibubi.create.content.trains.graph.TrackGraphLocation;
 import com.simibubi.create.content.trains.track.ITrackBlock;
+import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import java.util.ArrayList;
 import java.util.List;
-import net.createmod.catnip.data.Couple;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-public record TrainPlacement(TrackGraph graph, Direction forward,
-                      List<Unit> units, List<Integer> carriageSpacing, int minTrackOffset, int maxTrackOffset) {
-    private static final double EPSILON = 0.001;
+public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> carriageSpacing,
+                             List<Vec3> route, List<AABB> spaces) {
+    private static final double TRACK_STEP = 0.5;
 
-    public record Unit(TrainTemplate template, BlockPos anchor, List<TravellingPoint> wheels) {
+    public record Unit(TrainTemplate template, List<TravellingPoint> wheels) {
         Carriage carriage() {
             var bogeyBlock = AllBlocks.SMALL_BOGEY.get();
             var front = new CarriageBogey(bogeyBlock, false, new CompoundTag(), wheels.get(0), wheels.get(1));
             var rear = new CarriageBogey(bogeyBlock, false, new CompoundTag(), wheels.get(2), wheels.get(3));
             return new Carriage(front, rear, template.bogeySpacing());
         }
-    }
 
-    public List<TravellingPoint> wheels() {
-        return units.getFirst().wheels();
+        void addSpaces(TrackGraph graph, List<AABB> spaces) {
+            // Create positions the body at the front bogey and uses both bogey centres for yaw and pitch.
+            Vec3 front = wheels.get(0).getPosition(graph).lerp(wheels.get(1).getPosition(graph), 0.5);
+            Vec3 rear = wheels.get(2).getPosition(graph).lerp(wheels.get(3).getPosition(graph), 0.5);
+            Vec3 forward = front.subtract(rear).normalize();
+            Vec3 right = forward.cross(new Vec3(0, 1, 0)).normalize();
+            Vec3 up = right.cross(forward);
+            for (BlockPos pos : template.blocks().keySet()) {
+                Vec3 center = front.add(forward.scale(pos.getX()))
+                    .add(up.scale(pos.getY() + 0.5)).add(right.scale(pos.getZ()));
+                double x = halfExtent(forward.x, up.x, right.x);
+                double y = halfExtent(forward.y, up.y, right.y);
+                double z = halfExtent(forward.z, up.z, right.z);
+                spaces.add(new AABB(center.x - x, center.y - y, center.z - z,
+                    center.x + x, center.y + y, center.z + z));
+            }
+        }
+
+        private static double halfExtent(double forward, double up, double right) {
+            return 0.499 * (Math.abs(forward) + Math.abs(up) + Math.abs(right));
+        }
     }
 
     public record TrackAnchor(TrackGraph graph, Direction forward, TravellingPoint point) {}
@@ -43,7 +61,7 @@ public record TrainPlacement(TrackGraph graph, Direction forward,
         if (!level.hasChunkAt(trackPos)) {
             return null;
         }
-        BlockState state = level.getBlockState(trackPos);
+        var state = level.getBlockState(trackPos);
         if (!(state.getBlock() instanceof ITrackBlock track)) {
             return null;
         }
@@ -52,11 +70,7 @@ public record TrainPlacement(TrackGraph graph, Direction forward,
             return null;
         }
         Vec3 axis = axes.getFirst();
-        if (axis.y != 0 || (axis.x == 0) == (axis.z == 0)) {
-            return null;
-        }
-
-        TrackGraphLocation location = TrackGraphHelper.getGraphLocationAt(level, trackPos,
+        var location = TrackGraphHelper.getGraphLocationAt(level, trackPos,
             Direction.AxisDirection.POSITIVE, axis);
         if (location == null) {
             return null;
@@ -64,22 +78,29 @@ public record TrainPlacement(TrackGraph graph, Direction forward,
         TrackGraph graph = location.graph;
         var nodes = location.edge.map(graph::locateNode);
         var edge = graph.getConnection(nodes);
-        if (edge == null || edge.isTurn() || edge.isInterDimensional()) {
+        if (edge == null || edge.isInterDimensional() || edge.getLength() <= 0) {
             return null;
         }
-        Direction forward = axis.x == 0 ? Direction.SOUTH : Direction.EAST;
-        Vec3 step = Vec3.atLowerCornerOf(forward.getNormal());
-        if (nodes.getSecond().getLocation().getLocation().subtract(nodes.getFirst().getLocation().getLocation())
-            .dot(step) < 0) {
-            nodes = Couple.create(nodes.getSecond(), nodes.getFirst());
-            location.position = edge.getLength() - location.position;
-            edge = graph.getConnection(nodes);
-            if (edge == null) {
-                return null;
-            }
+        Direction forward = Math.abs(axis.x) >= Math.abs(axis.z) ? Direction.EAST : Direction.SOUTH;
+        TravellingPoint point = new TravellingPoint(nodes.getFirst(), nodes.getSecond(), edge, location.position, false);
+        if (edge.getDirectionAt(location.position).dot(Vec3.atLowerCornerOf(forward.getNormal())) < 0) {
+            point = reverse(graph, point);
         }
-        return new TrackAnchor(graph, forward,
-            new TravellingPoint(nodes.getFirst(), nodes.getSecond(), edge, location.position, false));
+        return point == null ? null : new TrackAnchor(graph, forward, point);
+    }
+
+    static TravellingPoint copy(TravellingPoint point) {
+        return new TravellingPoint(point.node1, point.node2, point.edge, point.position, point.upsideDown);
+    }
+
+    static TravellingPoint reverse(TrackGraph graph, TravellingPoint point) {
+        var edge = graph.getConnectionsFrom(point.node2).get(point.node1);
+        return edge == null ? null : new TravellingPoint(point.node2, point.node1, edge,
+            (1 - point.position / point.edge.getLength()) * edge.getLength(), point.upsideDown);
+    }
+
+    static TravellingPoint onEdge(TrackEdge edge, double fraction) {
+        return new TravellingPoint(edge.node1, edge.node2, edge, fraction * edge.getLength(), false);
     }
 
     record FormationLayout(List<Integer> offsets, List<Integer> spacing, int min, int max) {}
@@ -106,75 +127,73 @@ public record TrainPlacement(TrackGraph graph, Direction forward,
         return new FormationLayout(offsets, spacing, min, max);
     }
 
-    static TrainPlacement resolve(ServerLevel level, BlockPos trackPos, List<TrainTemplate> formation) {
-        return resolve(level, trackPos, formation, null);
-    }
-
-    static TrainPlacement resolve(ServerLevel level, BlockPos trackPos, List<TrainTemplate> formation,
-                                  Direction heading) {
-        TrackAnchor anchor = trackAnchor(level, trackPos);
-        if (anchor == null || (heading != null && heading.getAxis() != anchor.forward().getAxis())) {
+    static TrainPlacement resolve(ServerLevel level, TrackGraph graph, TravellingPoint source,
+                                  List<TrainTemplate> formation, FormationLayout layout) {
+        if (Create.RAILWAYS.trackNetworks.get(graph.id) != graph
+            || graph.getConnectionsFrom(source.node1).get(source.node2) != source.edge
+            || !level.dimension().equals(source.node1.getLocation().getDimension())) {
             return null;
-        }
-        BlockState state = level.getBlockState(trackPos);
-        ITrackBlock track = (ITrackBlock) state.getBlock();
-        Direction forward = heading == null ? anchor.forward() : heading;
-        Vec3 step = Vec3.atLowerCornerOf(forward.getNormal());
-        TrackGraph graph = anchor.graph();
-        TravellingPoint source = anchor.point();
-        if (forward != anchor.forward()) {
-            var nodes = Couple.create(source.node2, source.node1);
-            var edge = graph.getConnection(nodes);
-            if (edge == null) {
-                return null;
-            }
-            source = new TravellingPoint(nodes.getFirst(), nodes.getSecond(), edge,
-                source.edge.getLength() - source.position, false);
-        }
-        FormationLayout layout = layout(formation);
-        for (int offset = layout.min(); offset <= layout.max(); offset++) {
-            BlockPos pos = trackPos.relative(forward, offset);
-            if (!level.hasChunkAt(pos) || !track.trackEquals(state, level.getBlockState(pos))) {
-                return null;
-            }
         }
 
         double halfWheelSpacing = AllBlocks.SMALL_BOGEY.get().getWheelPointSpacing() / 2;
-        // Create 的轮点坐标沿轨道法线偏移一格，即车厢锚点的高度。
-        Vec3 center = Vec3.atBottomCenterOf(trackPos).add(0, 1 + track.getElevationAtCenter(level, trackPos, state), 0);
+        var route = new ArrayList<Vec3>();
+        var scout = copy(source);
+        route.add(scout.getPosition(graph));
+        double front = Math.max(layout.max(), halfWheelSpacing);
+        if (!walk(graph, scout, front, route)) {
+            return null;
+        }
+        java.util.Collections.reverse(route);
+        scout = copy(source);
+        double offset = 0;
         var units = new ArrayList<Unit>(formation.size());
+        var spaces = new ArrayList<AABB>();
         for (int index = 0; index < formation.size(); index++) {
             TrainTemplate template = formation.get(index);
-            int offset = layout.offsets().get(index);
+            double bogey = layout.offsets().get(index);
             var wheels = new ArrayList<TravellingPoint>(4);
-            for (double wheelOffset : new double[] {halfWheelSpacing, -halfWheelSpacing,
-                -template.bogeySpacing() + halfWheelSpacing, -template.bogeySpacing() - halfWheelSpacing}) {
-                double displacement = offset + wheelOffset;
-                var point = new TravellingPoint(source.node1, source.node2, source.edge, source.position, false);
-                double travelled = point.travel(graph, displacement,
-                    point.steer(TravellingPoint.SteerDirection.NONE, new Vec3(0, 1, 0)));
-                if (Math.abs(travelled - displacement) > EPSILON || point.edge.isTurn() || point.edge.isInterDimensional()
-                    || point.getPosition(graph).distanceToSqr(center.add(step.scale(displacement))) > EPSILON) {
-                    return null;
+            for (double wheel : new double[] {bogey + halfWheelSpacing, bogey - halfWheelSpacing,
+                bogey - template.bogeySpacing() + halfWheelSpacing, bogey - template.bogeySpacing() - halfWheelSpacing}) {
+                if (wheel > 0) {
+                    var leading = copy(source);
+                    if (!walk(graph, leading, wheel, null)) {
+                        return null;
+                    }
+                    wheels.add(leading);
+                } else {
+                    if (!walk(graph, scout, wheel - offset, route)) {
+                        return null;
+                    }
+                    offset = wheel;
+                    wheels.add(copy(scout));
                 }
-                wheels.add(point);
             }
-            units.add(new Unit(template, trackPos.above().relative(forward, offset), List.copyOf(wheels)));
+            var unit = new Unit(template, List.copyOf(wheels));
+            units.add(unit);
+            unit.addSpaces(graph, spaces);
         }
-        return new TrainPlacement(graph, forward, List.copyOf(units), List.copyOf(layout.spacing()),
-            layout.min(), layout.max());
+        if (layout.min() < offset && !walk(graph, scout, layout.min() - offset, route)) {
+            return null;
+        }
+        if (route.stream().anyMatch(pos -> !level.getWorldBorder().isWithinBounds(BlockPos.containing(pos)))) {
+            return null;
+        }
+        return new TrainPlacement(graph, List.copyOf(units), List.copyOf(layout.spacing()),
+            List.copyOf(route), List.copyOf(spaces));
     }
 
-    List<AABB> spaces() {
-        var spaces = new ArrayList<AABB>();
-        for (var unit : units) {
-            spaces.add(unit.template().space(unit.anchor(), forward));
-            for (BlockPos pos : unit.template().blocks().keySet()) {
-                if (pos.getY() < 0) {
-                    spaces.add(new AABB(unit.anchor().offset(TrainTemplate.orient(pos, forward))));
-                }
+    private static boolean walk(TrackGraph graph, TravellingPoint scout, double distance, List<Vec3> route) {
+        double remaining = Math.abs(distance);
+        while (remaining > 1e-6) {
+            double step = Math.min(TRACK_STEP, remaining);
+            if (!CallJourney.followTrack(graph, scout, Math.copySign(step, distance))) {
+                return false;
             }
+            if (route != null) {
+                route.add(scout.getPosition(graph));
+            }
+            remaining -= step;
         }
-        return spaces;
+        return true;
     }
 }

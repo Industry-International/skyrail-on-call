@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
+import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
@@ -38,7 +39,7 @@ final class CallDispatch {
     private static final Map<UUID, Tickets> APPROACHING = new HashMap<>();
     private static final TicketType<UUID> TICKET = TicketType.create("skyrail_call", UUID::compareTo);
 
-    private record Candidate(BlockPos start, Direction forward, int arrivalSide, int distance, Set<ChunkPos> chunks) {}
+    private record Candidate(TravellingPoint start, int arrivalSide, int distance, Set<ChunkPos> approach) {}
 
     static boolean pending(GlobalPos station) {
         return PENDING.containsKey(station);
@@ -53,72 +54,42 @@ final class CallDispatch {
         if (PENDING.size() + APPROACHING.size() >= MAX_REQUESTS) {
             return "call_busy";
         }
-        List<Candidate> candidates = candidates(level, anchor, formation);
+        List<Candidate> candidates = candidates(level, anchor);
         if (candidates.isEmpty()) {
             return "no_approach";
         }
         candidates.sort(Comparator.comparingInt(candidate -> Math.abs(candidate.distance() - PREFERRED_APPROACH)));
-        PENDING.put(station, new Request(level, caller.getUUID(), station, stop, anchor.forward(),
+        PENDING.put(station, new Request(level, caller.getUUID(), station, stop, anchor,
             formation, series, candidates));
         return "preparing_call";
     }
 
-    private static List<Candidate> candidates(ServerLevel level, TrainPlacement.TrackAnchor anchor,
-                                               List<TrainTemplate> formation) {
-        var layout = TrainPlacement.layout(formation);
+    private static List<Candidate> candidates(ServerLevel level, TrainPlacement.TrackAnchor anchor) {
         List<Candidate> candidates = new ArrayList<>();
         for (int side : new int[] {1, -1}) {
-            TravellingPoint scout = copy(anchor.point());
+            TravellingPoint scout = TrainPlacement.copy(anchor.point());
             Set<ChunkPos> route = new LinkedHashSet<>();
-            BlockPos previous = null;
             for (int step = 0; step <= CallJourney.MAX_APPROACH_DISTANCE * 2; step++) {
-                var graph = anchor.graph();
-                Vec3 position = scout.getPosition(graph);
-                BlockPos rail = BlockPos.containing(position.add(0, -1, 0));
-                if (!level.getWorldBorder().isWithinBounds(rail)) {
+                Vec3 position = scout.getPosition(anchor.graph());
+                if (!level.getWorldBorder().isWithinBounds(BlockPos.containing(position))) {
                     break;
                 }
                 addChunks(route, position, position, 3);
                 if (route.size() > MAX_CHUNKS) {
                     break;
                 }
-                if (step >= MIN_APPROACH * 2 && !rail.equals(previous) && !scout.edge.isTurn()) {
-                    Vec3 tangent = scout.node2.getLocation().getLocation()
-                        .subtract(scout.node1.getLocation().getLocation());
-                    if (Math.abs(tangent.y) < 0.001 && ((tangent.x == 0) != (tangent.z == 0))) {
-                        Direction forward = Direction.getNearest(tangent.scale(side));
-                        Vec3 stride = Vec3.atLowerCornerOf(forward.getNormal());
-                        Vec3 center = Vec3.atBottomCenterOf(rail).add(0, 1, 0);
-                        double delta = center.subtract(position).dot(stride);
-                        var atCenter = copy(scout);
-                        if ((Math.abs(delta) < 0.001 || CallJourney.followTrack(graph, atCenter, delta * side))
-                            && atCenter.getPosition(graph).distanceToSqr(center) < 0.001) {
-                            var back = copy(atCenter);
-                            var front = copy(atCenter);
-                            if (CallJourney.followTrack(graph, back, layout.min() * side)
-                                && CallJourney.followTrack(graph, front, layout.max() * side)
-                                && back.getPosition(graph).distanceToSqr(center.add(stride.scale(layout.min()))) < 0.001
-                                && front.getPosition(graph).distanceToSqr(center.add(stride.scale(layout.max()))) < 0.001) {
-                                Set<ChunkPos> chunks = new LinkedHashSet<>(route);
-                                addChunks(chunks, back.getPosition(graph), front.getPosition(graph), 3);
-                                if (chunks.size() <= MAX_CHUNKS) {
-                                    candidates.add(new Candidate(rail, forward, side, step / 2, chunks));
-                                }
-                            }
-                        }
+                if (step >= MIN_APPROACH * 2 && step % 2 == 0) {
+                    var start = side > 0 ? TrainPlacement.copy(scout) : TrainPlacement.reverse(anchor.graph(), scout);
+                    if (start != null) {
+                        candidates.add(new Candidate(start, side, step / 2, Set.copyOf(route)));
                     }
                 }
-                previous = rail;
                 if (!CallJourney.followTrack(anchor.graph(), scout, -side * 0.5)) {
                     break;
                 }
             }
         }
         return candidates;
-    }
-
-    private static TravellingPoint copy(TravellingPoint point) {
-        return new TravellingPoint(point.node1, point.node2, point.edge, point.position, point.upsideDown);
     }
 
     private static void addChunks(Set<ChunkPos> chunks, Vec3 from, Vec3 to, int margin) {
@@ -185,6 +156,8 @@ final class CallDispatch {
         private final GlobalPos station;
         private final BlockPos stop;
         private final Direction axis;
+        private final TrackGraph graph;
+        private final TrainPlacement.FormationLayout layout;
         private final List<TrainTemplate> formation;
         private final TrainSeries series;
         private final ArrayDeque<Candidate> candidates;
@@ -192,13 +165,15 @@ final class CallDispatch {
         private Tickets tickets;
         private boolean obstructed;
 
-        Request(ServerLevel level, UUID caller, GlobalPos station, BlockPos stop, Direction axis,
+        Request(ServerLevel level, UUID caller, GlobalPos station, BlockPos stop, TrainPlacement.TrackAnchor anchor,
                 List<TrainTemplate> formation, TrainSeries series, List<Candidate> candidates) {
             this.level = level;
             this.caller = caller;
             this.station = station;
             this.stop = stop;
-            this.axis = axis;
+            this.axis = anchor.forward();
+            this.graph = anchor.graph();
+            this.layout = TrainPlacement.layout(formation);
             this.formation = formation;
             this.series = series;
             this.candidates = new ArrayDeque<>(candidates);
@@ -220,17 +195,28 @@ final class CallDispatch {
             }
             while (!candidates.isEmpty()) {
                 Candidate candidate = candidates.getFirst();
-                tickets.update(candidate.chunks());
+                var placement = TrainPlacement.resolve(level, graph, candidate.start(), formation, layout);
+                if (placement == null) {
+                    candidates.removeFirst();
+                    continue;
+                }
+                Set<ChunkPos> chunks = new LinkedHashSet<>(candidate.approach());
+                placement.route().forEach(pos -> addChunks(chunks, pos, pos, 3));
+                for (var space : placement.spaces()) {
+                    addChunks(chunks, new Vec3(space.minX, space.minY, space.minZ),
+                        new Vec3(space.maxX, space.maxY, space.maxZ), 0);
+                }
+                if (chunks.size() > MAX_CHUNKS) {
+                    candidates.removeFirst();
+                    continue;
+                }
+                tickets.update(chunks);
                 if (!tickets.ready()) {
                     return false;
                 }
                 candidates.removeFirst();
-                var placement = TrainPlacement.resolve(level, candidate.start(), formation, candidate.forward());
-                if (placement == null) {
-                    continue;
-                }
                 var journey = new JourneyState(stop, axis, 1, now, candidate.arrivalSide());
-                String result = TemporaryTrains.spawn(level, player, station, candidate.start(), placement, journey, series);
+                String result = TemporaryTrains.spawn(level, player, station, placement, journey, series);
                 if ("called".equals(result)) {
                     var train = TemporaryTrains.find(level, station.pos());
                     APPROACHING.put(train.id, tickets);

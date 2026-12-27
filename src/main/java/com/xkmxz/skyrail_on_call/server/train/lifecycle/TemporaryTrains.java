@@ -6,6 +6,8 @@ import com.simibubi.create.content.trains.entity.AddTrainPacket;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.RemoveTrainPacket;
 import com.simibubi.create.content.trains.entity.Train;
+import com.simibubi.create.content.trains.entity.TravellingPoint;
+import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.track.ITrackBlock;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.TrainNames;
@@ -97,34 +99,80 @@ public final class TemporaryTrains {
         return tracks;
     }
 
+    private record SpawnPoint(TrackGraph graph, TravellingPoint point, double distanceSquared) {}
+
     public static String spawnNearest(ServerPlayer player, int radius) {
         ServerLevel level = player.serverLevel();
-        List<BlockPos> tracks = nearbyTracks(level, player.position(), radius);
-        if (tracks.isEmpty()) {
+        Vec3 center = player.position();
+        radius = Math.clamp(radius, 1, MAX_SPAWN_RADIUS);
+        List<SpawnPoint> points = new ArrayList<>();
+        for (BlockPos track : nearbyTracks(level, center, radius)) {
+            var anchor = TrainPlacement.trackAnchor(level, track);
+            if (anchor != null) {
+                points.add(new SpawnPoint(anchor.graph(), anchor.point(),
+                    anchor.point().getPosition(anchor.graph()).distanceToSqr(center)));
+            }
+        }
+        addNearbyCurves(level, center, radius, points);
+        if (points.isEmpty()) {
             return "command.no_track";
         }
+        points.sort(Comparator.comparingDouble(SpawnPoint::distanceSquared));
         TrainSeries series = TrainTemplates.selected();
         if (series == null) {
             return "invalid_template";
         }
         var formation = series.sample();
+        var layout = TrainPlacement.layout(formation);
         boolean obstructed = false;
-        for (BlockPos track : tracks) {
-            TrainPlacement placement = TrainPlacement.resolve(level, track, formation);
-            String result = placement == null ? "invalid_track" : spawn(level, player, null, track, placement, null, series);
-            switch (result) {
-                case "invalid_track" -> { }
-                case "obstructed" -> obstructed = true;
-                default -> {
-                    return result;
+        for (SpawnPoint candidate : points) {
+            var reverse = TrainPlacement.reverse(candidate.graph(), candidate.point());
+            for (TravellingPoint point : new TravellingPoint[] {candidate.point(), reverse}) {
+                if (point == null) {
+                    continue;
+                }
+                TrainPlacement placement = TrainPlacement.resolve(level, candidate.graph(), point, formation, layout);
+                String result = placement == null ? "invalid_track" : spawn(level, player, null, placement, null, series);
+                switch (result) {
+                    case "invalid_track" -> { }
+                    case "obstructed" -> obstructed = true;
+                    default -> {
+                        return result;
+                    }
                 }
             }
         }
         return obstructed ? "obstructed" : "command.no_track";
     }
 
+    private static void addNearbyCurves(ServerLevel level, Vec3 center, int radius, List<SpawnPoint> points) {
+        for (TrackGraph graph : Create.RAILWAYS.trackNetworks.values()) {
+            for (var location : graph.getNodes()) {
+                if (!level.dimension().equals(location.getDimension())) {
+                    continue;
+                }
+                for (var edge : graph.getConnectionsFrom(graph.locateNode(location)).values()) {
+                    if (!edge.isTurn() || !edge.getTurn().isPrimary() || edge.isInterDimensional()
+                        || !edge.getTurn().getBounds().inflate(radius + 1).contains(center)) {
+                        continue;
+                    }
+                    int segments = edge.getTurn().getSegmentCount();
+                    for (int segment = 1; segment < segments; segment++) {
+                        var point = TrainPlacement.onEdge(edge, edge.getTurn().getSegmentT(segment));
+                        Vec3 position = point.getPosition(graph);
+                        double distance = position.distanceToSqr(center);
+                        if (distance <= radius * radius && level.hasChunkAt(BlockPos.containing(position))) {
+                            points.add(new SpawnPoint(graph, point, distance));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private static boolean hasClearSpace(ServerLevel level, TrainPlacement placement) {
-        return placement.spaces().stream().allMatch(space -> hasClearSpace(level, space));
+        return placement.route().stream().allMatch(pos -> level.hasChunkAt(BlockPos.containing(pos)))
+            && placement.spaces().stream().allMatch(space -> hasClearSpace(level, space));
     }
 
     private static boolean hasClearSpace(ServerLevel level, AABB space) {
@@ -134,7 +182,7 @@ public final class TemporaryTrains {
             && level.getEntities((net.minecraft.world.entity.Entity) null, space, entity -> !entity.isSpectator()).isEmpty();
     }
 
-    static String spawn(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos track,
+    static String spawn(ServerLevel level, ServerPlayer caller, GlobalPos station,
                                 TrainPlacement placement, JourneyState journey, TrainSeries series) {
         if (!hasClearSpace(level, placement)) {
             return "obstructed";
@@ -146,10 +194,11 @@ public final class TemporaryTrains {
         if (carriages.stream().anyMatch(carriage -> carriage.isOnIncompatibleTrack())) {
             return "invalid_track";
         }
-        Vec3 start = Vec3.atBottomCenterOf(track.relative(placement.forward(), placement.maxTrackOffset()));
-        Vec3 end = Vec3.atBottomCenterOf(track.relative(placement.forward(), placement.minTrackOffset()));
-        if (train.findCollidingTrain(level, start, end, level.dimension()) != null) {
-            return "obstructed";
+        List<Vec3> route = placement.route();
+        for (int index = 1; index < route.size(); index++) {
+            if (train.findCollidingTrain(level, route.get(index - 1), route.get(index), level.dimension()) != null) {
+                return "obstructed";
+            }
         }
 
         try {
@@ -165,7 +214,7 @@ public final class TemporaryTrains {
             int soundOffset = 0;
             for (int index = 0; index < carriages.size(); index++) {
                 var template = placement.units().get(index).template();
-                var contraption = TemplateContraptions.create(template, level, placement.forward());
+                var contraption = TemplateContraptions.create(template, level, net.minecraft.core.Direction.EAST);
                 contraption.setSoundQueueOffset(soundOffset);
                 carriages.get(index).setContraption(level, contraption);
                 soundOffset += template.bogeySpacing();
@@ -182,7 +231,7 @@ public final class TemporaryTrains {
             if (Create.RAILWAYS.trains.get(train.id) == train) {
                 remove(train);
             }
-            LOGGER.error("Could not spawn train on track {}", track, error);
+            LOGGER.error("Could not spawn train on track near {}", placement.route().getFirst(), error);
             return "spawn_failed";
         }
     }
