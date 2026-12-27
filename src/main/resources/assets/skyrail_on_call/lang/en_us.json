@@ -469,6 +469,8 @@
   "skyrail_on_call.config_screen.import_failed": "Import failed. Check the file and ID.",
   "skyrail_on_call.template.error.duplicate_pack": "A style pack with this ID is already installed.",
   "item.skyrail_on_call.train_collector": "Train Collector",
+  "skyrail_on_call.capture.air_tooltip": "Ctrl + Right-click to mark a corner in the air.",
+  "skyrail_on_call.capture.air_unavailable": "No air block can be selected in that direction.",
   "skyrail_on_call.capture.title": "Train Collector",
   "skyrail_on_call.capture.permission": "Train capture requires permission level 2.",
   "skyrail_on_call.capture.corner": "First corner set (%s). Right-click the opposite corner.",

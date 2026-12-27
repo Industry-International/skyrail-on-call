@@ -469,6 +469,8 @@
   "skyrail_on_call.config_screen.import_failed": "导入失败，请检查文件或是否重名",
   "skyrail_on_call.template.error.duplicate_pack": "已存在同 ID 的风格包。",
   "item.skyrail_on_call.train_collector": "列车采集器",
+  "skyrail_on_call.capture.air_tooltip": "按住 Ctrl 右键，在空气中标记选区角点。",
+  "skyrail_on_call.capture.air_unavailable": "准星方向没有可选的空气方格。",
   "skyrail_on_call.capture.title": "列车采集器",
   "skyrail_on_call.capture.permission": "采集列车需要 2 级权限。",
   "skyrail_on_call.capture.corner": "已标记一角（%s），右键标记另一角。",
