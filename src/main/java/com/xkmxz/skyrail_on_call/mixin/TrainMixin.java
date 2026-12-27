@@ -4,6 +4,7 @@ package com.xkmxz.skyrail_on_call.mixin;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.graph.TrackGraph;
+import com.xkmxz.skyrail_on_call.train.CallJourney;
 import com.xkmxz.skyrail_on_call.train.TemporaryTrain;
 import java.util.Map;
 import java.util.UUID;
@@ -24,8 +25,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value = Train.class, remap = false)
 abstract class TrainMixin implements TemporaryTrain {
     @Unique private boolean skyrail$commandSpawned;
+    @Unique private CallJourney skyrail$journey;
     @Unique private GlobalPos skyrail$station;
     @Unique private long skyrail$emptySince = -1;
+
+    @Override
+    public CallJourney skyrail$journey() {
+        return skyrail$journey;
+    }
+
+    @Override
+    public void skyrail$journey(CallJourney journey) {
+        skyrail$journey = journey;
+    }
 
     @Override
     public boolean skyrail$commandSpawned() {
@@ -67,6 +79,9 @@ abstract class TrainMixin implements TemporaryTrain {
         if (skyrail$station != null) {
             tag.putString("Dimension", skyrail$station.dimension().location().toString());
             tag.putLong("Sign", skyrail$station.pos().asLong());
+            if (skyrail$journey != null) {
+                tag.put("Journey", skyrail$journey.save());
+            }
         } else {
             tag.putBoolean("CommandSpawned", true);
         }
@@ -84,6 +99,9 @@ abstract class TrainMixin implements TemporaryTrain {
         if (dimension != null && tag.contains("Sign", Tag.TAG_LONG)) {
             data.skyrail$station(GlobalPos.of(ResourceKey.create(Registries.DIMENSION, dimension),
                 BlockPos.of(tag.getLong("Sign"))));
+            if (tag.contains("Journey", Tag.TAG_COMPOUND)) {
+                data.skyrail$journey(CallJourney.load(tag.getCompound("Journey")));
+            }
         } else if (tag.getBoolean("CommandSpawned")) {
             data.skyrail$markCommandSpawned();
         }

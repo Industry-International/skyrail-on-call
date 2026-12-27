@@ -52,15 +52,55 @@ public final class TemporaryTrains {
         if (find(level, signPos) != null) {
             return "already_called";
         }
-        if (track == null) {
-            return "unbound";
+        TrainTemplate template = TrainTemplates.selected();
+        if (track != null) {
+            return dispatch(level, caller, signPos, track, template);
         }
-        return spawn(level, caller, GlobalPos.of(level.dimension(), signPos), track, TrainTemplates.selected());
+        String failure = "no_platform_track";
+        for (BlockPos candidate : nearbyTracks(level, Vec3.atCenterOf(signPos), 8)) {
+            String result = dispatch(level, caller, signPos, candidate, template);
+            if ("approaching".equals(result) || "spawn_failed".equals(result)) {
+                return result;
+            }
+            if (!"invalid_track".equals(result)) {
+                failure = result;
+            }
+        }
+        return failure;
     }
 
-    public static String spawnNearest(ServerPlayer player, int radius) {
-        ServerLevel level = player.serverLevel();
-        Vec3 center = player.position();
+    private static String dispatch(ServerLevel level, ServerPlayer caller, BlockPos signPos, BlockPos track,
+                                   TrainTemplate template) {
+        TrainPlacement stop = TrainPlacement.resolve(level, track, template);
+        if (stop == null) {
+            return "invalid_track";
+        }
+        if (!hasClearSpace(level, stop)) {
+            return "obstructed";
+        }
+        long now = level.getServer().overworld().getGameTime();
+        GlobalPos station = GlobalPos.of(level.dimension(), signPos);
+        for (int distance = 48; distance >= 24; distance -= 4) {
+            for (int direction : new int[] {1, -1}) {
+                BlockPos start = track.relative(stop.forward(), -direction * distance);
+                TrainPlacement placement = TrainPlacement.resolve(level, start, template);
+                if (placement == null || !CallJourney.connects(level, placement, stop, direction * distance)) {
+                    continue;
+                }
+                var journey = new CallJourney(track, stop.forward(), direction, now);
+                String result = spawn(level, caller, station, start, placement, journey);
+                if ("called".equals(result)) {
+                    return "approaching";
+                }
+                if ("spawn_failed".equals(result)) {
+                    return result;
+                }
+            }
+        }
+        return "no_approach";
+    }
+
+    private static List<BlockPos> nearbyTracks(ServerLevel level, Vec3 center, int radius) {
         BlockPos min = BlockPos.containing(center.subtract(radius, radius, radius));
         BlockPos max = BlockPos.containing(center.add(radius, radius, radius));
         List<BlockPos> tracks = new ArrayList<>();
@@ -71,13 +111,20 @@ public final class TemporaryTrains {
             }
         }
         tracks.sort(Comparator.comparingDouble(pos -> Vec3.atCenterOf(pos).distanceToSqr(center)));
+        return tracks;
+    }
+
+    public static String spawnNearest(ServerPlayer player, int radius) {
+        ServerLevel level = player.serverLevel();
+        List<BlockPos> tracks = nearbyTracks(level, player.position(), radius);
         if (tracks.isEmpty()) {
             return "command.no_track";
         }
         TrainTemplate template = TrainTemplates.selected();
         boolean obstructed = false;
         for (BlockPos track : tracks) {
-            String result = spawn(level, player, null, track, template);
+            TrainPlacement placement = TrainPlacement.resolve(level, track, template);
+            String result = placement == null ? "invalid_track" : spawn(level, player, null, track, placement, null);
             switch (result) {
                 case "invalid_track" -> { }
                 case "obstructed" -> obstructed = true;
@@ -89,20 +136,21 @@ public final class TemporaryTrains {
         return obstructed ? "obstructed" : "command.no_track";
     }
 
-    private static String spawn(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos track,
-                                TrainTemplate template) {
-        TrainPlacement placement = TrainPlacement.resolve(level, track, template);
-        if (placement == null) {
-            return "invalid_track";
-        }
+    private static boolean hasClearSpace(ServerLevel level, TrainPlacement placement) {
         var space = placement.space();
-        if (!level.hasChunksAt(BlockPos.containing(space.minX, space.minY, space.minZ),
+        return level.hasChunksAt(BlockPos.containing(space.minX, space.minY, space.minZ),
                 BlockPos.containing(space.maxX - 0.001, space.maxY, space.maxZ - 0.001))
-            || !level.getWorldBorder().isWithinBounds(space) || !level.noCollision(space)
-            || !level.getEntities((net.minecraft.world.entity.Entity) null, space, entity -> !entity.isSpectator()).isEmpty()) {
+            && level.getWorldBorder().isWithinBounds(space) && level.noCollision(space)
+            && level.getEntities((net.minecraft.world.entity.Entity) null, space, entity -> !entity.isSpectator()).isEmpty();
+    }
+
+    private static String spawn(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos track,
+                                TrainPlacement placement, CallJourney journey) {
+        if (!hasClearSpace(level, placement)) {
             return "obstructed";
         }
 
+        TrainTemplate template = placement.template();
         var carriage = placement.carriage();
         var train = new Train(UUID.randomUUID(), caller.getUUID(), placement.graph(), List.of(carriage),
             List.of(), true, 0);
@@ -121,8 +169,9 @@ public final class TemporaryTrains {
                 data(train).skyrail$markCommandSpawned();
             } else {
                 data(train).skyrail$station(station);
+                data(train).skyrail$journey(journey);
             }
-            data(train).skyrail$emptySince(level.getServer().overworld().getGameTime());
+            data(train).skyrail$emptySince(journey == null ? level.getServer().overworld().getGameTime() : -1);
             carriage.setContraption(level, template.contraption(level, placement.forward()));
             train.collectInitiallyOccupiedSignalBlocks();
             Create.RAILWAYS.addTrain(train);
@@ -195,8 +244,16 @@ public final class TemporaryTrains {
             if (!isTemporary(data) || train.invalid) {
                 continue;
             }
+            boolean occupied = hasPassengers(train);
+            CallJourney journey = data.skyrail$journey();
+            if (journey != null) {
+                if (journey.tick(event.getServer(), train, data, occupied, now, emptyTimeoutTicks)) {
+                    expired.add(train);
+                }
+                continue;
+            }
             long since = data.skyrail$emptySince();
-            if (hasPassengers(train)) {
+            if (occupied) {
                 if (since >= 0) {
                     data.skyrail$emptySince(-1);
                     Create.RAILWAYS.markTracksDirty();

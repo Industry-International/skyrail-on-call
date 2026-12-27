@@ -95,7 +95,7 @@ final class CallSignItem extends BlockItem {
             tooltip.add(Component.translatable("skyrail_on_call.selection_tooltip",
                 BlockPos.of(target.getLong("Track")).toShortString(), target.getString("Dimension")));
         } else {
-            tooltip.add(Component.translatable("skyrail_on_call.selection_hint"));
+            tooltip.add(Component.translatable("skyrail_on_call.auto_track_hint"));
         }
     }
 
