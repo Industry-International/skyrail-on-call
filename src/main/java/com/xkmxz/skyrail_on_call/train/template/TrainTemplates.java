@@ -42,7 +42,7 @@ public final class TrainTemplates {
 
     public record Preview(TrainTemplate template, Direction front, int seats, BlockPos dimensions) {}
 
-    private static Path directory() {
+    static Path directory() {
         return FMLPaths.CONFIGDIR.get().resolve(Skyrail_on_call.ID).resolve("train_templates");
     }
 
@@ -216,8 +216,8 @@ public final class TrainTemplates {
     public static TrainSeries selection(String id) {
         if (id.contains(":")) return series(id);
         TrainTemplate template = validId(id) ? load(id) : null;
-        return template == null ? null : new TrainSeries(Component.literal(template.name()),
-            List.of(new TrainSeries.CarriageRange(template, 1, 1, false)), List.of());
+        return template == null ? null : new TrainSeries(id, Component.literal(template.name()),
+            List.of(new TrainSeries.CarriageRange(template, 1, 1, false)), List.of(), null);
     }
 
     public static Component packLabel(String id) {

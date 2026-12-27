@@ -202,6 +202,7 @@ public final class TemporaryTrains {
         }
 
         try {
+            data(train).skyrail$templateId(series.id());
             Component name = series.randomName();
             train.name = name == null ? TrainNames.randomName() : name;
             if (station == null) {

@@ -92,6 +92,32 @@ config/
 
 第二个内置包 `cat_train.zip` 显示为「猫猫列车组」，同样在启动时按文件名补写。提供红皮快车（`cat_train:red_express`）、绿皮慢车（`cat_train:green_local`）、蓝皮特快（`cat_train:blue_express`）和白色单机（`cat_train:white_shuttle`）。蓝图采用原版和 Create 方块，车身保留主要涂装，部分附属模组部件使用替代方块。
 
+两个内置风格包的各系列均设有固定认领费用。
+
+| 列车系列 ID | 认领费用 |
+| --- | ---: |
+| `cloud_shuttle:shuttle` | 16 个金锭 |
+| `cat_train:red_express` | 32 个金锭 |
+| `cat_train:green_local` | 16 个金锭 |
+| `cat_train:blue_express` | 24 个金锭 |
+| `cat_train:white_shuttle` | 8 个金锭 |
+
+已安装旧版内置包的实例，可将要更新的同名 ZIP 移出 `train_templates/style_packs/`，再重启让模组补写新版。
+
+### 单节蓝图的认领费用
+
+在 `config/skyrail_on_call/train_templates/blueprint_claim_costs.json` 中，用模板 ID 为 `imported/` 内的独立 NBT 设置认领费用。ID 是去掉 `.nbt` 的文件名，`default` 对应 `default.nbt`。
+
+```json
+{
+  "default": {"item": "minecraft:gold_ingot", "count": 16},
+  "oak_shuttle": {"item": "minecraft:iron_ingot", "count": 24}
+}
+```
+
+也可以在本地配置的「风格包与蓝图 → 单节蓝图 → 查看蓝图 → 编辑认领费用」修改。保存「使用全局默认」会移除该 ID 的配置。文件缺失、模板未配置或对应价格无效时，使用 `common.toml` 的全局默认费用。自定义物品和数量的校验规则与风格包相同。专用服务器读取服务器自身的配置文件，变更后重新打开认领界面即可看到新价格。
+
+
 把 ZIP 放入负责生成列车的实例的 `config/skyrail_on_call/train_templates/style_packs/`，然后重启实例。多人客户端可以安装同一 ZIP，读取本地语言和配置预览。没有安装 ZIP 的客户端使用列车名称随存档和网络传输时附带的英文或系列保底名称。
 
 ```text
@@ -142,6 +168,7 @@ coastal_rail.zip
     },
     {
       "id": "express_full",
+      "claimCost": {"item": "minecraft:gold_ingot", "count": 32},
       "head": {"blueprint": "express_head", "front": "east"},
       "carriages": [
         {"blueprint": "passenger_car", "min": 1, "max": 3},
@@ -158,6 +185,7 @@ coastal_rail.zip
 - 蓝图引用省略 `.nbt`。车头、中间车厢、车尾分别在 `heads/`、`carriages/`、`tails/` 下查找。中间车厢写成字符串时固定生成一节。
 - 范围必须满足 `0 ≤ min ≤ max`，最长编组含首尾最多 16 节。生成时逐段独立等概率抽取范围内的整数，按顺序装配。上例 `express_full` 的顺序为车头 → 1～3 节客厢 → 0～1 节餐车 → 1～2 节客厢 → 车尾，共 4～8 节。
 - 每份蓝图是一节车，需要两个标准小转向架。风格包允许转向架间距 3 至 24 格，车身最多 768 个方块，前后各可伸出 8 格。车头必须有驾驶台和座椅，中间车厢和车尾可省略。单向驾驶台可用于自动识别方向，双向驾驶台可通过对象里的 `front` 指定方向。没有驾驶台时默认取转向架轴的正方向（东或南），也可填写 `front`。车尾的 `front` 指向整列车的车头。
+- `claimCost` 为系列的可选认领费用。填写一个带命名空间的已注册物品 ID（如 `minecraft:gold_ingot`）和正整数 `count`。数量最多为该物品默认堆叠上限的 36 倍，以装入认领提交槽。不同编组节数使用同一价格。省略时使用 `common.toml` 的 `trainClaims.costItem` 和 `trainClaims.costCount`。导入时会校验字段，编组预览和认领界面都会显示物品与数量，最终由服务端扣费。
 - 叫车和 `/skyrail spawn` 每次只抽取一次编组，并按抽到的长度检查轨道和车位。可按预览的最大节数预留空间。
 
 `train_names.json` 声明包内共用的随机名称池。文件可省略，名称池为空时使用系列显示名。

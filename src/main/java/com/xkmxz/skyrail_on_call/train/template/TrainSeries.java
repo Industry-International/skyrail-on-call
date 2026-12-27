@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.train.template;
 
+import com.xkmxz.skyrail_on_call.train.state.ClaimCost;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
@@ -7,7 +8,12 @@ import javax.annotation.Nullable;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 
-public record TrainSeries(Component label, List<CarriageRange> formation, List<Component> names) {
+public record TrainSeries(String id, Component label, List<CarriageRange> formation, List<Component> names,
+                          @Nullable ClaimCost claimCost) {
+    public ClaimCost effectiveClaimCost() {
+        return claimCost == null ? ClaimCost.configuredDefault() : claimCost;
+    }
+
     public record CarriageRange(TrainTemplate blueprint, int min, int max, boolean tail) {}
 
     public List<TrainTemplate> sample() {

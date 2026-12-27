@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
+import com.xkmxz.skyrail_on_call.train.state.ClaimCost;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -17,9 +18,12 @@ import java.util.Map;
 import java.util.zip.ZipFile;
 import javax.annotation.Nullable;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Items;
 
 final class StylePacks {
     private static final int MAX_CARRIAGES = 16;
@@ -119,7 +123,9 @@ final class StylePacks {
                     return english.containsKey(KEYS + key) ? display(key, english, fallback)
                         : display(key, "%s", seriesName);
                 }).toList();
-                if (series.putIfAbsent(pack + ":" + id, new TrainSeries(label, List.copyOf(formation), names)) != null) {
+                String fullId = pack + ":" + id;
+                ClaimCost cost = claimCost(definition.get("claimCost"), fullId);
+                if (series.putIfAbsent(fullId, new TrainSeries(fullId, label, List.copyOf(formation), names, cost)) != null) {
                     throw new IllegalArgumentException("Duplicate series ID " + id);
                 }
             }
@@ -128,6 +134,33 @@ final class StylePacks {
             }
             return new Catalog(series, Map.of(pack, Map.copyOf(languages)));
         }
+    }
+
+    @Nullable
+    static ClaimCost claimCost(@Nullable JsonElement value, String series) {
+        if (value == null) return null;
+        if (!value.isJsonObject()) throw new TemplateValidationException("claim_cost_object", series);
+        JsonObject cost = value.getAsJsonObject();
+        ResourceLocation id;
+        try {
+            String itemId = string(cost.get("item"));
+            id = itemId.contains(":") ? ResourceLocation.tryParse(itemId) : null;
+        } catch (IllegalArgumentException invalid) {
+            throw new TemplateValidationException("claim_cost_item", series);
+        }
+        if (id == null || !BuiltInRegistries.ITEM.containsKey(id) || BuiltInRegistries.ITEM.get(id) == Items.AIR) {
+            throw new TemplateValidationException("claim_cost_item", series);
+        }
+        var item = BuiltInRegistries.ITEM.get(id);
+        int max = item.getDefaultMaxStackSize() * ClaimCost.MAX_PAYMENT_SLOTS;
+        int count;
+        try {
+            count = integer(cost.get("count"));
+        } catch (IllegalArgumentException invalid) {
+            throw new TemplateValidationException("claim_cost_count", series, max);
+        }
+        if (count < 1 || count > max) throw new TemplateValidationException("claim_cost_count", series, max);
+        return new ClaimCost(item, count);
     }
 
     @Nullable

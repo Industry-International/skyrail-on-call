@@ -31,6 +31,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class TrainMixin implements TemporaryTrain {
     @Unique private boolean skyrail$commandSpawned;
     @Unique private UUID skyrail$claimant;
+    @Unique private String skyrail$templateId = "";
     @Unique private JourneyState skyrail$journey;
     @Unique private GlobalPos skyrail$station;
     @Unique private long skyrail$emptySince = -1;
@@ -52,6 +53,16 @@ abstract class TrainMixin implements TemporaryTrain {
     public void skyrail$stopPreferences(int seconds, boolean skip) {
         skyrail$stationStopSeconds = seconds;
         skyrail$skipStations = skip;
+    }
+
+    @Override
+    public String skyrail$templateId() {
+        return skyrail$templateId;
+    }
+
+    @Override
+    public void skyrail$templateId(String id) {
+        skyrail$templateId = id;
     }
 
     @Override
@@ -156,6 +167,7 @@ abstract class TrainMixin implements TemporaryTrain {
         } else {
             tag.putBoolean("CommandSpawned", true);
         }
+        tag.putString("TemplateId", skyrail$templateId);
         tag.putLong("EmptySince", skyrail$emptySince);
         callback.getReturnValue().put("skyrail_on_call", tag);
     }
@@ -167,6 +179,7 @@ abstract class TrainMixin implements TemporaryTrain {
         CompoundTag tag = train.getCompound("skyrail_on_call");
         ResourceLocation dimension = ResourceLocation.tryParse(tag.getString("Dimension"));
         TemporaryTrain data = (TemporaryTrain) callback.getReturnValue();
+        data.skyrail$templateId(tag.getString("TemplateId"));
         if (tag.hasUUID("Claimant")) {
             data.skyrail$claimant(tag.getUUID("Claimant"));
             data.skyrail$stopPreferences(Math.clamp(tag.getInt("StationStopSeconds"), 0,

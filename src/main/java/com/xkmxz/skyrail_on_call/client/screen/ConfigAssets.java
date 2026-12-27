@@ -4,6 +4,8 @@ import static com.xkmxz.skyrail_on_call.client.screen.ClaimGui.*;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 
 import com.xkmxz.skyrail_on_call.config.TrainGeneration;
+import com.xkmxz.skyrail_on_call.train.state.ClaimCost;
+import com.xkmxz.skyrail_on_call.train.template.BlueprintClaimCosts;
 import com.xkmxz.skyrail_on_call.train.template.TemplateValidationException;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
@@ -20,6 +22,7 @@ import net.minecraft.Util;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 
 final class ConfigAssets {
@@ -30,6 +33,10 @@ final class ConfigAssets {
     private int offset;
     private String pack;
     private String inspected;
+    private boolean editingCost;
+    private boolean customCost;
+    private String costItem;
+    private String costCount;
     private Path pending;
     private String templateId;
     private Direction front;
@@ -53,7 +60,8 @@ final class ConfigAssets {
         } else if (inspected != null) {
             TrainSeries series = pending == null ? TrainTemplates.selection(inspected) : archive.get(inspected);
             if (series != null) {
-                formation(series);
+                if (editingCost) costEditor();
+                else formation(series);
                 return;
             }
             inspected = null;
@@ -145,9 +153,62 @@ final class ConfigAssets {
         screen.row(96, 165, 321, 25, 0xFF302D26);
         screen.caption(label("formation_validation"), 103, 168, 306, TEXT);
         screen.caption(label("formation_validation_hint"), 103, 179, 306, MUTED);
-        screen.notice(201, label("validation_passed"), label("formation_validation_note"));
+        boolean standalone = !inspected.contains(":");
+        var override = standalone ? BlueprintClaimCosts.find(inspected) : series.claimCost();
+        var cost = override == null ? ClaimCost.configuredDefault() : override;
+        screen.notice(201, label(override == null ? "claim_cost" : "series_claim_cost"),
+            label("claim_fee", cost.count(), cost.item().getDescription()));
+        if (standalone) {
+            screen.button(314, 209, 96, label("edit_blueprint_cost"), BRONZE, () -> {
+                editingCost = true;
+                customCost = override != null;
+                costItem = BuiltInRegistries.ITEM.getKey(cost.item()).toString();
+                costCount = Integer.toString(cost.count());
+                screen.message(Component.empty());
+            });
+        }
         screen.footerNote(label(inspected.contains(":") ? "assets_zip_path" : "assets_nbt_path"));
         screen.back(() -> { inspected = null; screen.redraw(); });
+    }
+
+    private void costEditor() {
+        screen.heading(label("edit_blueprint_cost"), Component.literal(inspected + ".nbt"));
+        screen.button(96, 75, 110, label("use_default_cost"), customCost ? METAL : AMBER, () -> {
+            customCost = false;
+            screen.redraw();
+        });
+        screen.button(210, 75, 110, label("custom_cost"), customCost ? AMBER : METAL, () -> {
+            customCost = true;
+            screen.redraw();
+        });
+        if (customCost) {
+            infoRow(101, label("cost_item"), label("cost_item_hint"));
+            screen.field(287, 110, 119, label("cost_item"), costItem, 256, value -> costItem = value);
+            infoRow(140, label("cost_count"), label("cost_count_unit"));
+            screen.field(287, 149, 119, label("cost_count"), costCount, 10, value -> costCount = value);
+        } else {
+            var cost = ClaimCost.configuredDefault();
+            screen.notice(101, label("claim_cost"), label("claim_fee", cost.count(), cost.item().getDescription()));
+        }
+        screen.footerNote(Component.literal("train_templates/blueprint_claim_costs.json"));
+        screen.button(326, screen.footer(), 46, label("cancel"), METAL, () -> {
+            editingCost = false;
+            screen.message(Component.empty());
+        });
+        screen.button(375, screen.footer(), 47, label("save"), AMBER, this::saveCost);
+    }
+
+    private void saveCost() {
+        if (!screen.editable() || !editingCost) return;
+        try {
+            BlueprintClaimCosts.save(inspected, customCost, costItem, costCount);
+            editingCost = false;
+            screen.message(label("blueprint_cost_saved"));
+        } catch (TemplateValidationException invalid) {
+            screen.message(invalid.reason());
+        } catch (IOException | RuntimeException invalid) {
+            screen.message(label("blueprint_cost_save_failed"));
+        }
     }
 
     private void partCard(int x, Component title, Component detail, Component tooltip) {
@@ -163,6 +224,7 @@ final class ConfigAssets {
 
     private void tab(boolean zip) {
         this.zip = zip;
+        editingCost = false;
         pack = null;
         pending = null;
         inspected = null;
@@ -204,6 +266,7 @@ final class ConfigAssets {
             screen.message(label("one_file"));
             return;
         }
+        editingCost = false;
         pending = files.getFirst();
         String filename = pending.getFileName().toString();
         String lower = filename.toLowerCase(Locale.ROOT);

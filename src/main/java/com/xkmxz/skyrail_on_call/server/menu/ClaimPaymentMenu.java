@@ -4,6 +4,7 @@ import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.claim.TrainClaims;
+import com.xkmxz.skyrail_on_call.train.state.ClaimCost;
 import java.util.UUID;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -39,8 +40,9 @@ public final class ClaimPaymentMenu extends AbstractContainerMenu {
         if (!TrainClaims.isNearbyTemporary(player.serverLevel(), player.position(), train)) {
             return 0;
         }
-        Item item = TrainClaims.costItem();
-        int count = Config.claimCostCount();
+        ClaimCost price = TrainClaims.costFor(train);
+        Item item = price.item();
+        int count = price.count();
         boolean admin = player.hasPermissions(2);
         long usedClaims = TrainClaims.count(player.getUUID());
         int claimLimit = Config.claimLimit();
@@ -70,7 +72,7 @@ public final class ClaimPaymentMenu extends AbstractContainerMenu {
         this.claimLimit = claimLimit;
         this.trainId = trainId;
         int stackSize = Math.max(1, item.getDefaultMaxStackSize());
-        int slotsNeeded = Math.min(36, (cost - 1) / stackSize + 1);
+        int slotsNeeded = Math.min(ClaimCost.MAX_PAYMENT_SLOTS, (cost - 1) / stackSize + 1);
         payment = new SimpleContainer(slotsNeeded);
         for (int index = 0; index < slotsNeeded; index++) {
             int column = index % COLUMNS;
@@ -127,9 +129,8 @@ public final class ClaimPaymentMenu extends AbstractContainerMenu {
     @Override
     public boolean stillValid(@Nonnull Player player) {
         return player.isAlive() && (!(player instanceof ServerPlayer serverPlayer)
-            || (costItem == TrainClaims.costItem() && cost == Config.claimCostCount()
-                && TrainClaims.isNearbyTemporary(serverPlayer.serverLevel(), player.position(),
-                    Create.RAILWAYS.trains.get(trainId))));
+            || TrainClaims.isNearbyTemporary(serverPlayer.serverLevel(), player.position(),
+                Create.RAILWAYS.trains.get(trainId)));
     }
 
     @Override
@@ -140,7 +141,8 @@ public final class ClaimPaymentMenu extends AbstractContainerMenu {
         if (button == ADMIN && admin && player.hasPermissions(2)) {
             return ClaimMenu.open(player, true, "") != 0;
         }
-        if (button == CONFIRM && TrainClaims.payAndClaim(player, Create.RAILWAYS.trains.get(trainId), payment)) {
+        if (button == CONFIRM && TrainClaims.payAndClaim(player, Create.RAILWAYS.trains.get(trainId), payment,
+            new ClaimCost(costItem, cost))) {
             player.closeContainer();
             return true;
         }

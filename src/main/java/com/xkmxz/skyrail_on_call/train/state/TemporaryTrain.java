@@ -10,6 +10,10 @@ public interface TemporaryTrain {
 
     void skyrail$stopPreferences(int seconds, boolean skip);
 
+    String skyrail$templateId();
+
+    void skyrail$templateId(String id);
+
     UUID skyrail$claimant();
 
     void skyrail$claimant(UUID owner);

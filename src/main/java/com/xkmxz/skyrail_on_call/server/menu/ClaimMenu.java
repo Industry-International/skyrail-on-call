@@ -242,9 +242,10 @@ public final class ClaimMenu extends AbstractContainerMenu {
             renderList(player);
         }
         pageFlags.set((page > 0 ? 1 : 0) | (page < lastPage ? 2 : 0) | (recipient != null ? 4 : 0));
+        var price = TrainClaims.costFor(selected == null ? null : Create.RAILWAYS.trains.get(selected));
         List<Component> footer = new ArrayList<>(List.of(quota(player),
             TrainClaims.message("page", page + 1, lastPage + 1),
-            TrainClaims.message("price", Config.claimCostCount(), TrainClaims.costItem().getDescription())));
+            TrainClaims.message(selected == null ? "default_price" : "price", price.count(), price.item().getDescription())));
         if (trainActionFeedback != null) {
             footer.add(trainActionFeedback);
         }

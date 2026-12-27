@@ -5,17 +5,18 @@ import com.simibubi.create.content.trains.entity.AddTrainPacket;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.train.state.ClaimCost;
+import com.xkmxz.skyrail_on_call.train.template.BlueprintClaimCosts;
+import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.createmod.catnip.platform.CatnipServices;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 
@@ -30,19 +31,27 @@ public final class TrainClaims {
         return Create.RAILWAYS.trains.values().stream().filter(train -> isOwner(train, player)).count();
     }
 
-    public static Item costItem() {
-        return BuiltInRegistries.ITEM.get(Config.claimCostItem());
+    public static ClaimCost costFor(@Nullable Train train) {
+        if (train == null) return ClaimCost.configuredDefault();
+        String id = TemporaryTrains.data(train).skyrail$templateId();
+        if (id.contains(":")) {
+            var series = TrainTemplates.series(id);
+            return series == null ? ClaimCost.configuredDefault() : series.effectiveClaimCost();
+        }
+        var cost = BlueprintClaimCosts.find(id);
+        return cost == null ? ClaimCost.configuredDefault() : cost;
     }
 
     public static boolean assign(ServerPlayer actor, ServerPlayer owner, Train train) {
-        return actor.hasPermissions(2) ? claim(actor, owner, train, null) : feedback(actor, "unavailable");
+        return actor.hasPermissions(2) ? claim(actor, owner, train, null, null) : feedback(actor, "unavailable");
     }
 
-    public static boolean payAndClaim(ServerPlayer player, Train train, SimpleContainer payment) {
-        return claim(player, player, train, payment);
+    public static boolean payAndClaim(ServerPlayer player, Train train, SimpleContainer payment, ClaimCost quotedCost) {
+        return claim(player, player, train, payment, quotedCost);
     }
 
-    private static boolean claim(ServerPlayer actor, ServerPlayer owner, Train train, @Nullable SimpleContainer payment) {
+    private static boolean claim(ServerPlayer actor, ServerPlayer owner, Train train, @Nullable SimpleContainer payment,
+                                 @Nullable ClaimCost quotedCost) {
         if (!isNearbyTemporary(actor.serverLevel(), actor.position(), train)) {
             return feedback(actor, "unavailable");
         }
@@ -50,8 +59,12 @@ public final class TrainClaims {
             return feedback(actor, "limit");
         }
         if (payment != null) {
-            Item item = costItem();
-            int cost = Config.claimCostCount();
+            ClaimCost actualCost = costFor(train);
+            if (!actualCost.equals(quotedCost)) {
+                return feedback(actor, "price_changed");
+            }
+            var item = actualCost.item();
+            int cost = actualCost.count();
             if (item == Items.AIR) {
                 return feedback(actor, "invalid_cost");
             }
