@@ -47,7 +47,7 @@ public final class CallSignActions {
         if (TemporaryTrains.hasTrain(level, sign)) {
             return "already_called";
         }
-        if (!TemporaryTrains.canPlaceOnTrack(level, track)) {
+        if (!TemporaryTrains.isCallStop(level, track)) {
             return "invalid_track";
         }
         return null;

@@ -12,7 +12,9 @@ import java.nio.file.StandardCopyOption;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.List;
 import java.util.TreeSet;
+import java.util.zip.ZipInputStream;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -28,11 +30,16 @@ public final class TrainTemplates {
     public static final String DEFAULT_ID = "default";
     public static final String CONFIG_KEY = "trainTemplate";
     private static final String EXTENSION = ".nbt";
-    private static final String DEFAULT_RESOURCE = "/data/" + Skyrail_on_call.ID + "/train_templates/default.nbt";
+    private static final String RESOURCE_DIRECTORY = "/data/" + Skyrail_on_call.ID + "/train_templates/";
+    private static final String EXAMPLE_PACK = "cloud_shuttle.zip";
+    private static final String CAT_TRAIN_PACK = "cat_train.zip";
+    private static final String DEFAULT_BLUEPRINT = "blueprints/heads/shuttle_head.nbt";
     private static final String FRONT_TAG = "SkyrailFront";
     private static final long MAX_FILE_BYTES = 1024 * 1024;
     private static final long MAX_NBT_BYTES = 8 * MAX_FILE_BYTES;
     private static final Logger LOGGER = LogUtils.getLogger();
+
+    private static volatile StylePacks.Catalog stylePacks;
 
     public record Preview(TrainTemplate template, Direction front, int seats, BlockPos dimensions) {}
 
@@ -45,20 +52,43 @@ public final class TrainTemplates {
     }
 
     public static void installDefault() {
-        Path imported = importedDirectory();
-        Path target = imported.resolve(DEFAULT_ID + EXTENSION);
+        installBundled(importedDirectory().resolve(DEFAULT_ID + EXTENSION), EXAMPLE_PACK, DEFAULT_BLUEPRINT);
+        installBundled(stylePackDirectory().resolve(EXAMPLE_PACK), EXAMPLE_PACK, null);
+        installBundled(stylePackDirectory().resolve(CAT_TRAIN_PACK), CAT_TRAIN_PACK, null);
+    }
+
+    private static Path stylePackDirectory() {
+        return directory().resolve("style_packs");
+    }
+
+    private static void installBundled(Path target, String resource, @Nullable String blueprintEntry) {
+        Path parent = target.getParent();
+        String filename = target.getFileName().toString();
         try {
-            Files.createDirectories(imported);
+            Files.createDirectories(parent);
             if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
                 return;
             }
-            try (var input = TrainTemplates.class.getResourceAsStream(DEFAULT_RESOURCE)) {
+            try (var input = TrainTemplates.class.getResourceAsStream(RESOURCE_DIRECTORY + resource)) {
                 if (input == null) {
-                    throw new IOException("Missing bundled template " + DEFAULT_RESOURCE);
+                    throw new IOException("Missing bundled resource " + resource);
                 }
-                Path staging = Files.createTempFile(imported, DEFAULT_ID + "-", ".tmp");
+                Path staging = Files.createTempFile(parent, filename + "-", ".tmp");
                 try {
-                    Files.copy(input, staging, StandardCopyOption.REPLACE_EXISTING);
+                    if (blueprintEntry == null) {
+                        Files.copy(input, staging, StandardCopyOption.REPLACE_EXISTING);
+                    } else {
+                        try (var zip = new ZipInputStream(input)) {
+                            var entry = zip.getNextEntry();
+                            while (entry != null && !blueprintEntry.equals(entry.getName())) {
+                                entry = zip.getNextEntry();
+                            }
+                            if (entry == null || entry.isDirectory()) {
+                                throw new IOException("Missing bundled blueprint " + blueprintEntry);
+                            }
+                            Files.copy(zip, staging, StandardCopyOption.REPLACE_EXISTING);
+                        }
+                    }
                     Files.move(staging, target);
                 } finally {
                     Files.deleteIfExists(staging);
@@ -67,12 +97,37 @@ public final class TrainTemplates {
         } catch (FileAlreadyExistsException ignored) {
             // 另一个实例已写入默认模板。
         } catch (IOException error) {
-            LOGGER.warn("Could not install default train template {}", target, error);
+            LOGGER.warn("Could not install bundled train template resource {}", target, error);
         }
     }
 
     public static boolean validId(Object value) {
         return value instanceof String id && id.matches("[a-z0-9][a-z0-9_-]{0,63}");
+    }
+
+    public static boolean validSelection(Object value) {
+        return validId(value) || value instanceof String id && id.matches("[a-z][a-z_]{0,63}:[a-z][a-z_]{0,63}");
+    }
+
+    private static synchronized StylePacks.Catalog stylePacks() {
+        if (stylePacks == null) {
+            stylePacks = StylePacks.load(stylePackDirectory());
+        }
+        return stylePacks;
+    }
+
+    @Nullable
+    public static TrainSeries series(String id) {
+        return stylePacks().series().get(id);
+    }
+
+    public static java.util.Set<String> seriesIds() {
+        return stylePacks().series().keySet();
+    }
+
+    @Nullable
+    public static String styleTranslation(String locale, String key) {
+        return key.startsWith("skyrail_on_call.style_pack.") ? StylePacks.translation(stylePacks(), locale, key) : null;
     }
 
     public static Preview importBlueprint(String file, Direction front) throws IOException {
@@ -106,10 +161,20 @@ public final class TrainTemplates {
     }
 
     @Nullable
-    public static TrainTemplate selected() {
+    public static TrainSeries selected() {
         String id = Config.trainTemplate();
-        TrainTemplate template = load(id);
-        return template == null && !DEFAULT_ID.equals(id) ? load(DEFAULT_ID) : template;
+        if (id.contains(":")) {
+            TrainSeries series = series(id);
+            if (series != null) {
+                return series;
+            }
+        }
+        TrainTemplate template = validId(id) ? load(id) : null;
+        if (template == null && !DEFAULT_ID.equals(id)) {
+            template = load(DEFAULT_ID);
+        }
+        return template == null ? null : new TrainSeries(Component.literal(template.name()),
+            List.of(new TrainSeries.CarriageRange(template, 1, 1)), List.of());
     }
 
     public static Map<String, Component> choices() {
@@ -130,6 +195,15 @@ public final class TrainTemplates {
             addChoice(choices, DEFAULT_ID);
         }
         ids.forEach(id -> addChoice(choices, id));
+        var series = stylePacks().series();
+        for (String pack : List.of("cloud_shuttle:", "cat_train:")) {
+            series.forEach((id, entry) -> {
+                if (id.startsWith(pack)) {
+                    choices.put(id, entry.label());
+                }
+            });
+        }
+        series.forEach((id, entry) -> choices.putIfAbsent(id, entry.label()));
         return Collections.unmodifiableMap(choices);
     }
 

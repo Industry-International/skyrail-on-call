@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.journey;
 
 import com.simibubi.create.Create;
+import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackGraph;
@@ -33,25 +34,10 @@ public final class CallJourney {
     private record TrackAhead(double clearDistance, double distanceToCurve, StopReason reason,
                               StationStops.Stop stop) {}
 
-    public static boolean connects(ServerLevel level, TrainPlacement start, TrainPlacement stop, int distance) {
-        if (start.graph() != stop.graph() || start.forward() != stop.forward()) {
-            return false;
-        }
-        TrackGraph graph = start.graph();
-        var point = copy(start.wheels().getFirst());
-        Vec3 initial = point.getPosition(graph);
-        Vec3 axis = Vec3.atLowerCornerOf(stop.forward().getNormal());
-        for (int step = 1; step <= Math.abs(distance); step++) {
-            if (advance(graph, point, Integer.signum(distance), null) != StopReason.NONE) {
-                return false;
-            }
-            Vec3 position = point.getPosition(graph);
-            if (position.distanceToSqr(initial.add(axis.scale(step * Integer.signum(distance)))) > EPSILON
-                || !level.hasChunkAt(BlockPos.containing(position))) {
-                return false;
-            }
-        }
-        return point.getPosition(graph).distanceToSqr(stop.wheels().getFirst().getPosition(graph)) <= EPSILON;
+    public static final int MAX_APPROACH_DISTANCE = 256;
+
+    public static boolean followTrack(TrackGraph graph, TravellingPoint point, double distance) {
+        return advance(graph, point, distance, null) == StopReason.NONE;
     }
 
     public static boolean tick(MinecraftServer server, Train train, TemporaryTrain data, JourneyState journey,
@@ -72,11 +58,13 @@ public final class CallJourney {
             case APPROACH -> {
                 ServerLevel level = server.getLevel(data.skyrail$station().dimension());
                 if (level == null || train.graph == null || train.derailed || now - journey.phaseSince() >= APPROACH_TIMEOUT) {
-                    drive(train, 0);
-                    change(journey, Phase.EMPTY, now);
+                    failApproach(server, train, journey, now);
                 } else {
-                    double remaining = distanceToStop(train, journey);
-                    if (remaining <= EPSILON) {
+                    double remaining = journey.graphApproach() ? distanceAlongTrack(level, train, journey)
+                        : distanceToStop(train, journey);
+                    if (!Double.isFinite(remaining)) {
+                        failApproach(server, train, journey, now);
+                    } else if (remaining <= EPSILON) {
                         drive(train, 0);
                         StationStops.of(train).leaveOrigin(Vec3.atBottomCenterOf(journey.stop()), journey.direction());
                         change(journey, occupied ? Phase.CRUISE : Phase.WAITING, now);
@@ -131,6 +119,45 @@ public final class CallJourney {
             .add(carriage.leadingBogey().trailing().getPosition(train.graph)).scale(0.5);
         return (Vec3.atBottomCenterOf(journey.stop()).subtract(center))
             .dot(Vec3.atLowerCornerOf(journey.axis().getNormal())) * journey.direction();
+    }
+
+    public static void abortApproach(Train train, JourneyState journey, long now) {
+        drive(train, 0);
+        change(journey, Phase.EMPTY, now);
+    }
+
+    private static void failApproach(MinecraftServer server, Train train, JourneyState journey, long now) {
+        abortApproach(train, journey, now);
+        var caller = train.owner == null ? null : server.getPlayerList().getPlayer(train.owner);
+        if (caller != null) {
+            caller.displayClientMessage(Component.translatable("skyrail_on_call.call_approach_failed"), true);
+        }
+    }
+
+    private static double distanceAlongTrack(ServerLevel level, Train train, JourneyState journey) {
+        var stop = TrainPlacement.trackAnchor(level, journey.stop());
+        if (stop == null || stop.graph() != train.graph || stop.forward() != journey.axis()) {
+            return Double.POSITIVE_INFINITY;
+        }
+        TravellingPoint target = stop.point();
+        double wheelOffset = AllBlocks.SMALL_BOGEY.get().getWheelPointSpacing() / 2;
+        if (!followTrack(train.graph, target, wheelOffset * journey.arrivalSide())) {
+            return Double.POSITIVE_INFINITY;
+        }
+        TravellingPoint scout = copy(front(train, journey.direction()));
+        for (double distance = 0; distance <= MAX_APPROACH_DISTANCE + 2; distance += 1) {
+            if (scout.edge == target.edge || (scout.node1 == target.node2 && scout.node2 == target.node1)) {
+                double position = scout.edge == target.edge ? target.position : scout.edge.getLength() - target.position;
+                double delta = (position - scout.position) * journey.direction();
+                if (delta >= -EPSILON && !scout.edge.isTurn()) {
+                    return distance + Math.max(0, delta);
+                }
+            }
+            if (!followTrack(train.graph, scout, journey.direction())) {
+                break;
+            }
+        }
+        return Double.POSITIVE_INFINITY;
     }
 
     static StopReason driveFromCab(Train train, ServerLevel level, int direction, double speedLimit) {

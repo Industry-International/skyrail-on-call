@@ -15,6 +15,10 @@ import net.minecraft.network.chat.Component;
 final class TemplateCommands {
     static LiteralArgumentBuilder<CommandSourceStack> template() {
         return Commands.literal("template").requires(source -> source.hasPermission(2))
+            .then(Commands.literal("preview").then(Commands.argument("series", StringArgumentType.string())
+                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                    TrainTemplates.seriesIds().stream().map(StringArgumentType::escapeIfRequired), builder))
+                .executes(context -> preview(context.getSource(), StringArgumentType.getString(context, "series")))))
             .then(Commands.literal("import").then(Commands.argument("file", StringArgumentType.string())
                 .executes(context -> importBlueprint(context.getSource(), StringArgumentType.getString(context, "file"), null))
                 .then(Commands.argument("front", StringArgumentType.word())
@@ -28,6 +32,17 @@ final class TemplateCommands {
                         }
                         return importBlueprint(context.getSource(), StringArgumentType.getString(context, "file"), front);
                     }))));
+    }
+
+    private static int preview(CommandSourceStack source, String id) {
+        var series = TrainTemplates.series(id);
+        if (series == null) {
+            source.sendFailure(Component.translatable("skyrail_on_call.template.unknown_series", id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.empty().append(series.label()).append(" (").append(id)
+            .append(")\n").append(series.preview()), false);
+        return 1;
     }
 
     private static int importBlueprint(CommandSourceStack source, String file, Direction front) {

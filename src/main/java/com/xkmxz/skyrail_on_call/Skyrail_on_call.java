@@ -31,6 +31,7 @@ public final class Skyrail_on_call {
         NeoForge.EVENT_BUS.addListener(CallSignCommands::register);
         NeoForge.EVENT_BUS.addListener(TrainNames::load);
         NeoForge.EVENT_BUS.addListener(TemporaryTrains::tick);
+        NeoForge.EVENT_BUS.addListener(TemporaryTrains::reset);
         NeoForge.EVENT_BUS.addListener(DriverCruise::tick);
         NeoForge.EVENT_BUS.addListener(DriverCruise::reset);
     }

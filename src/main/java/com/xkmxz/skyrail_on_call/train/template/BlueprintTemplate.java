@@ -28,6 +28,10 @@ final class BlueprintTemplate {
     private record Part(BlockPos pos, BlockState state) {}
 
     static TrainTemplates.Preview read(String name, CompoundTag root, Direction requestedFront) {
+        return read(name, root, requestedFront, true, false);
+    }
+
+    static TrainTemplates.Preview read(String name, CompoundTag root, Direction requestedFront, boolean head, boolean stylePack) {
         if (!root.contains("size", Tag.TAG_LIST) || !root.contains("palette", Tag.TAG_LIST)
             || !root.contains("blocks", Tag.TAG_LIST) || root.contains("palettes")) {
             throw invalid("single_palette");
@@ -89,8 +93,9 @@ final class BlueprintTemplate {
         }
         Direction.Axis axis = offset.getX() == 0 ? Direction.Axis.Z : Direction.Axis.X;
         int spacing = Math.abs(offset.getX()) + Math.abs(offset.getZ());
-        if (spacing < 3 || spacing > 16) {
-            throw invalid("bogey_spacing", spacing);
+        int maxSpacing = stylePack ? 24 : 16;
+        if (spacing < 3 || spacing > maxSpacing) {
+            throw invalid("bogey_spacing", spacing, maxSpacing);
         }
         if (parts.stream().anyMatch(part -> AllBlocks.SMALL_BOGEY.has(part.state())
             && part.state().getValue(AbstractBogeyBlock.AXIS) != axis)) {
@@ -112,16 +117,16 @@ final class BlueprintTemplate {
                 seats++;
             }
         }
-        if (seats == 0 || fronts.isEmpty()) {
+        if (head && (seats == 0 || fronts.isEmpty())) {
             throw invalid("required_parts");
         }
         Direction front = requestedFront;
         if (front == null) {
-            if (fronts.size() != 1) {
+            if (fronts.size() > 1) {
                 throw invalid("choose_front");
             }
-            front = fronts.iterator().next();
-        } else if (!fronts.contains(front)) {
+            front = fronts.isEmpty() ? Direction.get(Direction.AxisDirection.POSITIVE, axis) : fronts.iterator().next();
+        } else if (front.getAxis() != axis || (head && !fronts.contains(front))) {
             throw invalid("missing_controls");
         }
 
@@ -134,6 +139,9 @@ final class BlueprintTemplate {
             default -> throw invalid("horizontal_front");
         };
         Map<BlockPos, BlockState> body = new LinkedHashMap<>();
+        int overhang = stylePack ? 8 : 2;
+        int maxBlocks = stylePack ? 768 : 256;
+        int minHeight = stylePack ? -1 : 0;
         BlockPos min = BlockPos.ZERO.west(spacing);
         BlockPos max = BlockPos.ZERO;
         for (Part part : parts) {
@@ -142,13 +150,13 @@ final class BlueprintTemplate {
             if (AllBlocks.SMALL_BOGEY.has(state) || (state.getBlock() instanceof ITrackBlock && pos.getY() < 0)) {
                 continue;
             }
-            if (state.getBlock() instanceof ITrackBlock || pos.getX() < -spacing - 2 || pos.getX() > 2
-                || pos.getY() < 0 || pos.getY() > 5 || Math.abs(pos.getZ()) > 2) {
+            if (state.getBlock() instanceof ITrackBlock || pos.getX() < -spacing - overhang || pos.getX() > overhang
+                || pos.getY() < minHeight || pos.getY() > 5 || Math.abs(pos.getZ()) > 2) {
                 throw invalid("body_bounds", part.pos().toShortString());
             }
             body.put(pos, state.rotate(rotation));
-            if (body.size() > 256) {
-                throw invalid("body_size");
+            if (body.size() > maxBlocks) {
+                throw invalid("body_size", maxBlocks);
             }
             min = new BlockPos(Math.min(min.getX(), pos.getX()), Math.min(min.getY(), pos.getY()), Math.min(min.getZ(), pos.getZ()));
             max = new BlockPos(Math.max(max.getX(), pos.getX()), Math.max(max.getY(), pos.getY()), Math.max(max.getZ(), pos.getZ()));

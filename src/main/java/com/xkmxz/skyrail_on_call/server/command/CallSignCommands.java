@@ -90,6 +90,7 @@ public final class CallSignCommands {
         }
         if (skyrail.getChild("template").canUse(source)) {
             sendHelp(source, "template", "/skyrail template import <file> [east|west|south|north]");
+            sendHelp(source, "template", "/skyrail template preview \"<pack_id>:<series_id>\"");
         }
         return 1;
     }
@@ -115,7 +116,7 @@ public final class CallSignCommands {
             return 0;
         }
         if (signPos.distSqr(track) > CallSignActions.MAX_BIND_DISTANCE * CallSignActions.MAX_BIND_DISTANCE
-            || !TemporaryTrains.canPlaceOnTrack(level, track)) {
+            || !TemporaryTrains.isCallStop(level, track)) {
             source.sendFailure(Component.translatable("skyrail_on_call.invalid_track"));
             return 0;
         }

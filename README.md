@@ -45,11 +45,14 @@ config/
     ├── common.toml
     ├── train_names.json
     └── train_templates/
-        └── imported/
-            └── default.nbt
+        ├── imported/
+        │   └── default.nbt
+        └── style_packs/
+            ├── cloud_shuttle.zip
+            └── cat_train.zip
 ```
 
-每次启动都会检查 `train_templates/imported/default.nbt`。缺失时从模组 JAR 复制内置蓝图，已有文件会保留。配置界面和列车生成按模板 ID 从 `train_templates/imported/<模板ID>.nbt` 读取蓝图，默认模板也经过同样的校验。
+每次启动都会检查 `train_templates/imported/default.nbt`。缺失时从模组 JAR 内的 `cloud_shuttle.zip` 提取 `blueprints/heads/shuttle_head.nbt` 来补写，已有文件会保留。配置界面和列车生成按模板 ID 从 `train_templates/imported/<模板ID>.nbt` 读取蓝图，`trainTemplate = "default"` 对应单节车。
 
 在游戏主菜单打开「模组 → 云轨应召 → 配置 → 通用配置 → 临时列车」。点击「叫车列车模板」循环切换已安装的模板，悬停可查看模板 ID。也可编辑「空置回收时间（秒）」，默认值为 `120`。逐级点击「完成」返回，设置保存到当前实例的 `common.toml`。
 
@@ -83,13 +86,127 @@ config/
 
 旧 JSON 模板格式已移除。自定义车厢需要用 Create 导出为 `.nbt` 后重新导入。配置值 `default` 对应 `imported/default.nbt`。
 
+### 多车厢列车风格包
+
+模组内置 `cloud_shuttle.zip`，每次启动时仅在 `style_packs/` 下缺少同名文件时补写。已有同名文件会保留，安装步骤不检查其内容。示例的三种角色均复用内置短车蓝图。将 `trainTemplate` 设为 `"cloud_shuttle:shuttle"` 可生成车头 → 0～2 节中间车厢 → 车尾，共 2～4 节。
+
+第二个内置包 `cat_train.zip` 显示为「猫猫列车组」，同样在启动时按文件名补写。提供红皮快车（`cat_train:red_express`）、绿皮慢车（`cat_train:green_local`）、蓝皮特快（`cat_train:blue_express`）和白色单机（`cat_train:white_shuttle`）。蓝图采用原版和 Create 方块，车身保留主要涂装，部分附属模组部件使用替代方块。
+
+把 ZIP 放入负责生成列车的实例的 `config/skyrail_on_call/train_templates/style_packs/`，然后重启实例。多人客户端可以安装同一 ZIP，读取本地语言和配置预览。没有安装 ZIP 的客户端使用列车名称随存档和网络传输时附带的英文或系列保底名称。
+
+```text
+coastal_rail.zip
+├── pack.json
+├── train_names.json
+├── blueprints/
+│   ├── series.json
+│   ├── heads/
+│   │   └── express_head.nbt
+│   ├── carriages/
+│   │   ├── passenger_car.nbt
+│   │   └── dining_car.nbt
+│   └── tails/
+│       └── express_tail.nbt
+└── lang/
+    ├── en_us.json
+    └── zh_cn.json
+```
+
+`pack.json` 放在 ZIP 根目录，声明格式版本和包 ID。包 ID、系列 ID、蓝图 ID 和名称 ID 都以小写英文字母开头，最多 64 个字符，可包含小写英文字母和下划线。包 ID 在实例内唯一，系列 ID 在包内唯一。
+
+```json
+{
+  "format_version": 1,
+  "id": "coastal_rail"
+}
+```
+
+`blueprints/series.json` 声明各系列的编组。
+
+```json
+{
+  "series": [
+    {
+      "id": "express_solo",
+      "head": {"blueprint": "express_head", "front": "east"}
+    },
+    {
+      "id": "express_pair",
+      "head": {"blueprint": "express_head", "front": "east"},
+      "tail": "express_tail"
+    },
+    {
+      "id": "express_local",
+      "head": {"blueprint": "express_head", "front": "east"},
+      "carriages": ["passenger_car", "passenger_car"]
+    },
+    {
+      "id": "express_full",
+      "head": {"blueprint": "express_head", "front": "east"},
+      "carriages": [
+        {"blueprint": "passenger_car", "min": 1, "max": 3},
+        {"blueprint": "dining_car", "min": 0, "max": 1},
+        {"blueprint": "passenger_car", "min": 1, "max": 2}
+      ],
+      "tail": "express_tail"
+    }
+  ]
+}
+```
+
+- `head` 必填，`tail` 可省略。`carriages` 省略或写成空数组时没有中间车厢，仍可直接把车头和车尾编在一起。
+- 蓝图引用省略 `.nbt`。车头、中间车厢、车尾分别在 `heads/`、`carriages/`、`tails/` 下查找。中间车厢写成字符串时固定生成一节。
+- 范围必须满足 `0 ≤ min ≤ max`，最长编组含首尾最多 16 节。生成时逐段独立等概率抽取范围内的整数，按顺序装配。上例 `express_full` 的顺序为车头 → 1～3 节客厢 → 0～1 节餐车 → 1～2 节客厢 → 车尾，共 4～8 节。
+- 每份蓝图是一节车，需要两个标准小转向架。风格包允许转向架间距 3 至 24 格，车身最多 768 个方块，前后各可伸出 8 格。车头必须有驾驶台和座椅，中间车厢和车尾可省略。单向驾驶台可用于自动识别方向，双向驾驶台可通过对象里的 `front` 指定方向。没有驾驶台时默认取转向架轴的正方向（东或南），也可填写 `front`。车尾的 `front` 指向整列车的车头。
+- 叫车和 `/skyrail spawn` 每次只抽取一次编组，并按抽到的长度检查轨道和车位。可按预览的最大节数预留空间。
+
+`train_names.json` 声明包内共用的随机名称池。文件可省略，名称池为空时使用系列显示名。
+
+```json
+{
+  "names": ["morning_tide", "sea_breeze"]
+}
+```
+
+**`lang/zh_cn.json`**
+
+```json
+{
+  "pack.coastal_rail.name": "滨海铁路",
+  "series.coastal_rail.express_solo": "滨海快车·单车头",
+  "series.coastal_rail.express_pair": "滨海快车·首尾编组",
+  "series.coastal_rail.express_local": "滨海快车·客运编组",
+  "series.coastal_rail.express_full": "滨海快车·完整编组",
+  "train_name.coastal_rail.morning_tide": "晨潮号",
+  "train_name.coastal_rail.sea_breeze": "海风号"
+}
+```
+
+**`lang/en_us.json`**
+
+```json
+{
+  "pack.coastal_rail.name": "Coastal Railway",
+  "series.coastal_rail.express_solo": "Coastal Express · Locomotive",
+  "series.coastal_rail.express_pair": "Coastal Express · Head and Tail",
+  "series.coastal_rail.express_local": "Coastal Express · Passenger Service",
+  "series.coastal_rail.express_full": "Coastal Express · Full Formation",
+  "train_name.coastal_rail.morning_tide": "Morning Tide",
+  "train_name.coastal_rail.sea_breeze": "Sea Breeze"
+}
+```
+
+显示名称依次查找当前语言和 `en_us`。两者都没有车名时使用系列名，系列和包也没有翻译时使用各自的 ID。
+
+单人游戏可在原「叫车列车模板」选项中选择系列，悬停查看编组顺序和总节数。专用服务器可在 `common.toml` 的 `[temporaryTrain]` 下设置 `trainTemplate = "coastal_rail:express_full"`。拥有 2 级权限的玩家可用 `/skyrail template preview "coastal_rail:express_full"` 查看服务端的编组预览。ZIP 校验失败时会在日志记录原因，已选系列不可用时回退到默认单节模板。
+
 ## 放置和绑定叫车牌
 
 通达铁路生成新站台时，会在站台侧边放一块叫车牌，自动绑定该站台的轨道。已经生成的车站可以按下面的步骤手动补牌。
 
 1. 从「云轨应召」创造物品栏取得叫车牌，也可由管理员用 `/give @s skyrail_on_call:call_sign 2` 发放。可以直接放在轨道附近，召车时以牌为中心寻找 8 格内的可用停车轨道。需要指定停车位置时，手持叫车牌右键 Create 铁轨选轨。普通玩家有物品和当地放置权限即可操作，自己铺的 Create 铁轨也能绑定。
 2. 在同一维度、距离选中铁轨 16 格以内，把叫车牌放在轨道侧边。选轨信息显示在物品提示上，手里剩余的同一叠叫车牌可以继续使用该选点。再次手持右键铁轨即可换选点。
-3. 选东西或南北向的平直轨道。默认模板从选中的铁轨起，向西或向北至少连续四格，向东或向南至少连续一格，共六格同种同向轨道。叫车牌还需在停车点一侧找到 24 至 48 格外的发车位置，两点间保持连续直轨、无岔路。保持沿途区块已加载，发车点和停车点上方留出四格净空。更长或更宽的模板需按实际尺寸留出轨道和车位。
+3. 选择已接入 Create 轨道图的东西或南北向平直轨道作为停车点，并为到站后的车身留出空间。叫车牌沿轨道向两侧搜索 24 至 256 格，寻找能容纳整列车的发车直轨，优先尝试距站点约 48 格的位置。进站路径可经过弯道，搜索会在需要选择分支的岔口停止。发车点需按编组尺寸留出净空。模组会临时加载发车和进站所需区块，并在到站、取消、失败或超时时释放区块票据。
 4. 走近后空手右键叫车牌。绑定了轨道的牌使用绑定轨道作为停车点。没有绑定轨道的牌会以叫车牌坐标为中心，在附近寻找可用停车轨道。列车从停车点外侧沿连续轨道驶入并停靠，进站期间不会开始空置回收计时。
 5. 右键座椅上车，列车沿进站方向开始加速，在畅通直轨上达到设定速度后匀速巡航。弯道按 Create 的过弯限速减速，遇到岔路分支、红信号、前车、轨道尽头或未加载区块会停车。右键 Create 驾驶台后由玩家手动接管，松开方向键仍保持手动模式。最后一名乘客下车后，列车减速停车并重新开始空置回收倒计时。停稳后重新上车可再次自动出发。
 
@@ -160,6 +277,6 @@ costCount = 16
 
 定制通达铁路在 `RailwayFeature.station` 中写入站体和轨道。本模组在该方法完成当前区块的写入时，从站台模板选定唯一落点，把 `CloudLines.Station.track()` 写入新叫车牌。牌和轨道可以位于不同区块。若站台附近找不到有支撑的空位，该站台可手动补牌。召车时使用实际轨道方块和 `TrackGraphHelper.getGraphLocationAt` 解析轮点。Create 的 `Carriage.setContraption`、`GlobalRailwayManager.addTrain` 和列车同步包负责生成车厢并同步给客户端。
 
-叫车牌方块实体保存绑定轨道。未绑定轨道时，召车流程使用叫车牌坐标附近的可用直轨作为停车点。进站行程保存发车方向、停车坐标和当前阶段，由 `Train.write/read` 一并保存在 Create 列车数据中。服务端通过维度、叫车牌坐标和 Create 当前管理的列车核对关联。牌所在区块卸载或牌被拆掉后，列车仍受管理。Create 从全局列车表移除该车后，原位置即可再次叫车。
+叫车牌方块实体保存绑定轨道。未绑定轨道时，召车流程使用叫车牌坐标附近的可用直轨作为停车点。进站行程由 `Train.write/read` 一并保存在 Create 列车数据中。区块票据随本次进站任务释放。服务端重启后，仍在进站的新行程会停车并进入空置回收流程。服务端通过维度、叫车牌坐标和 Create 当前管理的列车核对关联。牌所在区块卸载或牌被拆掉后，已生成的列车仍受管理。Create 从全局列车表移除该车后，原位置即可再次叫车。
 
 计时采用主世界的游戏时间。默认 2,400 tick，正常运行时约为 120 秒，可在配置文件中调整。服务器停机时间不计入。任一车厢中存在实时乘客，或 Create 暂存了未加载的乘客数据时，取消空置计时。恢复为空置后才重新计时。回收到期时再次核对乘客，随后退出 Create 车站、从列车管理器移除、清理仍加载的车厢并同步客户端。

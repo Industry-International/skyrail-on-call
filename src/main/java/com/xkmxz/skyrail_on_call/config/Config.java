@@ -32,9 +32,9 @@ public final class Config {
         STATION_STOP_SECONDS = builder.translation("skyrail_on_call.configuration.stationStopSeconds")
             .defineInRange("stationStopSeconds", 30, 1, MAX_STATION_STOP_SECONDS);
         TRAIN_TEMPLATE = builder
-            .comment("叫车时使用的列车模板 ID，对应 train_templates/imported 下的 NBT 文件名。启动时会补写缺失的 default.nbt。")
+            .comment("Single-car template ID or pack_id:series_id. Missing selections fall back to imported/default.nbt.")
             .translation("skyrail_on_call.configuration.trainTemplate")
-            .define(TrainTemplates.CONFIG_KEY, TrainTemplates.DEFAULT_ID, TrainTemplates::validId);
+            .define(TrainTemplates.CONFIG_KEY, TrainTemplates.DEFAULT_ID, TrainTemplates::validSelection);
         builder.pop();
         builder.translation("skyrail_on_call.configuration.trainClaims").push("trainClaims");
         CLAIM_LIMIT = builder.translation("skyrail_on_call.configuration.claimLimit")

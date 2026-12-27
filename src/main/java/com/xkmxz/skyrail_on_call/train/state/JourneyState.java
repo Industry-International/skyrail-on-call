@@ -10,14 +10,20 @@ public final class JourneyState {
     private final BlockPos stop;
     private final Direction axis;
     private final int direction;
+    private final int arrivalSide;
     private Phase phase = Phase.APPROACH;
     private long phaseSince;
     private boolean carriedPassenger;
 
     public JourneyState(BlockPos stop, Direction axis, int direction, long now) {
+        this(stop, axis, direction, now, 0);
+    }
+
+    public JourneyState(BlockPos stop, Direction axis, int direction, long now, int arrivalSide) {
         this.stop = stop;
         this.axis = axis;
         this.direction = direction;
+        this.arrivalSide = arrivalSide;
         this.phaseSince = now;
     }
 
@@ -31,6 +37,14 @@ public final class JourneyState {
 
     public int direction() {
         return direction;
+    }
+
+    public boolean graphApproach() {
+        return arrivalSide != 0;
+    }
+
+    public int arrivalSide() {
+        return arrivalSide;
     }
 
     public Phase phase() {
@@ -62,6 +76,7 @@ public final class JourneyState {
         tag.putString("Phase", phase.name());
         tag.putLong("PhaseSince", phaseSince);
         tag.putBoolean("CarriedPassenger", carriedPassenger);
+        tag.putInt("ArrivalSide", arrivalSide);
         return tag;
     }
 
@@ -71,7 +86,8 @@ public final class JourneyState {
         if ((axis != Direction.EAST && axis != Direction.SOUTH) || Math.abs(direction) != 1) {
             return null;
         }
-        JourneyState journey = new JourneyState(BlockPos.of(tag.getLong("Stop")), axis, direction, tag.getLong("PhaseSince"));
+        JourneyState journey = new JourneyState(BlockPos.of(tag.getLong("Stop")), axis, direction,
+            tag.getLong("PhaseSince"), Integer.signum(tag.getInt("ArrivalSide")));
         try {
             journey.phase = Phase.valueOf(tag.getString("Phase"));
         } catch (IllegalArgumentException ignored) {

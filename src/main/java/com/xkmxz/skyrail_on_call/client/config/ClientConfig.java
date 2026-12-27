@@ -34,8 +34,20 @@ public final class ClientConfig {
                 var button = CycleButton.<String>builder(choices::get)
                     .withValues(choices.keySet())
                     .withInitialValue(choices.containsKey(selected) ? selected : choices.keySet().iterator().next())
-                    .withTooltip(id -> Tooltip.create(tooltip == null ? Component.literal(id)
-                        : Component.empty().append(tooltip).append("\n").append(id)))
+                    .withTooltip(id -> {
+                        var preview = Component.empty();
+                        if (tooltip != null) {
+                            preview.append(tooltip).append("\n");
+                        }
+                        preview.append(id);
+                        if (id.contains(":")) {
+                            var series = TrainTemplates.series(id);
+                            if (series != null) {
+                                preview.append("\n").append(series.preview());
+                            }
+                        }
+                        return Tooltip.create(preview);
+                    })
                     .displayOnlyValue()
                     .create(0, 0, templateId.getWidth(), templateId.getHeight(), name,
                         (widget, id) -> templateId.setValue(id));

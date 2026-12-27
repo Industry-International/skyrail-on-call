@@ -13,6 +13,7 @@ import com.xkmxz.skyrail_on_call.mixin.create.CarriageAccess;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
+import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.ArrayList;
@@ -24,8 +25,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import org.slf4j.Logger;
 
 public final class TemporaryTrains {
@@ -46,28 +50,30 @@ public final class TemporaryTrains {
     }
 
     public static boolean hasTrain(ServerLevel level, BlockPos signPos) {
-        return find(level, signPos) != null;
+        return find(level, signPos) != null || CallDispatch.pending(GlobalPos.of(level.dimension(), signPos));
     }
 
-    public static boolean canPlaceOnTrack(ServerLevel level, BlockPos track) {
-        return TrainPlacement.resolve(level, track) != null;
+    public static boolean isCallStop(ServerLevel level, BlockPos track) {
+        return TrainPlacement.trackAnchor(level, track) != null;
     }
 
     public static String call(ServerLevel level, ServerPlayer caller, BlockPos signPos, BlockPos track) {
-        if (find(level, signPos) != null) {
+        if (hasTrain(level, signPos)) {
             return "already_called";
         }
-        TrainTemplate template = TrainTemplates.selected();
-        if (template == null) {
+        TrainSeries series = TrainTemplates.selected();
+        if (series == null) {
             return "invalid_template";
         }
+        var formation = series.sample();
+        GlobalPos station = GlobalPos.of(level.dimension(), signPos);
         if (track != null) {
-            return dispatch(level, caller, signPos, track, template);
+            return CallDispatch.queue(level, caller, station, track, formation, series);
         }
         String failure = "no_platform_track";
         for (BlockPos candidate : nearbyTracks(level, Vec3.atCenterOf(signPos), 8)) {
-            String result = dispatch(level, caller, signPos, candidate, template);
-            if ("approaching".equals(result) || "spawn_failed".equals(result)) {
+            String result = CallDispatch.queue(level, caller, station, candidate, formation, series);
+            if ("preparing_call".equals(result) || "call_busy".equals(result)) {
                 return result;
             }
             if (!"invalid_track".equals(result)) {
@@ -75,37 +81,6 @@ public final class TemporaryTrains {
             }
         }
         return failure;
-    }
-
-    private static String dispatch(ServerLevel level, ServerPlayer caller, BlockPos signPos, BlockPos track,
-                                   TrainTemplate template) {
-        TrainPlacement stop = TrainPlacement.resolve(level, track, template);
-        if (stop == null) {
-            return "invalid_track";
-        }
-        if (!hasClearSpace(level, stop)) {
-            return "obstructed";
-        }
-        long now = level.getServer().overworld().getGameTime();
-        GlobalPos station = GlobalPos.of(level.dimension(), signPos);
-        for (int distance = 48; distance >= 24; distance -= 4) {
-            for (int direction : new int[] {1, -1}) {
-                BlockPos start = track.relative(stop.forward(), -direction * distance);
-                TrainPlacement placement = TrainPlacement.resolve(level, start, template);
-                if (placement == null || !CallJourney.connects(level, placement, stop, direction * distance)) {
-                    continue;
-                }
-                var journey = new JourneyState(track, stop.forward(), direction, now);
-                String result = spawn(level, caller, station, start, placement, journey);
-                if ("called".equals(result)) {
-                    return "approaching";
-                }
-                if ("spawn_failed".equals(result)) {
-                    return result;
-                }
-            }
-        }
-        return "no_approach";
     }
 
     private static List<BlockPos> nearbyTracks(ServerLevel level, Vec3 center, int radius) {
@@ -128,14 +103,15 @@ public final class TemporaryTrains {
         if (tracks.isEmpty()) {
             return "command.no_track";
         }
-        TrainTemplate template = TrainTemplates.selected();
-        if (template == null) {
+        TrainSeries series = TrainTemplates.selected();
+        if (series == null) {
             return "invalid_template";
         }
+        var formation = series.sample();
         boolean obstructed = false;
         for (BlockPos track : tracks) {
-            TrainPlacement placement = TrainPlacement.resolve(level, track, template);
-            String result = placement == null ? "invalid_track" : spawn(level, player, null, track, placement, null);
+            TrainPlacement placement = TrainPlacement.resolve(level, track, formation);
+            String result = placement == null ? "invalid_track" : spawn(level, player, null, track, placement, null, series);
             switch (result) {
                 case "invalid_track" -> { }
                 case "obstructed" -> obstructed = true;
@@ -148,34 +124,37 @@ public final class TemporaryTrains {
     }
 
     private static boolean hasClearSpace(ServerLevel level, TrainPlacement placement) {
-        var space = placement.space();
+        return placement.spaces().stream().allMatch(space -> hasClearSpace(level, space));
+    }
+
+    private static boolean hasClearSpace(ServerLevel level, AABB space) {
         return level.hasChunksAt(BlockPos.containing(space.minX, space.minY, space.minZ),
                 BlockPos.containing(space.maxX - 0.001, space.maxY, space.maxZ - 0.001))
             && level.getWorldBorder().isWithinBounds(space) && level.noCollision(space)
             && level.getEntities((net.minecraft.world.entity.Entity) null, space, entity -> !entity.isSpectator()).isEmpty();
     }
 
-    private static String spawn(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos track,
-                                TrainPlacement placement, JourneyState journey) {
+    static String spawn(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos track,
+                                TrainPlacement placement, JourneyState journey, TrainSeries series) {
         if (!hasClearSpace(level, placement)) {
             return "obstructed";
         }
 
-        TrainTemplate template = placement.template();
-        var carriage = placement.carriage();
-        var train = new Train(UUID.randomUUID(), caller.getUUID(), placement.graph(), List.of(carriage),
-            List.of(), true, 0);
-        if (carriage.isOnIncompatibleTrack()) {
+        var carriages = placement.units().stream().map(TrainPlacement.Unit::carriage).toList();
+        var train = new Train(UUID.randomUUID(), caller.getUUID(), placement.graph(), carriages,
+            placement.carriageSpacing(), true, 0);
+        if (carriages.stream().anyMatch(carriage -> carriage.isOnIncompatibleTrack())) {
             return "invalid_track";
         }
-        Vec3 start = Vec3.atBottomCenterOf(track.relative(placement.forward(), template.maxTrackOffset()));
-        Vec3 end = Vec3.atBottomCenterOf(track.relative(placement.forward(), template.minTrackOffset()));
+        Vec3 start = Vec3.atBottomCenterOf(track.relative(placement.forward(), placement.maxTrackOffset()));
+        Vec3 end = Vec3.atBottomCenterOf(track.relative(placement.forward(), placement.minTrackOffset()));
         if (train.findCollidingTrain(level, start, end, level.dimension()) != null) {
             return "obstructed";
         }
 
         try {
-            train.name = TrainNames.randomName();
+            Component name = series.randomName();
+            train.name = name == null ? TrainNames.randomName() : name;
             if (station == null) {
                 data(train).skyrail$markCommandSpawned();
             } else {
@@ -183,7 +162,17 @@ public final class TemporaryTrains {
                 data(train).skyrail$journey(journey);
             }
             data(train).skyrail$emptySince(journey == null ? level.getServer().overworld().getGameTime() : -1);
-            carriage.setContraption(level, TemplateContraptions.create(template, level, placement.forward()));
+            int soundOffset = 0;
+            for (int index = 0; index < carriages.size(); index++) {
+                var template = placement.units().get(index).template();
+                var contraption = TemplateContraptions.create(template, level, placement.forward());
+                contraption.setSoundQueueOffset(soundOffset);
+                carriages.get(index).setContraption(level, contraption);
+                soundOffset += template.bogeySpacing();
+                if (index < placement.carriageSpacing().size()) {
+                    soundOffset += placement.carriageSpacing().get(index);
+                }
+            }
             train.collectInitiallyOccupiedSignalBlocks();
             Create.RAILWAYS.addTrain(train);
             Create.RAILWAYS.markTracksDirty();
@@ -262,6 +251,10 @@ public final class TemporaryTrains {
             boolean occupied = hasPassengers(train);
             JourneyState journey = data.skyrail$journey();
             if (journey != null) {
+                if (journey.graphApproach() && journey.phase() == JourneyState.Phase.APPROACH
+                    && !CallDispatch.hasTickets(train.id)) {
+                    CallJourney.abortApproach(train, journey, now);
+                }
                 if (CallJourney.tick(event.getServer(), train, data, journey, occupied, now, emptyTimeoutTicks)) {
                     expired.add(train);
                 }
@@ -285,6 +278,12 @@ public final class TemporaryTrains {
                 remove(train);
             }
         }
+        CallDispatch.releaseCompleted();
+        CallDispatch.tick(now);
+    }
+
+    public static void reset(ServerStoppingEvent event) {
+        CallDispatch.reset();
     }
 
     public static Train playerTrain(net.minecraft.server.level.ServerPlayer player) {
@@ -309,6 +308,7 @@ public final class TemporaryTrains {
     }
 
     public static void remove(Train train) {
+        CallDispatch.release(train.id);
         train.leaveStation();
         Create.RAILWAYS.removeTrain(train.id);
         for (var carriage : train.carriages) {
