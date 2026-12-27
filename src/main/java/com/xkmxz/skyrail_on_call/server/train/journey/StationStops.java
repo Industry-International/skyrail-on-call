@@ -127,8 +127,8 @@ public final class StationStops {
         return true;
     }
 
-    boolean accepts(Stop stop) {
-        return bypassed == null || bypassed.position().distanceToSqr(stop.position()) > SAME_PLATFORM * SAME_PLATFORM;
+    boolean accepts(Vec3 position) {
+        return bypassed == null || bypassed.position().distanceToSqr(position) > SAME_PLATFORM * SAME_PLATFORM;
     }
 
     double limit(Train train, ServerLevel level, Stop stop, double clearDistance) {

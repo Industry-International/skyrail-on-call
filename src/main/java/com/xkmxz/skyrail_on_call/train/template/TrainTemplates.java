@@ -124,6 +124,15 @@ public final class TrainTemplates {
         return stylePacks().series().keySet();
     }
 
+    public static List<String> stationNames() {
+        return stylePacks().stationNames();
+    }
+
+    public static boolean validStationName(String name) {
+        return !name.isBlank() && name.codePointCount(0, name.length()) <= 64
+            && name.codePoints().noneMatch(Character::isISOControl);
+    }
+
     @Nullable
     public static String styleTranslation(String locale, String key) {
         return key.startsWith("skyrail_on_call.style_pack.") ? StylePacks.translation(stylePacks(), locale, key) : null;

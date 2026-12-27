@@ -124,6 +124,7 @@ config/
 coastal_rail.zip
 ├── pack.json
 ├── train_names.json
+├── station_names.json
 ├── blueprints/
 │   ├── series.json
 │   ├── heads/
@@ -143,9 +144,28 @@ coastal_rail.zip
 ```json
 {
   "format_version": 1,
-  "id": "coastal_rail"
+  "id": "coastal_rail",
+  "use_station_names": true,
+  "use_train_names": true
 }
 ```
+
+两个开关独立生效，省略时各自默认为 `true`，可以同时打开或关闭。开关只影响命名，风格包的显示名称、列车生成开关和权重仍按原配置处理。
+
+- `use_station_names` 决定是否将本包的站名加入服务端共用池。即使整个包都未启用生成，也可以提供站名。
+- `use_train_names` 决定是否使用本包的列车名。关闭后，本包新生成的列车从全局 `config/skyrail_on_call/train_names.json` 抽名。已有列车保留存档里的名称。
+
+`station_names.json` 放在 ZIP 根目录，可以省略。每个名称都是直接显示的文字，去除首尾空白后须为 1 至 64 个字符，不能包含控制字符。
+
+```json
+{
+  "names": ["猫爪广场", "鱼干码头", "铃铛坡", "猫尾巷", "午睡林", "月影台"]
+}
+```
+
+临时车或认领车巡航时，Create 原生车站显示原名。叫车牌绑定的停靠点首次需要显示站名时，从所有启用了站名的风格包中合并去重并等概率抽取，允许不同站点重名。站名按维度和绑定轨道坐标存入世界存档。多个叫车牌绑定同一轨道时共用站名，后续关闭开关、修改站名池或移除风格包后，已保存的名称仍有效。没有可用站名时，未命名的停靠点显示「叫车牌站台」，以后有可用站名时再分配。
+
+以上站名已内置于新版 `cat_train.zip`。启动时只补写缺失的 ZIP，已有同名文件保留。已有实例可以给自己的包加入上述文件，或手动换成新版内置包。
 
 `blueprints/series.json` 声明各系列的编组。
 
@@ -188,7 +208,7 @@ coastal_rail.zip
 - `claimCost` 为系列的可选认领费用。填写一个带命名空间的已注册物品 ID（如 `minecraft:gold_ingot`）和正整数 `count`。数量最多为该物品默认堆叠上限的 36 倍，以装入认领提交槽。不同编组节数使用同一价格。省略时使用 `common.toml` 的 `trainClaims.costItem` 和 `trainClaims.costCount`。导入时会校验字段，编组预览和认领界面都会显示物品与数量，最终由服务端扣费。
 - 叫车和 `/skyrail spawn` 每次只抽取一次编组，并按抽到的长度检查轨道和车位。可按预览的最大节数预留空间。
 
-`train_names.json` 声明包内共用的随机名称池。文件可省略，名称池为空时使用系列显示名。
+`train_names.json` 声明包内共用的随机名称池。启用风格包列车名时，优先使用系列在 `lang/` 中声明的名称。系列没有声明名称时，从包内名称池等概率抽取，池为空或文件省略时使用系列 ID。
 
 ```json
 {
@@ -250,6 +270,8 @@ enabledGroups = ["cloud_shuttle:shuttle=1", "cat_train:red_express=30", "cat_tra
 进站超过 120 秒仍未到达时，列车停止进站并转入空置回收。旧存档中已经生成的临时列车继续使用原有回收逻辑，新叫车行程保存当前阶段和方向。
 
 管理员也可用 `/skyrail bind <牌X> <牌Y> <牌Z> <轨X> <轨Y> <轨Z>` 绑定已放置的牌。叫车点有临时列车时，需等列车离开 Create 的列车管理器后再改绑。
+
+管理员可以用 `/skyrail stationname <牌X> <牌Y> <牌Z> <站名>` 手动设置已绑定停靠点的名称。站名可包含空格，继续按绑定轨道保存。
 
 ## 驾驶台自动巡航
 

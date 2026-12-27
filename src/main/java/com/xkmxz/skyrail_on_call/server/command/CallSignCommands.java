@@ -1,13 +1,16 @@
 package com.xkmxz.skyrail_on_call.server.command;
 
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
+import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -41,6 +44,11 @@ public final class CallSignCommands {
                 .then(Commands.argument("sign", BlockPosArgument.blockPos())
                     .then(Commands.argument("track", BlockPosArgument.blockPos())
                         .executes(CallSignCommands::bind))))
+            .then(Commands.literal("stationname")
+                .requires(source -> source.hasPermission(2))
+                .then(Commands.argument("sign", BlockPosArgument.blockPos())
+                    .then(Commands.argument("name", StringArgumentType.greedyString())
+                        .executes(CallSignCommands::renameStation))))
             .then(Commands.literal("clear")
                 .requires(source -> source.hasPermission(2))
                 .then(Commands.argument("radius", IntegerArgumentType.integer(1))
@@ -87,6 +95,7 @@ public final class CallSignCommands {
         }
         if (skyrail.getChild("bind").canUse(source)) {
             sendHelp(source, "bind", "/skyrail bind <sign x y z> <track x y z>");
+            sendHelp(source, "stationname", "/skyrail stationname <sign x y z> <name>");
         }
         if (skyrail.getChild("template").canUse(source)) {
             sendHelp(source, "template", "/skyrail template import <file> [east|west|south|north]");
@@ -133,6 +142,29 @@ public final class CallSignCommands {
         }
         source.sendFailure(Component.translatable("skyrail_on_call." + result));
         return 0;
+    }
+
+    private static int renameStation(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerLevel level = source.getLevel();
+        BlockPos pos = BlockPosArgument.getLoadedBlockPos(context, "sign");
+        if (!(level.getBlockEntity(pos) instanceof CallSignEntity sign)) {
+            source.sendFailure(Component.translatable("skyrail_on_call.no_sign"));
+            return 0;
+        }
+        BlockPos track = sign.track();
+        if (track == null) {
+            source.sendFailure(Component.translatable("skyrail_on_call.command.stationname_unbound"));
+            return 0;
+        }
+        String name = StringArgumentType.getString(context, "name").strip();
+        if (!TrainTemplates.validStationName(name)) {
+            source.sendFailure(Component.translatable("skyrail_on_call.command.stationname_invalid"));
+            return 0;
+        }
+        CallStopNames.rename(level, track, name);
+        source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.stationname_saved", name), true);
+        return 1;
     }
 
     private static int clear(CommandSourceStack source, int radius) {

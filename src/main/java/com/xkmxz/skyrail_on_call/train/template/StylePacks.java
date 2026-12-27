@@ -13,6 +13,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipFile;
@@ -32,11 +33,13 @@ final class StylePacks {
     static final long MAX_ARCHIVE_BYTES = 32L * MAX_ENTRY_BYTES;
     private static final String KEYS = "skyrail_on_call.style_pack.";
 
-    record Catalog(Map<String, TrainSeries> series, Map<String, Map<String, Map<String, String>>> languages) {}
+    record Catalog(Map<String, TrainSeries> series, Map<String, Map<String, Map<String, String>>> languages,
+                   List<String> stationNames) {}
 
     static Catalog load(Path directory) {
         Map<String, TrainSeries> series = new LinkedHashMap<>();
         Map<String, Map<String, Map<String, String>>> languages = new LinkedHashMap<>();
+        var stationNames = new LinkedHashSet<String>();
         try {
             Files.createDirectories(directory);
             try (var paths = Files.list(directory)) {
@@ -49,6 +52,7 @@ final class StylePacks {
                         }
                         series.putAll(pack.series());
                         languages.putAll(pack.languages());
+                        stationNames.addAll(pack.stationNames());
                     } catch (IOException | RuntimeException error) {
                         LogUtils.getLogger().warn("Could not load train style pack {}: {}", path, error.getMessage());
                     }
@@ -57,7 +61,7 @@ final class StylePacks {
         } catch (IOException error) {
             LogUtils.getLogger().warn("Could not list train style packs in {}", directory, error);
         }
-        return new Catalog(java.util.Collections.unmodifiableMap(series), Map.copyOf(languages));
+        return new Catalog(java.util.Collections.unmodifiableMap(series), Map.copyOf(languages), List.copyOf(stationNames));
     }
 
     static Catalog read(Path path) throws IOException {
@@ -83,6 +87,8 @@ final class StylePacks {
             throw new IllegalArgumentException("Unsupported pack format_version");
         }
         String pack = id(manifest.get("id"));
+        boolean useTrainNames = enabled(manifest, "use_train_names");
+        boolean useStationNames = enabled(manifest, "use_station_names");
         Map<String, String> english = translations(paths, zip, "en_us", pack);
         Map<String, Map<String, String>> languages = new LinkedHashMap<>();
         languages.put("en_us", english);
@@ -97,6 +103,16 @@ final class StylePacks {
         if (paths.contains("train_names.json")) {
             for (JsonElement name : json(zip, "train_names.json").getAsJsonArray("names")) {
                 nameIds.add(id(name));
+            }
+        }
+        var stationNames = new LinkedHashSet<String>();
+        if (paths.contains("station_names.json")) {
+            for (JsonElement entry : json(zip, "station_names.json").getAsJsonArray("names")) {
+                String name = string(entry).strip();
+                if (!TrainTemplates.validStationName(name)) {
+                    throw new IllegalArgumentException("Station name must contain 1 to 64 printable characters");
+                }
+                stationNames.add(name);
             }
         }
         var blueprints = new LinkedHashMap<String, TrainTemplate>();
@@ -127,7 +143,9 @@ final class StylePacks {
             Component seriesName = display(seriesKey, fallback);
             Component label = Component.empty().append(display("pack." + pack + ".name", english, pack))
                 .append(" / ").append(seriesName);
-            var names = nameIds.isEmpty() ? List.of(seriesName) : nameIds.stream().map(name -> {
+            boolean hasSeriesName = languages.values().stream().anyMatch(values -> values.containsKey(KEYS + seriesKey));
+            var names = !useTrainNames ? List.<Component>of()
+                : hasSeriesName || nameIds.isEmpty() ? List.of(seriesName) : nameIds.stream().map(name -> {
                 String key = "train_name." + pack + "." + name;
                 return english.containsKey(KEYS + key) ? display(key, english, fallback)
                     : display(key, "%s", seriesName);
@@ -141,7 +159,19 @@ final class StylePacks {
         if (series.isEmpty()) {
             throw new IllegalArgumentException("No train series declared");
         }
-        return new Catalog(series, Map.of(pack, Map.copyOf(languages)));
+        return new Catalog(series, Map.of(pack, Map.copyOf(languages)),
+            useStationNames ? List.copyOf(stationNames) : List.of());
+    }
+
+    private static boolean enabled(JsonObject manifest, String key) {
+        JsonElement value = manifest.get(key);
+        if (value == null) {
+            return true;
+        }
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) {
+            throw new IllegalArgumentException(key + " must be a boolean");
+        }
+        return value.getAsBoolean();
     }
 
     @Nullable

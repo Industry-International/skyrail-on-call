@@ -8,6 +8,7 @@ import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.signal.SignalBoundary;
 import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.server.callsign.BoundCallStops;
+import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
 import javax.annotation.Nullable;
 import net.minecraft.network.chat.Component;
 import com.xkmxz.skyrail_on_call.config.Config;
@@ -33,6 +34,8 @@ public final class CallJourney {
 
     private record TrackAhead(double clearDistance, double distanceToCurve, StopReason reason,
                               StationStops.Stop stop) {}
+
+    private record BoundStop(BlockPos track, Vec3 position, double distance) {}
 
     public static final int MAX_APPROACH_DISTANCE = 256;
 
@@ -276,7 +279,7 @@ public final class CallJourney {
                         var edge = scout.edge;
                         Vec3 at = edge.getPosition(train.graph, station.getLocationOn(edge) / edge.getLength());
                         var candidate = new StationStops.Stop(at, Component.literal(station.name), from.distanceTo(at));
-                        if (stops.accepts(candidate)) {
+                        if (stops.accepts(at)) {
                             found[0] = candidate;
                         }
                     }
@@ -303,12 +306,13 @@ public final class CallJourney {
                 curve = Math.min(curve, clear);
             }
             if (stops != null && stop == null) {
-                StationStops.Stop sign = boundStop(level, from, to);
-                if (sign != null && stops.accepts(sign)
-                    && (found[0] == null || sign.distance() < found[0].distance())) {
-                    found[0] = sign;
-                }
-                if (found[0] != null) {
+                BoundStop sign = boundStop(level, from, to);
+                if (sign != null && stops.accepts(sign.position())
+                    && (found[0] == null || sign.distance() < found[0].distance()
+                        && sign.position().distanceToSqr(found[0].position()) > EPSILON * EPSILON)) {
+                    stop = new StationStops.Stop(sign.position(), CallStopNames.displayName(level, sign.track()),
+                        clear + sign.distance());
+                } else if (found[0] != null) {
                     var candidate = found[0];
                     stop = new StationStops.Stop(candidate.position(), candidate.name(), clear + candidate.distance());
                 }
@@ -318,7 +322,7 @@ public final class CallJourney {
         return new TrackAhead(clear, curve, reason, stop);
     }
 
-    private static StationStops.Stop boundStop(ServerLevel level, Vec3 from, Vec3 to) {
+    private static BoundStop boundStop(ServerLevel level, Vec3 from, Vec3 to) {
         Vec3 movement = to.subtract(from);
         double lengthSquared = movement.lengthSqr();
         if (lengthSquared <= 1e-9) {
@@ -335,7 +339,7 @@ public final class CallJourney {
             double progress = center.subtract(from).dot(movement) / lengthSquared;
             if (progress >= -1e-5 && progress <= 1.00001
                 && from.add(movement.scale(progress)).distanceToSqr(center) < 0.01) {
-                return new StationStops.Stop(center, Component.translatable("skyrail_on_call.station.call_sign"),
+                return new BoundStop(track.immutable(), center,
                     Math.max(0, progress * Math.sqrt(lengthSquared)));
             }
         }
