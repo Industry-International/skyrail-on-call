@@ -52,7 +52,7 @@ config/
             └── cat_train.zip
 ```
 
-每次启动都会检查 `train_templates/imported/default.nbt`。缺失时从模组 JAR 内的 `cloud_shuttle.zip` 提取 `blueprints/heads/shuttle_head.nbt` 来补写，已有文件会保留。配置界面和列车生成按模板 ID 从 `train_templates/imported/<模板ID>.nbt` 读取蓝图，`trainTemplate = "default"` 对应单节车。
+每次启动都会检查 `train_templates/imported/default.nbt`。缺失时从模组 JAR 内的 `cloud_shuttle.zip` 提取 `blueprints/heads/shuttle_head.nbt` 来补写，已有文件会保留。配置界面和列车生成按模板 ID 从 `train_templates/imported/<模板ID>.nbt` 读取蓝图，`default` 对应内置单节车，也是新配置唯一默认启用的模板。
 
 在游戏主菜单打开「模组 → 云轨应召 → 配置 → 通用配置 → 临时列车」。点击「叫车列车模板」循环切换已安装的模板，悬停可查看模板 ID。也可编辑「空置回收时间（秒）」，默认值为 `120`。逐级点击「完成」返回，设置保存到当前实例的 `common.toml`。
 
@@ -80,7 +80,7 @@ config/
 2. 将导出的 `.nbt` 放入负责生成列车的实例的 `config/skyrail_on_call/train_templates/`。模板 ID 取自文件名，须以小写英文字母或数字开头，最多 64 个字符，可包含小写英文字母、数字、下划线和连字符。
 3. 使用 2 级权限执行 `/skyrail template import oak_shuttle.nbt`。单向驾驶台自动识别车头。双向驾驶台需追加车头在蓝图原坐标中的方向，例如 `/skyrail template import oak_shuttle.nbt east`。可选方向为 `east`、`west`、`south`、`north`。
 4. 导入成功后，聊天显示模板 ID、蓝图车头、转向架间距、车身尺寸和座椅数。结果保存至 `train_templates/imported/oak_shuttle.nbt`，再次导入同名蓝图会更新模板。
-5. 单人游戏重新打开配置页，在「临时列车 → 叫车列车模板」选择导入的模板。专用服务器在服务端的 `common.toml` 中将 `trainTemplate` 设为 `"oak_shuttle"`，重启后验证。多人客户端的配置页读取本地实例的模板目录。更换模板只影响之后生成的列车。所选模板缺失或校验失败时，会尝试读取 `imported/default.nbt`。默认文件也无法加载时，召车和生成会提示模板不可用。
+5. 在模组配置的「生成与启用 → 启用配置」展开「单节蓝图」，启用导入的模板。专用服务器可在 `common.toml` 的 `enabledGroups` 中加入 `"oak_shuttle=1"`。更换模板只影响之后生成的列车。
 
 单节车身最多 256 个方块，蓝图选区每边最多 64 格，压缩文件最多 1 MiB。车身可从前转向架向前伸出 2 格、从后转向架向后伸出 2 格，左右各伸出 2 格，向上延伸 5 格。导入会丢弃实体和方块实体数据，箱子、机器、流体和车内铁轨会触发校验错误。
 
@@ -88,7 +88,7 @@ config/
 
 ### 多车厢列车风格包
 
-模组内置 `cloud_shuttle.zip`，每次启动时仅在 `style_packs/` 下缺少同名文件时补写。已有同名文件会保留，安装步骤不检查其内容。示例的三种角色均复用内置短车蓝图。将 `trainTemplate` 设为 `"cloud_shuttle:shuttle"` 可生成车头 → 0～2 节中间车厢 → 车尾，共 2～4 节。
+模组内置 `cloud_shuttle.zip`，每次启动时仅在 `style_packs/` 下缺少同名文件时补写。已有同名文件会保留，安装步骤不检查其内容。示例的三种角色均复用内置短车蓝图。启用 `cloud_shuttle:shuttle` 后可生成车头 → 0～2 节中间车厢 → 车尾，共 2～4 节。
 
 第二个内置包 `cat_train.zip` 显示为「猫猫列车组」，同样在启动时按文件名补写。提供红皮快车（`cat_train:red_express`）、绿皮慢车（`cat_train:green_local`）、蓝皮特快（`cat_train:blue_express`）和白色单机（`cat_train:white_shuttle`）。蓝图采用原版和 Create 方块，车身保留主要涂装，部分附属模组部件使用替代方块。
 
@@ -198,7 +198,16 @@ coastal_rail.zip
 
 显示名称依次查找当前语言和 `en_us`。两者都没有车名时使用系列名，系列和包也没有翻译时使用各自的 ID。
 
-单人游戏可在原「叫车列车模板」选项中选择系列，悬停查看编组顺序和总节数。专用服务器可在 `common.toml` 的 `[temporaryTrain]` 下设置 `trainTemplate = "coastal_rail:express_full"`。拥有 2 级权限的玩家可用 `/skyrail template preview "coastal_rail:express_full"` 查看服务端的编组预览。ZIP 校验失败时会在日志记录原因，已选系列不可用时回退到默认单节模板。
+单人游戏从「模组 → 云轨应召 → 配置」进入配置总览。通过「风格包与蓝图」查看编组，也可将 ZIP 或 NBT 拖入界面导入。名称池使用 `train_names.json`，运行、生成和认领使用 `common.toml`。连接专用服务器时由服务端管理员配置文件。2 级权限玩家也可用 `/skyrail template preview "coastal_rail:express_full"` 查询服务端上的编组。
+
+专用服务器的 `common.toml` 在 `[temporaryTrain]` 下使用以下格式。旧的 `trainTemplate` 单选值不迁移。
+
+```toml
+packWeights = ["cloud_shuttle=40"]
+enabledGroups = ["cloud_shuttle:shuttle=1", "cat_train:red_express=30", "cat_train:green_local=20", "cat_train:blue_express=10", "cat_train:white_shuttle=-1"]
+```
+
+在 `packWeights` 中的风格包使用包权重参与全局抽选，包内再按启用组的权重分配。其他包的启用组和独立蓝图直接按组权重参与全局抽选。负值代表禁用并保留权重，所有权重的绝对值为 1 至 1,000,000。以上示例的全局概率依次为 40%、30%、20%、10%。模板不可用的组会跳过，所有组均不可用或禁用时暂停生成。
 
 ## 放置和绑定叫车牌
 

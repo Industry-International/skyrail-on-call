@@ -56,7 +56,7 @@ final class StylePacks {
         return new Catalog(java.util.Collections.unmodifiableMap(series), Map.copyOf(languages));
     }
 
-    private static Catalog read(Path path) throws IOException {
+    static Catalog read(Path path) throws IOException {
         if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) > MAX_ARCHIVE_BYTES) {
             throw new IOException("Invalid ZIP file or size");
         }

@@ -28,7 +28,6 @@ import org.slf4j.Logger;
 
 public final class TrainTemplates {
     public static final String DEFAULT_ID = "default";
-    public static final String CONFIG_KEY = "trainTemplate";
     private static final String EXTENSION = ".nbt";
     private static final String RESOURCE_DIRECTORY = "/data/" + Skyrail_on_call.ID + "/train_templates/";
     private static final String EXAMPLE_PACK = "cloud_shuttle.zip";
@@ -47,7 +46,7 @@ public final class TrainTemplates {
         return FMLPaths.CONFIGDIR.get().resolve(Skyrail_on_call.ID).resolve("train_templates");
     }
 
-    private static Path importedDirectory() {
+    public static Path importedDirectory() {
         return directory().resolve("imported");
     }
 
@@ -57,7 +56,7 @@ public final class TrainTemplates {
         installBundled(stylePackDirectory().resolve(CAT_TRAIN_PACK), CAT_TRAIN_PACK, null);
     }
 
-    private static Path stylePackDirectory() {
+    public static Path stylePackDirectory() {
         return directory().resolve("style_packs");
     }
 
@@ -135,7 +134,24 @@ public final class TrainTemplates {
         if (!validId(id) || DEFAULT_ID.equals(id)) {
             throw new TemplateValidationException("filename");
         }
-        CompoundTag blueprint = readFile(directory().resolve(id + EXTENSION));
+        return importBlueprint(directory().resolve(id + EXTENSION), id, front);
+    }
+
+    public static Preview previewBlueprint(Path file, String id, @Nullable Direction front) throws IOException {
+        return BlueprintTemplate.read(id, readFile(file), front);
+    }
+
+    public static Preview importBlueprint(Path file, String id, @Nullable Direction front) throws IOException {
+        return importBlueprint(file, id, front, true);
+    }
+
+    public static Preview importNewBlueprint(Path file, String id, @Nullable Direction front) throws IOException {
+        return importBlueprint(file, id, front, false);
+    }
+
+    private static Preview importBlueprint(Path file, String id, @Nullable Direction front, boolean replace) throws IOException {
+        if (!validId(id) || DEFAULT_ID.equals(id)) throw new TemplateValidationException("filename");
+        CompoundTag blueprint = readFile(file);
         Preview preview = BlueprintTemplate.read(id, blueprint, front);
 
         // 模板仅使用方块位置和状态，导入时丢弃实体和方块实体数据。
@@ -153,28 +169,70 @@ public final class TrainTemplates {
             if (Files.size(staging) > MAX_FILE_BYTES) {
                 throw new TemplateValidationException("import_size");
             }
-            Files.move(staging, imported.resolve(id + EXTENSION), StandardCopyOption.REPLACE_EXISTING);
+            Path target = imported.resolve(id + EXTENSION);
+            if (replace) Files.move(staging, target, StandardCopyOption.REPLACE_EXISTING);
+            else Files.move(staging, target);
         } finally {
             Files.deleteIfExists(staging);
         }
         return preview;
     }
 
+    public static Map<String, TrainSeries> previewPack(Path file) throws IOException {
+        return StylePacks.read(file).series();
+    }
+
+    public static void installPack(Path file) throws IOException {
+        var entries = previewPack(file);
+        String pack = entries.keySet().iterator().next().split(":", 2)[0];
+        if (seriesIds().stream().anyMatch(id -> id.startsWith(pack + ":"))) {
+            throw new TemplateValidationException("duplicate_pack");
+        }
+        Path target = stylePackDirectory().resolve(pack + ".zip");
+        Path stage = Files.createTempFile(stylePackDirectory(), "pack-", ".tmp");
+        try {
+            Files.copy(file, stage, StandardCopyOption.REPLACE_EXISTING);
+            StylePacks.read(stage);
+            Files.move(stage, target);
+        } finally {
+            Files.deleteIfExists(stage);
+        }
+    }
+
     @Nullable
     public static TrainSeries selected() {
-        String id = Config.trainTemplate();
-        if (id.contains(":")) {
-            TrainSeries series = series(id);
-            if (series != null) {
-                return series;
-            }
+        var generation = Config.generation();
+        Map<String, TrainSeries> available = new LinkedHashMap<>();
+        for (String id : generation.groups().keySet()) {
+            if (generation.groups().get(id) <= 0) continue;
+            TrainSeries entry = selection(id);
+            if (entry != null) available.put(id, entry);
         }
+        String selected = generation.sample(available.keySet(), java.util.concurrent.ThreadLocalRandom.current());
+        return selected == null ? null : available.get(selected);
+    }
+
+    @Nullable
+    public static TrainSeries selection(String id) {
+        if (id.contains(":")) return series(id);
         TrainTemplate template = validId(id) ? load(id) : null;
-        if (template == null && !DEFAULT_ID.equals(id)) {
-            template = load(DEFAULT_ID);
-        }
         return template == null ? null : new TrainSeries(Component.literal(template.name()),
             List.of(new TrainSeries.CarriageRange(template, 1, 1)), List.of());
+    }
+
+    public static Component packLabel(String id) {
+        if (id.isEmpty()) return Component.translatable("skyrail_on_call.config_screen.single_blueprints");
+        String key = "skyrail_on_call.style_pack.pack." + id + ".name";
+        String fallback = styleTranslation("en_us", key);
+        return Component.translatableWithFallback(key, fallback == null ? id : fallback);
+    }
+
+    public static Component groupLabel(String id, Component fallback) {
+        int split = id.indexOf(':');
+        if (split < 0) return fallback;
+        String key = "skyrail_on_call.style_pack.series." + id.replace(':', '.');
+        String english = styleTranslation("en_us", key);
+        return Component.translatableWithFallback(key, english == null ? id.substring(split + 1) : english);
     }
 
     public static Map<String, Component> choices() {

@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import net.minecraft.network.chat.Component;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
@@ -43,8 +44,45 @@ public final class TrainNames {
 
     private TrainNames() {}
 
+    private static Path file() {
+        return FMLPaths.CONFIGDIR.get().resolve(Skyrail_on_call.ID).resolve("train_names.json");
+    }
+
+    public static JsonArray readEntries() throws IOException {
+        if (!Files.exists(file())) return JsonParser.parseString(DEFAULT_JSON).getAsJsonObject().getAsJsonArray("names");
+        return JsonParser.parseString(Files.readString(file())).getAsJsonObject().getAsJsonArray("names");
+    }
+
+    public static Component parseName(JsonElement entry, RegistryAccess registries) {
+        Component name;
+        if (entry.isJsonPrimitive() && entry.getAsJsonPrimitive().isString()) {
+            name = Component.literal(entry.getAsString());
+        } else if (entry.isJsonObject()) {
+            name = Component.Serializer.fromJson(entry, registries);
+        } else {
+            throw new IllegalArgumentException("Invalid train name");
+        }
+        if (name == null || name.getString().isBlank()) throw new IllegalArgumentException("Empty train name");
+        return name;
+    }
+
+    public static void saveEntries(JsonArray entries, RegistryAccess registries) throws IOException {
+        for (JsonElement entry : entries) parseName(entry, registries);
+        var root = new JsonObject();
+        root.add("names", entries);
+        Path file = file();
+        Files.createDirectories(file.getParent());
+        Path staging = Files.createTempFile(file.getParent(), "train-names-", ".tmp");
+        try {
+            Files.writeString(staging, new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(root) + "\n");
+            Files.move(staging, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(staging);
+        }
+    }
+
     public static void load(ServerStartingEvent event) {
-        Path file = FMLPaths.CONFIGDIR.get().resolve(Skyrail_on_call.ID).resolve("train_names.json");
+        Path file = file();
         names = List.of();
         try {
             Files.createDirectories(file.getParent());
@@ -64,20 +102,7 @@ public final class TrainNames {
             for (int index = 0; index < entries.size(); index++) {
                 JsonElement entry = entries.get(index);
                 try {
-                    Component name;
-                    if (entry.isJsonPrimitive() && entry.getAsJsonPrimitive().isString()) {
-                        name = Component.literal(entry.getAsString());
-                    } else if (entry.isJsonObject()) {
-                        name = Component.Serializer.fromJson(entry, event.getServer().registryAccess());
-                    } else {
-                        LOGGER.warn("Expected a string or text component at names[{}] in {}", index, file);
-                        continue;
-                    }
-                    if (name == null || name.getString().isBlank()) {
-                        LOGGER.warn("Empty train name at names[{}] in {}", index, file);
-                        continue;
-                    }
-                    loaded.add(name);
+                    loaded.add(parseName(entry, event.getServer().registryAccess()));
                 } catch (RuntimeException exception) {
                     LOGGER.warn("Invalid train name at names[{}] in {}", index, file, exception);
                 }

@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.config;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
+import java.util.List;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.config.ModConfig;
@@ -16,7 +17,11 @@ public final class Config {
     private static final ModConfigSpec.IntValue CLAIM_LIMIT;
     private static final ModConfigSpec.IntValue CLAIM_COST_COUNT;
     private static final ModConfigSpec.ConfigValue<String> CLAIM_COST_ITEM;
-    private static final ModConfigSpec.ConfigValue<String> TRAIN_TEMPLATE;
+    private static final ModConfigSpec.ConfigValue<List<? extends String>> PACK_WEIGHTS;
+    private static final ModConfigSpec.ConfigValue<List<? extends String>> ENABLED_GROUPS;
+
+    public record Settings(int emptySeconds, double maxSpeed, int stopSeconds,
+                           int claimLimit, ResourceLocation costItem, int costCount, TrainGeneration generation) {}
 
     static {
         var builder = new ModConfigSpec.Builder();
@@ -31,10 +36,10 @@ public final class Config {
             .defineInRange("maxCruiseSpeed", 12.0, 1.0, 40.0);
         STATION_STOP_SECONDS = builder.translation("skyrail_on_call.configuration.stationStopSeconds")
             .defineInRange("stationStopSeconds", 30, 1, MAX_STATION_STOP_SECONDS);
-        TRAIN_TEMPLATE = builder
-            .comment("Single-car template ID or pack_id:series_id. Missing selections fall back to imported/default.nbt.")
-            .translation("skyrail_on_call.configuration.trainTemplate")
-            .define(TrainTemplates.CONFIG_KEY, TrainTemplates.DEFAULT_ID, TrainTemplates::validSelection);
+        PACK_WEIGHTS = builder.comment("Pack IDs with a global weight, as pack_id=weight. Omit to weight groups directly.")
+            .defineListAllowEmpty("packWeights", List.of(), TrainGeneration::validPack);
+        ENABLED_GROUPS = builder.comment("Train groups as template_id=weight or pack_id:series_id=weight. Negative weights keep a group disabled.")
+            .defineListAllowEmpty("enabledGroups", List.of(TrainTemplates.DEFAULT_ID + "=1"), TrainGeneration::validGroup);
         builder.pop();
         builder.translation("skyrail_on_call.configuration.trainClaims").push("trainClaims");
         CLAIM_LIMIT = builder.translation("skyrail_on_call.configuration.claimLimit")
@@ -57,8 +62,29 @@ public final class Config {
         return EMPTY_TIMEOUT_SECONDS.get() * 20L;
     }
 
-    public static String trainTemplate() {
-        return TRAIN_TEMPLATE.get();
+    public static TrainGeneration generation() {
+        return new TrainGeneration(TrainGeneration.decode(PACK_WEIGHTS.get()), TrainGeneration.decode(ENABLED_GROUPS.get()));
+    }
+
+    public static Settings settings() {
+        return new Settings(EMPTY_TIMEOUT_SECONDS.get(), MAX_CRUISE_SPEED.get(), STATION_STOP_SECONDS.get(),
+            CLAIM_LIMIT.get(), claimCostItem(), CLAIM_COST_COUNT.get(), generation());
+    }
+
+    public static boolean isLoaded() {
+        return SPEC.isLoaded();
+    }
+
+    public static void save(Settings settings) {
+        EMPTY_TIMEOUT_SECONDS.set(settings.emptySeconds());
+        MAX_CRUISE_SPEED.set(settings.maxSpeed());
+        STATION_STOP_SECONDS.set(settings.stopSeconds());
+        CLAIM_LIMIT.set(settings.claimLimit());
+        CLAIM_COST_ITEM.set(settings.costItem().toString());
+        CLAIM_COST_COUNT.set(settings.costCount());
+        PACK_WEIGHTS.set(TrainGeneration.encode(settings.generation().packs()));
+        ENABLED_GROUPS.set(TrainGeneration.encode(settings.generation().groups()));
+        SPEC.save();
     }
 
     public static double maxCruiseSpeed() {
