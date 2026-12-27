@@ -19,6 +19,7 @@ import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.ItemStack;
 
 public final class ModConfigScreen extends Screen {
     private enum Page {
@@ -32,12 +33,14 @@ public final class ModConfigScreen extends Screen {
     private record Caption(Component text, int x, int y, int width, int color) {}
     private record Panel(int x, int y, int width, int height, int color) {}
     private record TreeRow(String pack, String id) {}
+    private record ItemPreview(ItemStack stack, int x, int y) {}
 
     private static final int ROW = 20;
     private final Screen parent;
     private final List<Caption> captions = new ArrayList<>();
     private final List<net.minecraft.util.FormattedCharSequence> headingLines = new ArrayList<>();
     private final List<Panel> panels = new ArrayList<>();
+    private final List<ItemPreview> itemPreviews = new ArrayList<>();
     private final Set<String> expanded = new HashSet<>();
     private final Map<String, Integer> packs = new LinkedHashMap<>();
     private final Map<String, Integer> groups = new LinkedHashMap<>();
@@ -48,12 +51,12 @@ public final class ModConfigScreen extends Screen {
     private ConfigNames names;
     private boolean enableTab;
     private int treeOffset;
-    private static final int FRAME_WIDTH = 432;
-    private static final int FRAME_HEIGHT = 273;
-    private static final int STEEL = 0xFFBAB9B0;
-    private static final int SURFACE = 0xFF25241F;
-    private static final int CARD = 0xFF302D26;
-    private static final int RULE = 0xFF50483B;
+    static final int FRAME_WIDTH = 432;
+    static final int FRAME_HEIGHT = 273;
+    static final int STEEL = 0xFFBAB9B0;
+    static final int SURFACE = 0xFF25241F;
+    static final int CARD = 0xFF302D26;
+    static final int RULE = 0xFF50483B;
     private float scale, originX, originY;
     private final int left = 96, right = 417, body = 73;
     private String timeout, speed, stop, limit, item, cost;
@@ -98,6 +101,7 @@ public final class ModConfigScreen extends Screen {
         captions.clear();
         headingLines.clear();
         panels.clear();
+        itemPreviews.clear();
         visibleChances.clear();
         scale = Math.min(1f, Math.min((width - 8f) / FRAME_WIDTH, (height - 8f) / FRAME_HEIGHT));
         originX = (width - FRAME_WIDTH * scale) / 2;
@@ -229,7 +233,7 @@ public final class ModConfigScreen extends Screen {
     private void claim() {
         heading(label("claim"), label("claim_hint"));
         setting(0, "limit", "trains", limit, value -> limit = value);
-        setting(1, "cost_item", null, item, value -> item = value);
+        claimItemSetting();
         setting(2, "cost_count", "items", cost, value -> cost = value);
         if (editable()) {
             row(left, 201, right - left, 31, 0xFF322B20);
@@ -237,6 +241,29 @@ public final class ModConfigScreen extends Screen {
             caption(label("claim_cost"), left + 7, 205, right - left - 14, AMBER);
         } else notice(201, label("unavailable_values"), label("server_hint"));
         commonActions();
+    }
+
+    private void claimItemSetting() {
+        row(left, 114, right - left, 36, CARD);
+        caption(label("cost_item"), left + 7, 120, 167, TEXT);
+        caption(label("cost_item_hint"), left + 7, 135, 167, MUTED);
+        if (!editable()) {
+            button(293, 124, 91, Component.literal("—"), CARD, () -> {}).active = false;
+            return;
+        }
+        itemPicker(278, 124, 132, item, value -> item = value);
+    }
+
+    void itemPicker(int x, int y, int width, String value, java.util.function.Consumer<String> change) {
+        var id = ResourceLocation.tryParse(value);
+        var selected = id == null ? ItemStack.EMPTY : BuiltInRegistries.ITEM.get(id).getDefaultInstance();
+        var choice = button(x, y, width, selected.isEmpty() ? label("pick_item") : selected.getHoverName(),
+            BRONZE, () -> minecraft.setScreen(new ClaimItemPickerScreen(this, id, page.key, picked -> {
+                change.accept(picked.toString());
+                feedback = Component.empty();
+            })));
+        choice.describe(label("pick_item"));
+        if (!selected.isEmpty()) itemPreviews.add(new ItemPreview(selected, x - 22, y - 1));
     }
 
     private void setting(int index, String key, String unit, String value, java.util.function.Consumer<String> change) {
@@ -522,16 +549,10 @@ public final class ModConfigScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        graphics.fill(0, 0, FRAME_WIDTH, FRAME_HEIGHT, 0xFF171511);
-        graphics.fill(1, 1, 431, 272, STEEL);
-        graphics.fill(1, 1, 431, 2, 0xFFE8E3D5);
-        graphics.fill(1, 271, 431, 272, 0xFF716F66);
-        graphics.fill(1, 22, 431, 23, 0xFF716F66);
-        graphics.fill(1, 250, 431, 251, 0xFF716F66);
-        configPanel(graphics, 7, 27, 76, 219, SURFACE, 0xFF827D70, INK);
-        configPanel(graphics, 88, 27, 337, 219, SURFACE, 0xFF827D70, INK);
+        configFrame(graphics);
         for (var box : panels) graphics.fill(box.x, box.y, box.x + box.width, box.y + box.height, box.color);
         for (var line : captions) text(graphics, font, line.text, line.x, line.y, line.width, line.color);
+        for (var preview : itemPreviews) graphics.renderItem(preview.stack, preview.x, preview.y);
         for (int i = 0; i < headingLines.size(); i++) {
             graphics.drawString(font, headingLines.get(i), 97, 50 + i * 9, MUTED, false);
         }
@@ -551,7 +572,18 @@ public final class ModConfigScreen extends Screen {
         }
     }
 
-    private static void configPanel(GuiGraphics g, int x, int y, int width, int height, int fill, int light, int shade) {
+    static void configFrame(GuiGraphics graphics) {
+        graphics.fill(0, 0, FRAME_WIDTH, FRAME_HEIGHT, 0xFF171511);
+        graphics.fill(1, 1, 431, 272, STEEL);
+        graphics.fill(1, 1, 431, 2, 0xFFE8E3D5);
+        graphics.fill(1, 271, 431, 272, 0xFF716F66);
+        graphics.fill(1, 22, 431, 23, 0xFF716F66);
+        graphics.fill(1, 250, 431, 251, 0xFF716F66);
+        configPanel(graphics, 7, 27, 76, 219, SURFACE, 0xFF827D70, INK);
+        configPanel(graphics, 88, 27, 337, 219, SURFACE, 0xFF827D70, INK);
+    }
+
+    static void configPanel(GuiGraphics g, int x, int y, int width, int height, int fill, int light, int shade) {
         g.fill(x, y, x + width, y + height, INK);
         g.fill(x + 1, y + 1, x + width - 1, y + height - 1, fill);
         g.fill(x + 1, y + 1, x + width - 1, y + 2, light);
@@ -560,7 +592,7 @@ public final class ModConfigScreen extends Screen {
         g.fill(x + width - 2, y + 1, x + width - 1, y + height - 1, shade);
     }
 
-    private static final class ConfigButton extends MetalButton {
+    static class ConfigButton extends MetalButton {
         private final boolean drawLabel;
 
         ConfigButton(int x, int y, int width, int height, Component label, int color, Runnable action) {

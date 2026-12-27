@@ -183,7 +183,7 @@ final class ConfigAssets {
         });
         if (customCost) {
             infoRow(101, label("cost_item"), label("cost_item_hint"));
-            screen.field(287, 110, 119, label("cost_item"), costItem, 256, value -> costItem = value);
+            screen.itemPicker(287, 110, 119, costItem, value -> costItem = value);
             infoRow(140, label("cost_count"), label("cost_count_unit"));
             screen.field(287, 149, 119, label("cost_count"), costCount, 10, value -> costCount = value);
         } else {
