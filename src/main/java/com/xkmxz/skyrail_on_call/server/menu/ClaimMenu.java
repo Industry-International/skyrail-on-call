@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.server.menu;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.config.TrainNames;
 import com.xkmxz.skyrail_on_call.server.train.claim.TrainClaims;
 import com.xkmxz.skyrail_on_call.server.train.journey.RegistryTrainControls;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
@@ -15,7 +16,6 @@ import javax.annotation.Nonnull;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
@@ -243,7 +243,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
         }
         pageFlags.set((page > 0 ? 1 : 0) | (page < lastPage ? 2 : 0) | (recipient != null ? 4 : 0));
         List<Component> footer = new ArrayList<>(List.of(quota(player),
-            Component.literal((page + 1) + " / " + (lastPage + 1)),
+            TrainClaims.message("page", page + 1, lastPage + 1),
             TrainClaims.message("price", Config.claimCostCount(), TrainClaims.costItem().getDescription())));
         if (trainActionFeedback != null) {
             footer.add(trainActionFeedback);
@@ -272,9 +272,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
     }
 
     private boolean matches(ServerPlayer player, Train train, String query) {
-        return query.isEmpty() || train.name.getString().toLowerCase(Locale.ROOT).contains(query)
-            || (train.name.getContents() instanceof TranslatableContents name
-                && name.getKey().equals("skyrail_on_call.train") && "云轨应召列车".contains(query))
+        return query.isEmpty() || TrainNames.matches(train.name, query)
             || train.id.toString().contains(query) || ownerName(player, train).toLowerCase(Locale.ROOT).contains(query);
     }
 

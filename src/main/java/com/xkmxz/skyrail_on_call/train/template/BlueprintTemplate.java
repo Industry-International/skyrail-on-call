@@ -30,17 +30,17 @@ final class BlueprintTemplate {
     static TrainTemplates.Preview read(String name, CompoundTag root, Direction requestedFront) {
         if (!root.contains("size", Tag.TAG_LIST) || !root.contains("palette", Tag.TAG_LIST)
             || !root.contains("blocks", Tag.TAG_LIST) || root.contains("palettes")) {
-            throw invalid("需要 Create 导出的单调色板结构蓝图");
+            throw invalid("single_palette");
         }
         BlockPos size = coordinates(root.getList("size", Tag.TAG_INT));
         if (size.getX() < 1 || size.getY() < 1 || size.getZ() < 1
             || size.getX() > 64 || size.getY() > 64 || size.getZ() > 64) {
-            throw invalid("蓝图选区的每边须为 1 至 64 格");
+            throw invalid("size");
         }
         ListTag palette = root.getList("palette", Tag.TAG_COMPOUND);
         ListTag entries = root.getList("blocks", Tag.TAG_COMPOUND);
         if (palette.isEmpty() || palette.size() > 4096 || entries.isEmpty() || entries.size() > 64 * 64 * 64) {
-            throw invalid("蓝图的方块调色板或方块列表大小无效");
+            throw invalid("palette");
         }
 
         List<BlockState> states = new ArrayList<>(palette.size());
@@ -56,11 +56,11 @@ final class BlueprintTemplate {
             if (pos.getX() < 0 || pos.getY() < 0 || pos.getZ() < 0
                 || pos.getX() >= size.getX() || pos.getY() >= size.getY() || pos.getZ() >= size.getZ()
                 || !occupied.add(pos)) {
-                throw invalid("蓝图方块坐标越界或重复 " + pos.toShortString());
+                throw invalid("position", pos.toShortString());
             }
             int index = entry.getInt("state");
             if (!entry.contains("state", Tag.TAG_INT) || index < 0 || index >= states.size()) {
-                throw invalid("蓝图方块状态编号无效 " + pos.toShortString());
+                throw invalid("state_index", pos.toShortString());
             }
             BlockState state = states.get(index);
             if (state.isAir() || state.is(Blocks.STRUCTURE_VOID)) {
@@ -68,34 +68,33 @@ final class BlueprintTemplate {
             }
             if (state.getBlock() instanceof AbstractBogeyBlock bogey) {
                 if (!AllBlocks.SMALL_BOGEY.has(state) || bogey.isUpsideDown(state)) {
-                    throw invalid("仅支持正装的 Create 标准小转向架 " + pos.toShortString());
+                    throw invalid("bogey_type", pos.toShortString());
                 }
                 bogeys.add(pos);
             } else if (!(state.getBlock() instanceof ITrackBlock)
                 && (!state.getFluidState().isEmpty() || state.hasBlockEntity() || entry.contains("nbt"))
                 && !(AllBlocks.TRAIN_CONTROLS.has(state) && state.getFluidState().isEmpty())) {
-                throw invalid("不支持的方块或方块数据 " + BuiltInRegistries.BLOCK.getKey(state.getBlock())
-                    + " @ " + pos.toShortString());
+                throw invalid("unsupported_block", BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(), pos.toShortString());
             }
             parts.add(new Part(pos, state));
         }
         if (bogeys.size() != 2) {
-            throw invalid("需要恰好两个小转向架，找到 " + bogeys.size() + " 个");
+            throw invalid("bogey_count", bogeys.size());
         }
         BlockPos first = bogeys.getFirst();
         BlockPos second = bogeys.getLast();
         BlockPos offset = second.subtract(first);
         if (offset.getY() != 0 || (offset.getX() == 0) == (offset.getZ() == 0)) {
-            throw invalid("两个转向架须同高并沿东西或南北方向对齐");
+            throw invalid("bogey_alignment");
         }
         Direction.Axis axis = offset.getX() == 0 ? Direction.Axis.Z : Direction.Axis.X;
         int spacing = Math.abs(offset.getX()) + Math.abs(offset.getZ());
         if (spacing < 3 || spacing > 16) {
-            throw invalid("转向架间距须为 3 至 16 格，实际为 " + spacing);
+            throw invalid("bogey_spacing", spacing);
         }
         if (parts.stream().anyMatch(part -> AllBlocks.SMALL_BOGEY.has(part.state())
             && part.state().getValue(AbstractBogeyBlock.AXIS) != axis)) {
-            throw invalid("转向架的轨道轴向与排列方向不一致");
+            throw invalid("bogey_axis");
         }
 
         var fronts = EnumSet.noneOf(Direction.class);
@@ -104,7 +103,7 @@ final class BlueprintTemplate {
             if (AllBlocks.TRAIN_CONTROLS.has(part.state())) {
                 Direction facing = part.state().getValue(HorizontalDirectionalBlock.FACING);
                 if (facing.getAxis() != axis) {
-                    throw invalid("驾驶台须与转向架纵轴对齐 " + part.pos().toShortString());
+                    throw invalid("controls_axis", part.pos().toShortString());
                 }
                 // Create 的前向驾驶台朝车尾，驾驶方向与方块 FACING 相反。
                 fronts.add(facing.getOpposite());
@@ -114,16 +113,16 @@ final class BlueprintTemplate {
             }
         }
         if (seats == 0 || fronts.isEmpty()) {
-            throw invalid("车厢至少需要一个 Create 座椅和一个驾驶台");
+            throw invalid("required_parts");
         }
         Direction front = requestedFront;
         if (front == null) {
             if (fronts.size() != 1) {
-                throw invalid("蓝图有双向驾驶台，请在文件名后指定 east、west、south 或 north");
+                throw invalid("choose_front");
             }
             front = fronts.iterator().next();
         } else if (!fronts.contains(front)) {
-            throw invalid("指定的车头方向没有对应的驾驶台");
+            throw invalid("missing_controls");
         }
 
         BlockPos anchor = first.relative(front, spacing).equals(second) ? second : first;
@@ -132,7 +131,7 @@ final class BlueprintTemplate {
             case WEST -> Rotation.CLOCKWISE_180;
             case SOUTH -> Rotation.COUNTERCLOCKWISE_90;
             case NORTH -> Rotation.CLOCKWISE_90;
-            default -> throw invalid("车头须沿水平方向");
+            default -> throw invalid("horizontal_front");
         };
         Map<BlockPos, BlockState> body = new LinkedHashMap<>();
         BlockPos min = BlockPos.ZERO.west(spacing);
@@ -145,11 +144,11 @@ final class BlueprintTemplate {
             }
             if (state.getBlock() instanceof ITrackBlock || pos.getX() < -spacing - 2 || pos.getX() > 2
                 || pos.getY() < 0 || pos.getY() > 5 || Math.abs(pos.getZ()) > 2) {
-                throw invalid("车身方块超出单节模板范围或包含车内铁轨 " + part.pos().toShortString());
+                throw invalid("body_bounds", part.pos().toShortString());
             }
             body.put(pos, state.rotate(rotation));
             if (body.size() > 256) {
-                throw invalid("车身最多支持 256 个方块");
+                throw invalid("body_size");
             }
             min = new BlockPos(Math.min(min.getX(), pos.getX()), Math.min(min.getY(), pos.getY()), Math.min(min.getZ(), pos.getZ()));
             max = new BlockPos(Math.max(max.getX(), pos.getX()), Math.max(max.getY(), pos.getY()), Math.max(max.getZ(), pos.getZ()));
@@ -160,7 +159,7 @@ final class BlueprintTemplate {
 
     private static BlockPos coordinates(ListTag list) {
         if (list.size() != 3 || !(list.getFirst() instanceof IntTag)) {
-            throw invalid("结构坐标须包含三个整数");
+            throw invalid("coordinates");
         }
         return new BlockPos(list.getInt(0), list.getInt(1), list.getInt(2));
     }
@@ -168,21 +167,21 @@ final class BlueprintTemplate {
     private static BlockState blockState(CompoundTag tag) {
         ResourceLocation id = ResourceLocation.tryParse(tag.getString("Name"));
         if (id == null || !BuiltInRegistries.BLOCK.containsKey(id)) {
-            throw invalid("蓝图包含当前未安装的方块 " + tag.getString("Name"));
+            throw invalid("missing_block", tag.getString("Name"));
         }
         BlockState state = NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), tag);
         CompoundTag properties = tag.getCompound("Properties");
         CompoundTag resolved = NbtUtils.writeBlockState(state).getCompound("Properties");
         for (String property : properties.getAllKeys()) {
             if (!resolved.contains(property) || !properties.getString(property).equals(resolved.getString(property))) {
-                throw invalid("蓝图方块属性无效 " + id + " / " + property);
+                throw invalid("block_property", id.toString(), property);
             }
         }
         return state;
     }
 
-    private static IllegalArgumentException invalid(String message) {
-        return new IllegalArgumentException(message);
+    private static TemplateValidationException invalid(String key, Object... args) {
+        return new TemplateValidationException(key, args);
     }
 
     private BlueprintTemplate() {}

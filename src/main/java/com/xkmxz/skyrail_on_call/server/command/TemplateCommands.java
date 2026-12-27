@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.command;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.xkmxz.skyrail_on_call.train.template.TemplateValidationException;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.io.IOException;
 import java.util.List;
@@ -33,9 +34,12 @@ final class TemplateCommands {
         try {
             var preview = TrainTemplates.importBlueprint(file, front);
             source.sendSuccess(() -> Component.translatable("skyrail_on_call.template.imported",
-                preview.template().name(), preview.front().getName(), preview.template().bogeySpacing(),
+                preview.template().name(), Component.translatable("skyrail_on_call.template.direction." + preview.front().getName()), preview.template().bogeySpacing(),
                 preview.dimensions().getX(), preview.dimensions().getY(), preview.dimensions().getZ(), preview.seats()), false);
             return 1;
+        } catch (TemplateValidationException error) {
+            source.sendFailure(Component.translatable("skyrail_on_call.template.failed", error.reason()));
+            return 0;
         } catch (IOException | RuntimeException error) {
             String reason = error.getLocalizedMessage();
             source.sendFailure(Component.translatable("skyrail_on_call.template.failed",

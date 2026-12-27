@@ -2,20 +2,25 @@ package com.xkmxz.skyrail_on_call.config;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import org.slf4j.Logger;
 
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
@@ -26,13 +31,14 @@ public final class TrainNames {
     private static final String DEFAULT_JSON = """
         {
           "names": [
-            "云海接驳车",
-            {"text": "浮云号", "color": "gold", "bold": true},
-            {"text": "乘风号", "color": "#55C9DE"}
+            {"translate": "skyrail_on_call.train.name.cloud_shuttle"},
+            {"translate": "skyrail_on_call.train.name.floating_cloud", "color": "gold", "bold": true},
+            {"translate": "skyrail_on_call.train.name.riding_the_wind", "color": "#55C9DE"}
           ]
         }
         """;
 
+    private static final List<JsonObject> SEARCH_LANGUAGES = List.of(readLanguage("en_us"), readLanguage("zh_cn"));
     private static List<Component> names = List.of();
 
     private TrainNames() {}
@@ -83,6 +89,33 @@ public final class TrainNames {
         } catch (IOException | RuntimeException exception) {
             LOGGER.warn("Could not load train names from {}; using the default train name", file, exception);
         }
+    }
+
+    public static boolean matches(Component name, String query) {
+        if (name.getString().toLowerCase(Locale.ROOT).contains(query)) {
+            return true;
+        }
+        if (name.getContents() instanceof TranslatableContents translated) {
+            String key = translated.getKey();
+            return SEARCH_LANGUAGES.stream().anyMatch(language -> {
+                JsonElement value = language.get(key);
+                return value != null && value.getAsString().toLowerCase(Locale.ROOT).contains(query);
+            });
+        }
+        return false;
+    }
+
+    private static JsonObject readLanguage(String locale) {
+        String path = "/assets/" + Skyrail_on_call.ID + "/lang/" + locale + ".json";
+        try (var input = TrainNames.class.getResourceAsStream(path)) {
+            if (input != null) {
+                return JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8)).getAsJsonObject();
+            }
+            LOGGER.warn("Missing bundled language file {}", path);
+        } catch (IOException | RuntimeException error) {
+            LOGGER.warn("Could not load bundled language file {}", path, error);
+        }
+        return new JsonObject();
     }
 
     public static Component randomName() {

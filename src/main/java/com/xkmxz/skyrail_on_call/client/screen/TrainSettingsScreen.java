@@ -107,7 +107,7 @@ final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMen
         g.hLine(x + 13, x + 262, y + 73, 0xFF5D5B50);
         g.hLine(x + 13, x + 262, y + 100, 0xFF4D4B43);
         text(g, font, label("title"), x + 8, y + 7, 220, INK);
-        text(g, font, Component.literal("Esc"), x + 247, y + 7, 22, INK);
+        text(g, font, Component.translatable("key.keyboard.escape"), x + 247, y + 7, 22, INK);
         text(g, font, title, x + 13, y + 34, 176, AMBER);
         var ownership = label(menu.claimed() ? "claimed" : "temporary");
         text(g, font, ownership, x + 262 - font.width(ownership), y + 34, 70, TEXT);

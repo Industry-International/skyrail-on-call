@@ -210,7 +210,7 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
         for (int i = 0; i < lines.size(); i++) {
             int y = 73 + i * 15;
             if (i == 4) {
-                text(g, font, Component.literal("UUID"), 149, y, 145, MUTED);
+                text(g, font, label("uuid"), 149, y, 145, MUTED);
                 g.pose().pushPose();
                 g.pose().translate(149, y + 11, 0);
                 g.pose().scale(0.73f, 0.73f, 1);

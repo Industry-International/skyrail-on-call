@@ -31,7 +31,7 @@ public final class ClientConfig {
                 Component name = Objects.requireNonNullElseGet(original.name(),
                     () -> Component.translatable("skyrail_on_call.configuration.trainTemplate"));
                 Component tooltip = original.tooltip();
-                var button = CycleButton.<String>builder(id -> Component.literal(choices.get(id)))
+                var button = CycleButton.<String>builder(choices::get)
                     .withValues(choices.keySet())
                     .withInitialValue(choices.containsKey(selected) ? selected : choices.keySet().iterator().next())
                     .withTooltip(id -> Tooltip.create(tooltip == null ? Component.literal(id)

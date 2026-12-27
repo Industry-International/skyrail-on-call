@@ -69,7 +69,7 @@ config/
 }
 ```
 
-名称可以是纯文本，也可以使用 Minecraft JSON 文本组件设置样式，例如 `color`、`bold` 和 `italic`。无效条目会写入服务端日志并跳过。配置无法读取或没有可用名称时，使用原来的默认翻译名称。
+名称可以是纯文本，也可以使用 Minecraft JSON 文本组件设置样式，例如 `color`、`bold` 和 `italic`。新生成的名称池使用 `translate` 键，客户端按游戏语言显示内置车名。可在自定义条目中使用 `{"translate": "skyrail_on_call.train.name.cloud_shuttle"}`。无效条目会写入服务端日志并跳过。配置无法读取或没有可用名称时，使用原来的默认翻译名称。
 
 ### 导入机械动力蓝图
 

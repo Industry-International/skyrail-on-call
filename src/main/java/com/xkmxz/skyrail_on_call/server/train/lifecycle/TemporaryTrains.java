@@ -193,7 +193,7 @@ public final class TemporaryTrains {
             if (Create.RAILWAYS.trains.get(train.id) == train) {
                 remove(train);
             }
-            LOGGER.error("轨道 {} 生成列车失败", track, error);
+            LOGGER.error("Could not spawn train on track {}", track, error);
             return "spawn_failed";
         }
     }

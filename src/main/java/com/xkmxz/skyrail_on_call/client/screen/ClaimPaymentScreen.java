@@ -90,7 +90,7 @@ public final class ClaimPaymentScreen extends AbstractContainerScreen<ClaimPayme
         text(g, font, title, 10, 33, 187, AMBER);
         text(g, font, label("quota", menu.usedClaims(), menu.claimLimit()), 201, 33, 91, TEXT);
         Component cost = menu.costItem() == Items.AIR
-            ? label("invalid_cost") : Component.empty().append(menu.costItem().getDescription()).append(" × " + menu.cost());
+            ? label("invalid_cost") : label("item_count", menu.costItem().getDescription(), menu.cost());
         if (menu.costItem() == Items.AIR) {
             text(g, font, cost, 10, 56, 246, TEXT);
         } else {

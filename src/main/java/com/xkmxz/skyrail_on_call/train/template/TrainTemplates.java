@@ -20,6 +20,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.neoforged.fml.loading.FMLPaths;
 import org.slf4j.Logger;
 
@@ -53,7 +54,7 @@ public final class TrainTemplates {
             }
             try (var input = TrainTemplates.class.getResourceAsStream(DEFAULT_RESOURCE)) {
                 if (input == null) {
-                    throw new IOException("找不到内置模板 " + DEFAULT_RESOURCE);
+                    throw new IOException("Missing bundled template " + DEFAULT_RESOURCE);
                 }
                 Path staging = Files.createTempFile(imported, DEFAULT_ID + "-", ".tmp");
                 try {
@@ -66,7 +67,7 @@ public final class TrainTemplates {
         } catch (FileAlreadyExistsException ignored) {
             // 另一个实例已写入默认模板。
         } catch (IOException error) {
-            LOGGER.warn("无法安装默认列车模板 {}", target, error);
+            LOGGER.warn("Could not install default train template {}", target, error);
         }
     }
 
@@ -77,7 +78,7 @@ public final class TrainTemplates {
     public static Preview importBlueprint(String file, Direction front) throws IOException {
         String id = file.endsWith(EXTENSION) ? file.substring(0, file.length() - EXTENSION.length()) : file;
         if (!validId(id) || DEFAULT_ID.equals(id)) {
-            throw new IllegalArgumentException("文件名须为小写模板 ID，可带 .nbt 后缀，default 为内置模板保留");
+            throw new TemplateValidationException("filename");
         }
         CompoundTag blueprint = readFile(directory().resolve(id + EXTENSION));
         Preview preview = BlueprintTemplate.read(id, blueprint, front);
@@ -95,7 +96,7 @@ public final class TrainTemplates {
         try {
             NbtIo.writeCompressed(blueprint, staging);
             if (Files.size(staging) > MAX_FILE_BYTES) {
-                throw new IOException("导入的模板文件超过 1 MiB");
+                throw new TemplateValidationException("import_size");
             }
             Files.move(staging, imported.resolve(id + EXTENSION), StandardCopyOption.REPLACE_EXISTING);
         } finally {
@@ -111,8 +112,8 @@ public final class TrainTemplates {
         return template == null && !DEFAULT_ID.equals(id) ? load(DEFAULT_ID) : template;
     }
 
-    public static Map<String, String> choices() {
-        Map<String, String> choices = new LinkedHashMap<>();
+    public static Map<String, Component> choices() {
+        Map<String, Component> choices = new LinkedHashMap<>();
         var ids = new TreeSet<String>();
         try (var paths = Files.newDirectoryStream(importedDirectory(), "*" + EXTENSION)) {
             for (Path path : paths) {
@@ -123,7 +124,7 @@ public final class TrainTemplates {
                 }
             }
         } catch (IOException error) {
-            LOGGER.warn("无法列出列车模板目录 {}", importedDirectory(), error);
+            LOGGER.warn("Could not list train templates in {}", importedDirectory(), error);
         }
         if (ids.remove(DEFAULT_ID)) {
             addChoice(choices, DEFAULT_ID);
@@ -132,10 +133,11 @@ public final class TrainTemplates {
         return Collections.unmodifiableMap(choices);
     }
 
-    private static void addChoice(Map<String, String> choices, String id) {
+    private static void addChoice(Map<String, Component> choices, String id) {
         TrainTemplate template = load(id);
         if (template != null) {
-            choices.put(id, template.name());
+            choices.put(id, DEFAULT_ID.equals(id) ? Component.translatable("skyrail_on_call.template.default")
+                : Component.literal(template.name()));
         }
     }
 
@@ -146,22 +148,21 @@ public final class TrainTemplates {
             CompoundTag blueprint = readFile(path);
             Direction front = Direction.byName(blueprint.getString(FRONT_TAG));
             if (front == null || !front.getAxis().isHorizontal()) {
-                throw new IllegalArgumentException("缺少有效的已导入车头方向");
+                throw new TemplateValidationException("stored_front");
             }
-            String name = DEFAULT_ID.equals(id) ? "默认短编组" : id;
-            return BlueprintTemplate.read(name, blueprint, front).template();
+            return BlueprintTemplate.read(id, blueprint, front).template();
         } catch (IOException | RuntimeException error) {
-            LOGGER.warn("无法加载列车模板 {}：{}", path, error.getMessage());
+            LOGGER.warn("Could not load train template {}: {}", path, error.getMessage());
             return null;
         }
     }
 
     private static CompoundTag readFile(Path path) throws IOException {
         if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IOException("未找到普通蓝图文件 " + path.getFileName());
+            throw new TemplateValidationException("missing_file", path.getFileName().toString());
         }
         if (Files.size(path) > MAX_FILE_BYTES) {
-            throw new IOException("蓝图文件超过 1 MiB");
+            throw new TemplateValidationException("file_size");
         }
         try (var input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
             return NbtIo.readCompressed(input, NbtAccounter.create(MAX_NBT_BYTES));
