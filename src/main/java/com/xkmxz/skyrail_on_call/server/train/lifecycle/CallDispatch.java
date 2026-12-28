@@ -31,6 +31,7 @@ import net.minecraft.world.phys.Vec3;
 
 final class CallDispatch {
     private static final int LOAD_TIMEOUT = 20 * 15;
+    private static final int PREPARATION_TIMEOUT = 20 * 30;
     private static final int CANDIDATE_LOAD_TIMEOUT = 20 * 4;
     private static final int MAX_CHUNKS = 64;
     private static final int MAX_REQUESTS = 8;
@@ -162,7 +163,8 @@ final class CallDispatch {
         private final List<TrainTemplate> formation;
         private final TrainSeries series;
         private final ArrayDeque<Candidate> candidates;
-        private final long deadline;
+        private long loadDeadline;
+        private long preparationStarted = -1;
         private Tickets tickets;
         private long candidateDeadline;
         private boolean obstructed;
@@ -171,6 +173,7 @@ final class CallDispatch {
         private Candidate firstSlowCandidate;
         private final Set<Set<ChunkPos>> slowLoads = new HashSet<>();
         private boolean retryingSlowCandidate;
+        private long nextLoadedCandidateCheck;
 
         Request(ServerLevel level, UUID caller, GlobalPos station, BlockPos stop, TrainPlacement.TrackAnchor anchor,
                 List<TrainTemplate> formation, TrainSeries series, List<Candidate> candidates) {
@@ -184,7 +187,7 @@ final class CallDispatch {
             this.formation = formation;
             this.series = series;
             this.candidates = new ArrayDeque<>(candidates);
-            deadline = level.getServer().overworld().getGameTime() + LOAD_TIMEOUT;
+            loadDeadline = level.getServer().overworld().getGameTime() + LOAD_TIMEOUT;
             tickets = new Tickets(level);
         }
 
@@ -193,12 +196,12 @@ final class CallDispatch {
             if (finished || !active(player)) {
                 return true;
             }
-            if (now >= deadline) {
-                notifyTimeout();
-                return true;
-            }
             if (preparing) {
-                return false;
+                if (now - preparationStarted < PREPARATION_TIMEOUT) return false;
+                LogUtils.getLogger().warn("Carriage preparation timed out in {} at {} after {} ticks (series: {})",
+                    level.dimension().location(), stop, now - preparationStarted, series.id());
+                notifyCaller("call_preparation_timeout");
+                return true;
             }
             while (!candidates.isEmpty()) {
                 Candidate candidate = candidates.getFirst();
@@ -207,12 +210,7 @@ final class CallDispatch {
                     candidates.removeFirst();
                     continue;
                 }
-                Set<ChunkPos> chunks = new LinkedHashSet<>(candidate.approach());
-                placement.route().forEach(pos -> addChunks(chunks, pos, pos, 3));
-                for (var space : placement.spaces()) {
-                    addChunks(chunks, new Vec3(space.minX, space.minY, space.minZ),
-                        new Vec3(space.maxX, space.maxY, space.maxZ), 0);
-                }
+                Set<ChunkPos> chunks = requiredChunks(candidate, placement);
                 if (chunks.size() > MAX_CHUNKS) {
                     candidates.removeFirst();
                     continue;
@@ -226,6 +224,14 @@ final class CallDispatch {
                     candidateDeadline = now + CANDIDATE_LOAD_TIMEOUT;
                 }
                 if (!tickets.ready(chunks)) {
+                    if (now >= nextLoadedCandidateCheck || now >= loadDeadline) {
+                        nextLoadedCandidateCheck = now + CANDIDATE_LOAD_TIMEOUT;
+                        if (prioritizeLoadedCandidate(player)) continue;
+                    }
+                    if (now >= loadDeadline) {
+                        notifyLoadTimeout();
+                        return true;
+                    }
                     if (retryingSlowCandidate || now < candidateDeadline) {
                         return false;
                     }
@@ -243,7 +249,13 @@ final class CallDispatch {
                         formation, () -> TrainPlacement.resolve(level, graph, candidate.start(), formation, layout),
                         station, () -> new JourneyState(stop, axis, 1, level.getServer().overworld().getGameTime(),
                             candidate.arrivalSide()), series, this::complete);
-                    if (!preparing) return false;
+                    if (!preparing) {
+                        notifyCaller("call_busy");
+                        return true;
+                    }
+                    preparationStarted = now;
+                    LogUtils.getLogger().debug("Departure chunks ready in {} at {}; preparing {} carriages (series: {})",
+                        level.dimension().location(), stop, formation.size(), series.id());
                     candidates.removeFirst();
                     return false;
                 }
@@ -259,6 +271,41 @@ final class CallDispatch {
             return true;
         }
 
+        private boolean prioritizeLoadedCandidate(ServerPlayer player) {
+            var remaining = candidates.iterator();
+            remaining.next();
+            while (remaining.hasNext()) {
+                Candidate candidate = remaining.next();
+                if (!tickets.ready(candidate.approach())) continue;
+
+                var placement = TrainPlacement.resolve(level, graph, candidate.start(), formation, layout);
+                if (placement == null) continue;
+
+                var chunks = requiredChunks(candidate, placement);
+                if (chunks.size() > MAX_CHUNKS || !tickets.ready(chunks)) continue;
+
+                String status = TemporaryTrains.checkPlacement(level, placement, TemporaryTrains.probe(player, placement));
+                if ("called".equals(status)) {
+                    remaining.remove();
+                    candidates.addFirst(candidate);
+                    return true;
+                }
+                obstructed |= "obstructed".equals(status);
+                remaining.remove();
+            }
+            return false;
+        }
+
+        private Set<ChunkPos> requiredChunks(Candidate candidate, TrainPlacement placement) {
+            Set<ChunkPos> chunks = new LinkedHashSet<>(candidate.approach());
+            placement.route().forEach(pos -> addChunks(chunks, pos, pos, 3));
+            for (var space : placement.spaces()) {
+                addChunks(chunks, new Vec3(space.minX, space.minY, space.minZ),
+                    new Vec3(space.maxX, space.maxY, space.maxZ), 0);
+            }
+            return chunks;
+        }
+
         private boolean active(ServerPlayer player) {
             return player != null && level.getServer().getPlayerList().getPlayer(caller) == player
                 && player.serverLevel() == level && level.hasChunkAt(station.pos())
@@ -269,6 +316,10 @@ final class CallDispatch {
         private void complete(TemporaryTrains.SpawnResult result) {
             preparing = false;
             if (PENDING.get(station) != this) return;
+            long elapsed = level.getServer().overworld().getGameTime() - preparationStarted;
+            loadDeadline += elapsed;
+            LogUtils.getLogger().debug("Carriage preparation finished in {} at {} after {} ticks: {}",
+                level.dimension().location(), stop, elapsed, result.status());
             if (result.train() != null) {
                 APPROACHING.put(result.train().id, tickets);
                 tickets = new Tickets(level);
@@ -282,9 +333,9 @@ final class CallDispatch {
             }
         }
 
-        private void notifyTimeout() {
+        private void notifyLoadTimeout() {
             var unloaded = tickets.chunks.stream().filter(chunk -> !tickets.ready(chunk)).toList();
-            LogUtils.getLogger().warn("Train dispatch timed out in {} at {} (unready chunks: {})",
+            LogUtils.getLogger().warn("Departure chunk loading timed out in {} at {} (unready chunks: {})",
                 level.dimension().location(), stop, unloaded);
             notifyCaller("call_load_timeout");
         }
