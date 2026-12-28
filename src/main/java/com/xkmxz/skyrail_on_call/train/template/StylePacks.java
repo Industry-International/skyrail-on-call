@@ -118,27 +118,34 @@ final class StylePacks {
             : new StationNameGroup(useStationNames, List.of());
         var blueprints = new LinkedHashMap<String, TrainTemplate>();
         Map<String, TrainSeries> series = new LinkedHashMap<>();
+        BlueprintTemplate.MissingRequiredBlocks firstUnavailable = null;
         for (JsonElement entry : json(zip, "blueprints/series.json").getAsJsonArray("series")) {
             JsonObject definition = entry.getAsJsonObject();
             String id = id(definition.get("id"));
             var formation = new ArrayList<TrainSeries.CarriageRange>();
-            JsonElement head = definition.get("head");
-            formation.add(part(zip, blueprints, "heads", head, 1, 1));
-            if (head.isJsonObject() && head.getAsJsonObject().has("split")) {
-                formation.add(part(zip, blueprints, "heads", head, 1, 1, true));
-            }
-            if (definition.has("carriages")) {
-                for (JsonElement carriage : definition.getAsJsonArray("carriages")) {
-                    int min = carriage.isJsonObject() ? integer(carriage.getAsJsonObject().get("min")) : 1;
-                    int max = carriage.isJsonObject() ? integer(carriage.getAsJsonObject().get("max")) : 1;
-                    if (min < 0 || max < min || max > MAX_CARRIAGES) {
-                        throw new IllegalArgumentException("Invalid carriage range for " + id);
-                    }
-                    formation.add(part(zip, blueprints, "carriages", carriage, min, max));
+            try {
+                JsonElement head = definition.get("head");
+                formation.add(part(zip, blueprints, "heads", head, 1, 1));
+                if (head.isJsonObject() && head.getAsJsonObject().has("split")) {
+                    formation.add(part(zip, blueprints, "heads", head, 1, 1, true));
                 }
-            }
-            if (definition.has("tail")) {
-                formation.add(part(zip, blueprints, "tails", definition.get("tail"), 1, 1));
+                if (definition.has("carriages")) {
+                    for (JsonElement carriage : definition.getAsJsonArray("carriages")) {
+                        int min = carriage.isJsonObject() ? integer(carriage.getAsJsonObject().get("min")) : 1;
+                        int max = carriage.isJsonObject() ? integer(carriage.getAsJsonObject().get("max")) : 1;
+                        if (min < 0 || max < min || max > MAX_CARRIAGES) {
+                            throw new IllegalArgumentException("Invalid carriage range for " + id);
+                        }
+                        formation.add(part(zip, blueprints, "carriages", carriage, min, max));
+                    }
+                }
+                if (definition.has("tail")) {
+                    formation.add(part(zip, blueprints, "tails", definition.get("tail"), 1, 1));
+                }
+            } catch (BlueprintTemplate.MissingRequiredBlocks error) {
+                LogUtils.getLogger().warn("Train series {}:{} is unavailable: {}", pack, id, error.getMessage());
+                if (firstUnavailable == null) firstUnavailable = error;
+                continue;
             }
             if (formation.stream().mapToInt(TrainSeries.CarriageRange::max).sum() > MAX_CARRIAGES) {
                 throw new IllegalArgumentException("Series " + id + " exceeds " + MAX_CARRIAGES + " carriages");
@@ -162,6 +169,7 @@ final class StylePacks {
             }
         }
         if (series.isEmpty()) {
+            if (firstUnavailable != null) throw firstUnavailable;
             throw new IllegalArgumentException("No train series declared");
         }
         return new Catalog(series, Map.of(pack, Map.copyOf(languages)),
@@ -280,6 +288,8 @@ final class StylePacks {
                     });
                 }
                 template = BlueprintTemplate.read(id, root, front, folder.equals("heads") && !tender, true).template();
+            } catch (BlueprintTemplate.MissingRequiredBlocks error) {
+                throw error;
             } catch (IOException | RuntimeException error) {
                 throw new IOException(path + ": " + error.getMessage(), error);
             }

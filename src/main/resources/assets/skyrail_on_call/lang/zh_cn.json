@@ -88,6 +88,7 @@
   "skyrail_on_call.template.error.body_bounds": "车身方块超出单节模板范围或包含车内铁轨：%s",
   "skyrail_on_call.template.error.body_size": "车身最多支持 %s 个方块",
   "skyrail_on_call.template.error.coordinates": "结构坐标须包含三个整数",
+  "skyrail_on_call.template.error.missing_required_blocks": "缺少组装所需的部件。请检查未注册的方块：%s",
   "skyrail_on_call.template.error.missing_block": "蓝图包含当前未安装的方块：%s",
   "skyrail_on_call.template.error.block_property": "蓝图方块 %s 的属性 %s 无效",
   "skyrail_on_call.template.error.filename": "文件名须为小写模板 ID，可带 .nbt 后缀，default 为内置模板保留",

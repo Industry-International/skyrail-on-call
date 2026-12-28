@@ -88,6 +88,7 @@
   "skyrail_on_call.template.error.body_bounds": "Block at %s is outside the single-carriage bounds or is track inside the carriage.",
   "skyrail_on_call.template.error.body_size": "The carriage body can contain up to %s blocks.",
   "skyrail_on_call.template.error.coordinates": "Structure coordinates must contain three integers.",
+  "skyrail_on_call.template.error.missing_required_blocks": "Required carriage parts are unavailable. Check these missing blocks: %s",
   "skyrail_on_call.template.error.missing_block": "The schematic contains a block that is unavailable: %s.",
   "skyrail_on_call.template.error.block_property": "Block %s has an invalid schematic property: %s.",
   "skyrail_on_call.template.error.filename": "Use a lowercase template ID with an optional .nbt extension. The ID default is reserved.",

@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.train.template;
 
+import com.mojang.logging.LogUtils;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.contraptions.actors.seat.SeatBlock;
 import com.simibubi.create.content.trains.bogey.AbstractBogeyBlock;
@@ -28,6 +29,12 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 final class BlueprintTemplate {
     private record Part(BlockPos pos, BlockState state, CompoundTag entry) {}
 
+    static final class MissingRequiredBlocks extends IllegalArgumentException {
+        MissingRequiredBlocks(Set<ResourceLocation> missing) {
+            super(invalid("missing_required_blocks", missing.toString()).getMessage());
+        }
+    }
+
     static TrainTemplates.Preview read(String name, CompoundTag root, Direction requestedFront) {
         return read(name, root, requestedFront, true, false);
     }
@@ -50,11 +57,21 @@ final class BlueprintTemplate {
 
         ListTag resolvedPalette = new ListTag();
         List<BlockState> states = new ArrayList<>(palette.size());
+        List<ResourceLocation> blockIds = new ArrayList<>(palette.size());
+        Set<ResourceLocation> missing = new LinkedHashSet<>();
         for (Tag tag : palette) {
             CompoundTag raw = (CompoundTag) tag;
-            BlockState state = blockState(raw);
+            ResourceLocation id = ResourceLocation.tryParse(raw.getString("Name"));
+            if (id == null) throw invalid("missing_block", raw.getString("Name"));
+            if (id.equals(ResourceLocation.withDefaultNamespace("grass"))) {
+                id = ResourceLocation.withDefaultNamespace("short_grass");
+                raw = raw.copy();
+                raw.putString("Name", id.toString());
+            }
+            blockIds.add(id);
+            BlockState state = BuiltInRegistries.BLOCK.containsKey(id) ? blockState(raw, id) : null;
             states.add(state);
-            resolvedPalette.add(NbtUtils.writeBlockState(state));
+            resolvedPalette.add(NbtUtils.writeBlockState(state == null ? Blocks.AIR.defaultBlockState() : state));
         }
         List<Part> parts = new ArrayList<>();
         List<BlockPos> bogeys = new ArrayList<>(2);
@@ -72,6 +89,11 @@ final class BlueprintTemplate {
                 throw invalid("state_index", pos.toShortString());
             }
             BlockState state = states.get(index);
+            if (state == null) {
+                if (!stylePack) throw invalid("missing_block", blockIds.get(index).toString());
+                missing.add(blockIds.get(index));
+                continue;
+            }
             if (state.isAir() || state.is(Blocks.STRUCTURE_VOID)) {
                 continue;
             }
@@ -86,6 +108,7 @@ final class BlueprintTemplate {
             }
             parts.add(new Part(pos, state, entry));
         }
+        if (bogeys.size() < 2 && !missing.isEmpty()) throw new MissingRequiredBlocks(missing);
         if (bogeys.size() != 2) {
             throw invalid("bogey_count", bogeys.size());
         }
@@ -122,6 +145,7 @@ final class BlueprintTemplate {
             }
         }
         if (head && (seats == 0 || fronts.isEmpty())) {
+            if (!missing.isEmpty()) throw new MissingRequiredBlocks(missing);
             throw invalid("required_parts");
         }
         Direction front = requestedFront;
@@ -132,6 +156,10 @@ final class BlueprintTemplate {
             front = fronts.isEmpty() ? Direction.get(Direction.AxisDirection.POSITIVE, axis) : fronts.iterator().next();
         } else if (front.getAxis() != axis || (head && !fronts.contains(front))) {
             throw invalid("missing_controls");
+        }
+
+        if (!missing.isEmpty()) {
+            LogUtils.getLogger().warn("Train blueprint {} has missing blocks; their positions are left empty: {}", name, missing);
         }
 
         BlockPos anchor = first.relative(front, spacing).equals(second) ? second : first;
@@ -153,15 +181,12 @@ final class BlueprintTemplate {
         for (Part part : parts) {
             BlockPos pos = part.pos().subtract(anchor).rotate(rotation);
             BlockState state = part.state();
-            if (state.getBlock() instanceof ITrackBlock && pos.getY() < 0) {
+            if (pos.getY() < 0 && (state.getBlock() instanceof ITrackBlock
+                || AllBlocks.TRACK_STATION.has(state) || state.is(Blocks.SHORT_GRASS))) {
                 continue;
             }
             CompoundTag entry = part.entry();
             if (state.getBlock() instanceof AbstractBogeyBlock<?> bogey) {
-                if (isPhysicsBogey(palette.getCompound(entry.getInt("state")))) {
-                    entry = entry.copy();
-                    entry.remove("nbt");
-                }
                 trucks.put(pos, new TrainTemplate.Bogey(bogey, entry.getCompound("nbt").getCompound("BogeyData")));
             }
             carriageBlocks.add(entry);
@@ -199,23 +224,7 @@ final class BlueprintTemplate {
         return new BlockPos(list.getInt(0), list.getInt(1), list.getInt(2));
     }
 
-    private static boolean isPhysicsBogey(CompoundTag tag) {
-        return "simurail:physics_bogey".equals(tag.getString("Name"));
-    }
-
-    private static BlockState blockState(CompoundTag tag) {
-        if (isPhysicsBogey(tag)) {
-            CompoundTag properties = tag.getCompound("Properties");
-            Direction facing = Direction.byName(properties.getString("facing"));
-            if (facing == null || !facing.getAxis().isHorizontal() || "true".equals(properties.getString("inverted"))) {
-                throw invalid("bogey_type", tag.getString("Name"));
-            }
-            return AllBlocks.SMALL_BOGEY.getDefaultState().setValue(AbstractBogeyBlock.AXIS, facing.getAxis());
-        }
-        ResourceLocation id = ResourceLocation.tryParse(tag.getString("Name"));
-        if (id == null || !BuiltInRegistries.BLOCK.containsKey(id)) {
-            throw invalid("missing_block", tag.getString("Name"));
-        }
+    private static BlockState blockState(CompoundTag tag, ResourceLocation id) {
         BlockState state = NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), tag);
         CompoundTag properties = tag.getCompound("Properties");
         CompoundTag resolved = NbtUtils.writeBlockState(state).getCompound("Properties");
