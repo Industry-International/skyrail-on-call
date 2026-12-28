@@ -33,6 +33,7 @@ public final class TrainTemplates {
     private static final String RESOURCE_DIRECTORY = "/data/" + Skyrail_on_call.ID + "/train_templates/";
     private static final String EXAMPLE_PACK = "cloud_shuttle.zip";
     private static final String CAT_TRAIN_PACK = "cat_train.zip";
+    private static final String LAOKUN_WHITE_PACK = "laokun_white.zip";
     private static final String DEFAULT_BLUEPRINT = "blueprints/heads/shuttle_head.nbt";
     private static final String FRONT_TAG = "SkyrailFront";
     private static final long MAX_FILE_BYTES = 1024 * 1024;
@@ -55,6 +56,7 @@ public final class TrainTemplates {
         installBundled(importedDirectory().resolve(DEFAULT_ID + EXTENSION), EXAMPLE_PACK, DEFAULT_BLUEPRINT);
         installBundled(stylePackDirectory().resolve(EXAMPLE_PACK), EXAMPLE_PACK, null);
         installBundled(stylePackDirectory().resolve(CAT_TRAIN_PACK), CAT_TRAIN_PACK, null);
+        installBundled(stylePackDirectory().resolve(LAOKUN_WHITE_PACK), LAOKUN_WHITE_PACK, null);
     }
 
     public static Path stylePackDirectory() {

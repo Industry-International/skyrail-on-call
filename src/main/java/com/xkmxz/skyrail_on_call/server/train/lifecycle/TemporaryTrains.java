@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 import net.createmod.catnip.platform.CatnipServices;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
@@ -102,6 +103,10 @@ public final class TemporaryTrains {
     private record SpawnPoint(TrackGraph graph, TravellingPoint point, double distanceSquared) {}
 
     public static String spawnNearest(ServerPlayer player, int radius) {
+        return spawnNearest(player, radius, TrainTemplates::selected);
+    }
+
+    public static String spawnNearest(ServerPlayer player, int radius, Supplier<TrainSeries> selectSeries) {
         ServerLevel level = player.serverLevel();
         Vec3 center = player.position();
         radius = Math.clamp(radius, 1, MAX_SPAWN_RADIUS);
@@ -118,7 +123,7 @@ public final class TemporaryTrains {
             return "command.no_track";
         }
         points.sort(Comparator.comparingDouble(SpawnPoint::distanceSquared));
-        TrainSeries series = TrainTemplates.selected();
+        TrainSeries series = selectSeries.get();
         if (series == null) {
             return "invalid_template";
         }

@@ -10,13 +10,16 @@ import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
 import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -57,7 +60,19 @@ public final class CallSignCommands {
                 .requires(source -> source.hasPermission(2))
                 .executes(context -> spawn(context.getSource(), TemporaryTrains.MAX_SPAWN_RADIUS))
                 .then(Commands.argument("radius", IntegerArgumentType.integer(1, TemporaryTrains.MAX_SPAWN_RADIUS))
-                    .executes(context -> spawn(context.getSource(), IntegerArgumentType.getInteger(context, "radius")))))
+                    .executes(context -> spawn(context.getSource(), IntegerArgumentType.getInteger(context, "radius"))))
+                .then(Commands.literal("pack").then(Commands.argument("pack", StringArgumentType.word())
+                    .suggests((context, builder) -> SharedSuggestionProvider.suggest(TrainTemplates.seriesIds().stream()
+                        .map(id -> id.substring(0, id.indexOf(':'))).distinct(), builder))
+                    .executes(context -> spawnFromPack(context.getSource(), StringArgumentType.getString(context, "pack")))
+                    .then(Commands.argument("series", StringArgumentType.word())
+                        .suggests((context, builder) -> {
+                            String pack = StringArgumentType.getString(context, "pack");
+                            return SharedSuggestionProvider.suggest(seriesInPack(pack).stream()
+                                .map(id -> id.substring(pack.length() + 1)), builder);
+                        })
+                        .executes(context -> spawnSeries(context.getSource(), StringArgumentType.getString(context, "pack")
+                            + ":" + StringArgumentType.getString(context, "series")))))))
             .then(Commands.literal("query")
                 .requires(source -> source.hasPermission(2))
                 .then(Commands.literal("train")
@@ -85,6 +100,7 @@ public final class CallSignCommands {
         }
         if (skyrail.getChild("spawn").canUse(source) && source.getEntity() instanceof ServerPlayer) {
             sendHelp(source, "spawn", "/skyrail spawn [radius]", TemporaryTrains.MAX_SPAWN_RADIUS);
+            sendHelp(source, "spawn_pack", "/skyrail spawn pack <pack_id> [series_id]", TemporaryTrains.MAX_SPAWN_RADIUS);
         }
         if (skyrail.getChild("clear").canUse(source)) {
             sendHelp(source, "clear", "/skyrail clear <radius>");
@@ -135,9 +151,38 @@ public final class CallSignCommands {
     }
 
     private static int spawn(CommandSourceStack source, int radius) throws CommandSyntaxException {
-        String result = TemporaryTrains.spawnNearest(source.getPlayerOrException(), radius);
+        return sendSpawnResult(source, TemporaryTrains.spawnNearest(source.getPlayerOrException(), radius),
+            Component.translatable("skyrail_on_call.command.spawned"));
+    }
+
+    private static List<String> seriesInPack(String pack) {
+        String prefix = pack + ":";
+        return TrainTemplates.seriesIds().stream().filter(id -> id.startsWith(prefix)).toList();
+    }
+
+    private static int spawnFromPack(CommandSourceStack source, String pack) throws CommandSyntaxException {
+        List<String> ids = seriesInPack(pack);
+        if (ids.isEmpty()) {
+            source.sendFailure(Component.translatable("skyrail_on_call.command.spawn_unknown_pack", pack));
+            return 0;
+        }
+        return spawnSeries(source, ids.get(ThreadLocalRandom.current().nextInt(ids.size())));
+    }
+
+    private static int spawnSeries(CommandSourceStack source, String id) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        TrainSeries series = TrainTemplates.series(id);
+        if (series == null) {
+            source.sendFailure(Component.translatable("skyrail_on_call.template.unknown_series", id));
+            return 0;
+        }
+        String result = TemporaryTrains.spawnNearest(player, TemporaryTrains.MAX_SPAWN_RADIUS, () -> series);
+        return sendSpawnResult(source, result, Component.translatable("skyrail_on_call.command.spawned_series", series.label(), id));
+    }
+
+    private static int sendSpawnResult(CommandSourceStack source, String result, Component success) {
         if ("called".equals(result)) {
-            source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.spawned"), true);
+            source.sendSuccess(() -> success, true);
             return 1;
         }
         source.sendFailure(Component.translatable("skyrail_on_call." + result));
