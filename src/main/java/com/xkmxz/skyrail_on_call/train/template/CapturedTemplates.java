@@ -131,10 +131,20 @@ public final class CapturedTemplates {
     }
 
     public static synchronized String save(String id, String name, List<Part> parts) throws IOException {
+        return save(id, name, parts, "");
+    }
+
+    public static synchronized String save(String id, String name, List<Part> parts, String pack) throws IOException {
         if (!StylePackDraft.validId(id) || parts.size() < 2 || parts.size() > StylePackDraft.MAX_CARRIAGES) {
             throw new IllegalArgumentException("Invalid captured train series");
         }
-        var draft = temporaryDraft();
+        boolean temporary = pack.isEmpty();
+        Path archive = temporary ? null : TrainTemplates.stylePackSources().get(pack);
+        if (!temporary && (archive == null || !Files.isRegularFile(archive, LinkOption.NOFOLLOW_LINKS))) {
+            throw new TemplateValidationException("missing_file", pack);
+        }
+        var draft = temporary ? temporaryDraft() : StylePackDraft.open(archive);
+        if (!temporary && !pack.equals(draft.id())) throw new IOException("Style pack ID changed: " + archive);
         requireAvailable(draft, id);
         var series = new JsonObject();
         series.addProperty("id", id);
@@ -169,9 +179,13 @@ public final class CapturedTemplates {
         for (String locale : List.of("en_us", "zh_cn")) {
             draft.translation(locale, seriesKey(draft, id), name);
         }
-        draft.writeDirectory(TrainTemplates.importedDirectory());
-        TrainTemplates.reloadStylePacks();
-        return TEMPORARY_PACK + ":" + id;
+        if (temporary) {
+            draft.writeDirectory(TrainTemplates.importedDirectory());
+            TrainTemplates.reloadStylePacks();
+        } else {
+            draft.write(archive, true, true);
+        }
+        return draft.id() + ":" + id;
     }
 
     public static synchronized String transfer(String id, String pack, boolean append) throws IOException {

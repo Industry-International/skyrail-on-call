@@ -19,6 +19,7 @@ import org.lwjgl.glfw.GLFW;
 final class TrainCaptureScreen extends AbstractContainerScreen<TrainCaptureMenu> {
     private static final int ROWS = 5;
     private int page;
+    private int destination;
     private boolean choosingAgain;
     private EditBox idField;
     private String id = "";
@@ -55,9 +56,17 @@ final class TrainCaptureScreen extends AbstractContainerScreen<TrainCaptureMenu>
         if (!choosing && menu.ready()) {
             boolean single = menu.count() == 1;
             Component fieldLabel = label(single ? "schematic_name" : "id");
+            var packs = java.util.List.copyOf(menu.destinations().keySet());
+            String pack = single || destination == 0 ? "" : packs.get(destination - 1);
             if (!single) {
-                addRenderableOnly(new net.minecraft.client.gui.components.StringWidget(leftPos + 10, topPos + 155,
-                    260, 16, label("temporary_pack"), font).alignLeft());
+                Component target = pack.isEmpty() ? label("temporary_pack")
+                    : TrainCapture.label("append_pack", menu.destinations().get(pack));
+                var selector = button(10, 155, 260, target, () -> {
+                    destination = (destination + 1) % (packs.size() + 1);
+                    rebuildWidgets();
+                });
+                selector.active = !packs.isEmpty();
+                selector.setTooltip(Tooltip.create(target));
             }
             idField = new EditBox(font, leftPos + (single ? 10 : 131), topPos + (single ? 155 : 181),
                 single ? 260 : 79, 16, fieldLabel);
@@ -65,7 +74,7 @@ final class TrainCaptureScreen extends AbstractContainerScreen<TrainCaptureMenu>
             idField.setSuggestion(id.isEmpty() ? fieldLabel.getString() : null);
             idField.setValue(id);
             addRenderableWidget(idField);
-            var save = button(215, 181, 55, label("save"), () -> send(-1, id, ""));
+            var save = button(215, 181, 55, label("save"), () -> send(-1, id, pack));
             save.color = AMBER;
             save.active = !id.isBlank();
             idField.setResponder(value -> {
