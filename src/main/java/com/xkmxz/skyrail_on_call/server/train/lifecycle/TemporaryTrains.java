@@ -78,7 +78,7 @@ public final class TemporaryTrains {
         String failure = "no_platform_track";
         for (BlockPos candidate : nearbyTracks(level, Vec3.atCenterOf(signPos), 8)) {
             String result = CallDispatch.queue(level, caller, station, candidate, formation, series);
-            if ("preparing_call".equals(result) || "call_busy".equals(result)) {
+            if ("preparing_call".equals(result) || "call_busy".equals(result) || "already_called".equals(result)) {
                 return result;
             }
             if (!"invalid_track".equals(result)) {

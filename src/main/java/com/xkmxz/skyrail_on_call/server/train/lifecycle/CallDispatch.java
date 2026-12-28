@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.Create;
+import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
@@ -49,9 +50,16 @@ final class CallDispatch {
 
     static String queue(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos stop,
                         List<TrainTemplate> formation, TrainSeries series) {
+        if (PENDING.values().stream().anyMatch(request ->
+            request.station.dimension().equals(level.dimension()) && request.stop.equals(stop))) {
+            return "already_called";
+        }
         var anchor = TrainPlacement.trackAnchor(level, stop);
         if (anchor == null) {
             return "invalid_track";
+        }
+        if (stopOccupied(level, stop, anchor.point().getPosition(anchor.graph()))) {
+            return "already_called";
         }
         if (PENDING.size() + APPROACHING.size() >= MAX_REQUESTS) {
             return "call_busy";
@@ -64,6 +72,42 @@ final class CallDispatch {
         PENDING.put(station, new Request(level, caller.getUUID(), station, stop, anchor,
             formation, series, candidates));
         return "preparing_call";
+    }
+
+    private static boolean stopOccupied(ServerLevel level, BlockPos stop, Vec3 position) {
+        for (Train train : Create.RAILWAYS.trains.values()) {
+            if (train.invalid) {
+                continue;
+            }
+            var data = TemporaryTrains.data(train);
+            var station = data.skyrail$station();
+            var journey = data.skyrail$journey();
+            if (station != null && station.dimension().equals(level.dimension()) && journey != null
+                && journey.phase() == JourneyState.Phase.APPROACH && journey.stop().equals(stop)) {
+                return true;
+            }
+            // 使用车轮位置判断停车点占用，列车驶离后即可再次叫车。
+            for (var carriage : train.carriages) {
+                var leading = carriage.getLeadingPoint();
+                var trailing = carriage.getTrailingPoint();
+                if (leading.edge == null || trailing.edge == null
+                    || !level.dimension().equals(leading.node1.getLocation().getDimension())
+                    || !level.dimension().equals(trailing.node1.getLocation().getDimension())) {
+                    continue;
+                }
+                Vec3 from = leading.getPosition(train.graph);
+                Vec3 span = trailing.getPosition(train.graph).subtract(from);
+                double length = span.length();
+                if (length > 0) {
+                    Vec3 axis = span.scale(1 / length);
+                    double offset = Math.clamp(position.subtract(from).dot(axis), -0.5, length + 0.5);
+                    if (from.add(axis.scale(offset)).distanceToSqr(position) <= 0.25) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static List<Candidate> candidates(ServerLevel level, TrainPlacement.TrackAnchor anchor) {
@@ -194,6 +238,15 @@ final class CallDispatch {
         boolean tick(long now) {
             ServerPlayer player = level.getServer().getPlayerList().getPlayer(caller);
             if (finished || !active(player)) {
+                return true;
+            }
+            var anchor = TrainPlacement.trackAnchor(level, stop);
+            if (anchor == null || anchor.graph() != graph) {
+                notifyCaller("invalid_track");
+                return true;
+            }
+            if (stopOccupied(level, stop, anchor.point().getPosition(graph))) {
+                notifyCaller("already_called");
                 return true;
             }
             if (preparing) {
