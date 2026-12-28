@@ -77,7 +77,7 @@ public final class StylePackDraft {
     }
 
     void writeDirectory(Path target) throws IOException {
-        var entries = entries(definitions);
+        var entries = entries();
         validate(entries);
         Files.createDirectories(target.getParent());
         Path stage = Files.createTempDirectory(target.getParent(), ".capture-");
@@ -274,7 +274,7 @@ public final class StylePackDraft {
     }
 
     public void write(Path target, boolean replace, boolean install) throws IOException {
-        var entries = entries(definitions);
+        var entries = entries();
         validate(entries);
         Files.createDirectories(target.toAbsolutePath().getParent());
         Path stage = Files.createTempFile(target.toAbsolutePath().getParent(), "train-pack-", ".tmp");
@@ -294,6 +294,8 @@ public final class StylePackDraft {
             Files.deleteIfExists(stage);
         }
     }
+
+    Map<String, byte[]> entries() { return entries(definitions); }
 
     private Map<String, byte[]> entries(JsonObject series) {
         var entries = new LinkedHashMap<>(files);

@@ -1,7 +1,9 @@
 package com.xkmxz.skyrail_on_call.train.template;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.simibubi.create.foundation.utility.CreatePaths;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -10,10 +12,12 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -30,6 +34,40 @@ public final class CapturedTemplates {
     public static final String TEMPORARY_PACK = "temporary";
 
     public record Part(CompoundTag blueprint, Direction front) {}
+
+    public static final class TemporaryEdit {
+        private final StylePackDraft draft;
+        private Map<String, byte[]> original;
+
+        private TemporaryEdit(StylePackDraft draft) {
+            this.draft = draft;
+            original = draft.entries();
+        }
+
+        public StylePackDraft draft() { return draft; }
+
+        public void save() throws IOException {
+            synchronized (CapturedTemplates.class) {
+                synchronized (TrainTemplates.class) {
+                    Path target = TrainTemplates.importedDirectory();
+                    var current = StylePackDraft.openDirectory(target).entries();
+                    if (!original.keySet().equals(current.keySet()) || original.entrySet().stream()
+                        .anyMatch(entry -> !Arrays.equals(entry.getValue(), current.get(entry.getKey())))) {
+                        throw new TemplateValidationException("temporary_changed");
+                    }
+                    draft.writeDirectory(target);
+                    original = draft.entries();
+                    TrainTemplates.reloadStylePacks();
+                }
+            }
+        }
+    }
+
+    public static synchronized TemporaryEdit editTemporary() throws IOException {
+        synchronized (TrainTemplates.class) {
+            return new TemporaryEdit(temporaryDraft());
+        }
+    }
 
     public static Part capture(Collection<StructureBlockInfo> body, ListTag entities, Direction front,
                                boolean head, boolean stylePack) {
@@ -213,11 +251,16 @@ public final class CapturedTemplates {
         requireAvailable(target, id);
         var copy = definition.deepCopy();
         var copied = new LinkedHashMap<String, String>();
-        copyPart(source, target, "heads", copy.getAsJsonObject("head"), copied);
-        for (var part : copy.getAsJsonArray("carriages")) {
-            copyPart(source, target, "carriages", part.getAsJsonObject(), copied);
+        copy.add("head", copyPart(source, target, "heads", copy.get("head"), copied));
+        if (copy.has("carriages")) {
+            var carriages = copy.getAsJsonArray("carriages");
+            for (int index = 0; index < carriages.size(); index++) {
+                carriages.set(index, copyPart(source, target, "carriages", carriages.get(index), copied));
+            }
         }
-        copyPart(source, target, "tails", copy.getAsJsonObject("tail"), copied);
+        if (copy.has("tail")) {
+            copy.add("tail", copyPart(source, target, "tails", copy.get("tail"), copied));
+        }
         target.series().add(copy);
         for (String locale : List.of("en_us", "zh_cn")) {
             String name = source.translation(locale, seriesKey(source, id));
@@ -241,8 +284,8 @@ public final class CapturedTemplates {
         return pack + ":" + id;
     }
 
-    private static void copyPart(StylePackDraft source, StylePackDraft target, String folder,
-                                 JsonObject part, LinkedHashMap<String, String> copied) throws IOException {
+    private static JsonElement copyPart(StylePackDraft source, StylePackDraft target, String folder,
+                                        JsonElement part, LinkedHashMap<String, String> copied) throws IOException {
         String id = StylePackDraft.blueprint(part);
         String path = folder + "/" + id;
         String destination = copied.get(path);
@@ -257,7 +300,9 @@ public final class CapturedTemplates {
             target.putBlueprint(folder, destination, source.blueprintBytes(folder, id));
             copied.put(path, destination);
         }
-        part.addProperty("blueprint", destination);
+        if (!part.isJsonObject()) return new JsonPrimitive(destination);
+        part.getAsJsonObject().addProperty("blueprint", destination);
+        return part;
     }
 
     private static StylePackDraft temporaryDraft() throws IOException {

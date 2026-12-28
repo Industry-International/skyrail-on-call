@@ -3,6 +3,8 @@
   "skyrail_on_call.config_screen.template_editor_summary": "Edit formations, export ZIPs, and edit NBT",
   "skyrail_on_call.config_screen.template_editor_source": "Style pack ZIP / single-car NBT",
   "skyrail_on_call.config_screen.editor_pack": "Edit and export style packs",
+  "skyrail_on_call.config_screen.editor_installed_packs": "Installed style packs",
+  "skyrail_on_call.template.error.temporary_changed": "The temporary style pack changed while you were editing. Reopen it from the list before editing again.",
   "skyrail_on_call.config_screen.editor_nbt": "Edit single-car NBT",
   "skyrail_on_call.config_screen.editor_live": "Live preview",
   "skyrail_on_call.config_screen.editor_error": "Validation failed: %s",

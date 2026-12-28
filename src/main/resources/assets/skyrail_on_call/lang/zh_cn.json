@@ -3,6 +3,8 @@
   "skyrail_on_call.config_screen.template_editor_summary": "编辑编组、导出 ZIP 和修改单节蓝图",
   "skyrail_on_call.config_screen.template_editor_source": "风格包 ZIP / 单节 NBT",
   "skyrail_on_call.config_screen.editor_pack": "风格包编辑与导出",
+  "skyrail_on_call.config_screen.editor_installed_packs": "已安装风格包",
+  "skyrail_on_call.template.error.temporary_changed": "临时风格包在编辑期间已更改，请从列表重新打开后再编辑",
   "skyrail_on_call.config_screen.editor_nbt": "单节 NBT 编辑",
   "skyrail_on_call.config_screen.editor_live": "实时预览",
   "skyrail_on_call.config_screen.editor_error": "校验失败：%s",

@@ -8,6 +8,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.xkmxz.skyrail_on_call.train.state.ClaimCost;
 import com.xkmxz.skyrail_on_call.train.template.BlueprintClaimCosts;
+import com.xkmxz.skyrail_on_call.train.template.CapturedTemplates;
 import com.xkmxz.skyrail_on_call.train.template.StylePackDraft;
 import com.xkmxz.skyrail_on_call.train.template.TemplateValidationException;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
@@ -16,6 +17,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -277,6 +280,7 @@ final class ConfigTemplateEditor {
 
     private final class PackEditor {
         private StylePackDraft draft;
+        private CapturedTemplates.TemporaryEdit temporaryEdit;
         private Path installedSource;
         private int selected, installedOffset, seriesOffset, partsOffset;
         private String newId = "", mode = "";
@@ -309,14 +313,23 @@ final class ConfigTemplateEditor {
         private void packList() {
             panel(96, 113);
             panel(214, 203);
-            caption("packs", 219, 62, 193);
+            caption("editor_installed_packs", 219, 62, 193);
             try {
-                var paths = StylePackDraft.installed();
+                Path temporary = TrainTemplates.importedDirectory();
+                var paths = new ArrayList<Path>();
+                if (Files.isRegularFile(temporary.resolve("pack.json"), LinkOption.NOFOLLOW_LINKS)) paths.add(temporary);
+                paths.addAll(StylePackDraft.installed());
+                var packIds = new HashMap<Path, String>();
+                TrainTemplates.stylePackSources().forEach((id, path) -> packIds.put(path.toAbsolutePath().normalize(), id));
                 installedOffset = Math.clamp(installedOffset, 0, Math.max(0, paths.size() - 7));
                 for (int i = installedOffset; i < Math.min(paths.size(), installedOffset + 7); i++) {
                     var path = paths.get(i);
-                    screen.button(219, 77 + (i - installedOffset) * 18, 193, Component.literal(path.getFileName().toString()),
-                        BRONZE, () -> open(path)).describe(Component.literal(path.getFileName().toString()));
+                    boolean isTemporary = path.equals(temporary);
+                    var file = Component.literal(path.getFileName() + (isTemporary ? "/" : ""));
+                    String id = isTemporary ? CapturedTemplates.TEMPORARY_PACK : packIds.get(path.toAbsolutePath().normalize());
+                    Component title = id == null ? file : TrainTemplates.packLabel(id);
+                    screen.button(219, 77 + (i - installedOffset) * 18, 193, title, BRONZE,
+                        () -> { if (isTemporary) openTemporary(); else open(path); }).describe(file);
                 }
                 arrows(219, 208, installedOffset, paths.size(), 7, value -> { installedOffset = value; screen.redraw(); });
             } catch (IOException failure) {
@@ -325,8 +338,12 @@ final class ConfigTemplateEditor {
             caption("editor_new_pack", 101, 62, 103);
             screen.field(101, 78, 103, label("editor_new_id"), newId, 64, value -> newId = value);
             button(101, 99, 103, "editor_new_pack", AMBER, () -> {
-                if (!StylePackDraft.validId(newId.strip())) { screen.message(label("editor_invalid_id")); return; }
-                load(StylePackDraft.create(newId.strip()), null);
+                String id = newId.strip();
+                if (!StylePackDraft.validId(id) || CapturedTemplates.TEMPORARY_PACK.equals(id)) {
+                    screen.message(label("editor_invalid_id"));
+                    return;
+                }
+                load(StylePackDraft.create(id), null, null);
             });
             button(101, 125, 103, "editor_open_zip", BRONZE, () -> screen.chooseFile(label("editor_open_zip"), "zip", null, this::open));
             if (draft != null) button(101, 150, 103, "editor_resume", BRONZE, () -> go(""));
@@ -337,14 +354,24 @@ final class ConfigTemplateEditor {
             try {
                 Path absolute = path.toAbsolutePath().normalize();
                 Path directory = TrainTemplates.stylePackDirectory().toAbsolutePath().normalize();
-                load(StylePackDraft.open(path), directory.equals(absolute.getParent()) ? absolute : null);
+                load(StylePackDraft.open(path), directory.equals(absolute.getParent()) ? absolute : null, null);
             }
             catch (IOException | RuntimeException failure) { error(failure); }
         }
 
-        private void load(StylePackDraft value, Path installedSource) {
+        private void openTemporary() {
+            try {
+                var edit = CapturedTemplates.editTemporary();
+                load(edit.draft(), null, edit);
+            } catch (IOException | RuntimeException failure) {
+                error(failure);
+            }
+        }
+
+        private void load(StylePackDraft value, Path installedSource, CapturedTemplates.TemporaryEdit temporaryEdit) {
             draft = value;
             this.installedSource = installedSource;
+            this.temporaryEdit = temporaryEdit;
             selected = seriesOffset = partsOffset = 0;
             loadFee();
             go("");
@@ -717,16 +744,37 @@ final class ConfigTemplateEditor {
         }
 
         private void apply() {
+            if (temporaryEdit != null) {
+                confirm(label("editor_replace_confirm", TrainTemplates.packLabel(CapturedTemplates.TEMPORARY_PACK)), () -> {
+                    try {
+                        saveSelectedFee();
+                        temporaryEdit.save();
+                        screen.refreshChoices();
+                        screen.message(label("editor_applied"));
+                    } catch (IOException | RuntimeException failure) {
+                        error(failure);
+                    }
+                });
+                return;
+            }
+            if (CapturedTemplates.TEMPORARY_PACK.equals(draft.id())) {
+                screen.message(label("editor_invalid_id"));
+                return;
+            }
             try { write(draft.installedTarget(), true); }
             catch (IOException | RuntimeException failure) { error(failure); }
+        }
+
+        private void saveSelectedFee() {
+            var current = current();
+            if (current != null) draft.series().set(selected, seriesWithFee(current));
         }
 
         private void write(Path path, boolean install) {
             boolean exists = Files.exists(path, LinkOption.NOFOLLOW_LINKS);
             Runnable save = () -> {
                 try {
-                    var current = current();
-                    if (current != null) draft.series().set(selected, seriesWithFee(current));
+                    saveSelectedFee();
                     if (installedSource != null && Files.isRegularFile(installedSource, LinkOption.NOFOLLOW_LINKS)) {
                         draft.refreshStationNames(installedSource);
                     }
