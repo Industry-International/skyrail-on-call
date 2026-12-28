@@ -173,7 +173,11 @@ public final class CallSignCommands {
         ServerPlayer player = source.getPlayerOrException();
         TrainSeries series = TrainTemplates.series(id);
         if (series == null) {
-            source.sendFailure(Component.translatable("skyrail_on_call.template.unknown_series", id));
+            var missing = TrainTemplates.requiredMods(id).stream().filter(mod -> !mod.installed())
+                .map(mod -> mod.name() + " (" + mod.id() + ")").toList();
+            source.sendFailure(missing.isEmpty()
+                ? Component.translatable("skyrail_on_call.template.unknown_series", id)
+                : Component.translatable("skyrail_on_call.template.missing_required_mods", String.join(", ", missing)));
             return 0;
         }
         return queueSpawn(source, player, TemporaryTrains.MAX_SPAWN_RADIUS, () -> series,

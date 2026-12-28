@@ -129,6 +129,26 @@ public final class TrainTemplates {
         return stylePacks().missingBlocks();
     }
 
+    public static List<RequiredMod> requiredMods(String series) {
+        return stylePacks().requiredMods().getOrDefault(series, List.of());
+    }
+
+    public static java.util.Set<String> unavailableSeries() {
+        var catalog = stylePacks();
+        var ids = new java.util.LinkedHashSet<>(catalog.missingBlocks().keySet());
+        catalog.requiredMods().forEach((id, mods) -> {
+            if (mods.stream().anyMatch(mod -> !mod.installed())) ids.add(id);
+        });
+        return ids;
+    }
+
+    public static String packDescription(String pack, String locale) {
+        String key = "skyrail_on_call.style_pack.pack." + pack + ".description";
+        String value = styleTranslation(locale, key);
+        if (value == null) value = styleTranslation("en_us", key);
+        return value == null ? "" : value;
+    }
+
     public static List<StationNameGroup.StationName> stationNames() {
         var packNames = stylePacks().stationNames();
         var local = LocalStationNames.current();

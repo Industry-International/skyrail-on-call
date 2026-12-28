@@ -275,6 +275,10 @@ public final class StylePackDraft {
             throw new TemplateValidationException("missing_required_blocks",
                 pack.missingBlocks().values().iterator().next().toString());
         }
+        if (pack.series().isEmpty()) {
+            throw new TemplateValidationException("missing_required_mods", RequiredMod.read(series).stream()
+                .filter(mod -> !mod.installed()).map(RequiredMod::id).toList().toString());
+        }
         return pack.series().values().iterator().next();
     }
 

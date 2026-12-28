@@ -39,6 +39,7 @@ final class StylePacks {
     record Catalog(Map<String, TrainSeries> series, Map<String, Map<String, Map<String, String>>> languages,
                    Map<String, StationNameGroup> stationGroups, Map<String, Path> sources,
                    Map<String, List<ResourceLocation>> missingBlocks,
+                   Map<String, List<RequiredMod>> requiredMods,
                    List<StationNameGroup.StationName> stationNames) {}
 
     static Catalog load(Path directory, Path imported) {
@@ -48,6 +49,7 @@ final class StylePacks {
         var stationGroups = new LinkedHashMap<String, StationNameGroup>();
         var sources = new LinkedHashMap<String, Path>();
         var missingBlocks = new LinkedHashMap<String, List<ResourceLocation>>();
+        var requiredMods = new LinkedHashMap<String, List<RequiredMod>>();
         try {
             Files.createDirectories(directory);
             Files.createDirectories(imported);
@@ -69,6 +71,7 @@ final class StylePacks {
                         languages.putAll(pack.languages());
                         stationGroups.putAll(pack.stationGroups());
                         missingBlocks.putAll(pack.missingBlocks());
+                        requiredMods.putAll(pack.requiredMods());
                         pack.stationGroups().keySet().forEach(id -> sources.put(id, path));
                         stationNames.addAll(pack.stationNames());
                     } catch (IOException | RuntimeException error) {
@@ -81,7 +84,7 @@ final class StylePacks {
         }
         return new Catalog(Collections.unmodifiableMap(series), Map.copyOf(languages),
             Collections.unmodifiableMap(stationGroups), Map.copyOf(sources),
-            Collections.unmodifiableMap(missingBlocks), List.copyOf(stationNames));
+            Collections.unmodifiableMap(missingBlocks), Map.copyOf(requiredMods), List.copyOf(stationNames));
     }
 
     static Catalog readDirectory(Path path) throws IOException {
@@ -164,11 +167,15 @@ final class StylePacks {
         Map<String, TrainSeries> series = new LinkedHashMap<>();
         var missingBlocks = new LinkedHashMap<String, List<ResourceLocation>>();
         var declared = new LinkedHashSet<String>();
+        var requiredMods = new LinkedHashMap<String, List<RequiredMod>>();
         for (JsonElement entry : json(zip, "blueprints/series.json").getAsJsonArray("series")) {
             JsonObject definition = entry.getAsJsonObject();
             String id = id(definition.get("id"));
             if (!declared.add(id)) throw new IllegalArgumentException("Duplicate series ID " + id);
             String fullId = pack + ":" + id;
+            var mods = RequiredMod.read(definition);
+            if (!mods.isEmpty()) requiredMods.put(fullId, mods);
+            var missingMods = mods.stream().filter(mod -> !mod.installed()).map(RequiredMod::id).toList();
             var formation = new ArrayList<TrainSeries.CarriageRange>();
             var missing = new LinkedHashSet<ResourceLocation>();
             JsonElement head = definition.get("head");
@@ -200,8 +207,11 @@ final class StylePacks {
                 var blocks = missing.stream().sorted().toList();
                 missingBlocks.put(fullId, blocks);
                 LogUtils.getLogger().warn("Train series {} is unavailable due to missing blocks: {}", fullId, blocks);
-                continue;
             }
+            if (!missingMods.isEmpty()) {
+                LogUtils.getLogger().warn("Train series {} is unavailable due to missing mods: {}", fullId, missingMods);
+            }
+            if (!missing.isEmpty() || !missingMods.isEmpty()) continue;
             String seriesKey = "series." + pack + "." + id;
             String fallback = english.getOrDefault(KEYS + seriesKey, id);
             Component seriesName = display(seriesKey, fallback);
@@ -221,7 +231,7 @@ final class StylePacks {
             throw new IllegalArgumentException("No train series declared");
         }
         return new Catalog(series, Map.of(pack, Map.copyOf(languages)),
-            Map.of(pack, stationGroup), Map.of(), Collections.unmodifiableMap(missingBlocks),
+            Map.of(pack, stationGroup), Map.of(), Collections.unmodifiableMap(missingBlocks), Map.copyOf(requiredMods),
             useStationNames ? stationGroup.names() : List.of());
     }
 
@@ -290,7 +300,10 @@ final class StylePacks {
             String stationPrefix = "station_name." + pack + ".";
             for (var entry : json(zip, path).entrySet()) {
                 String key = entry.getKey();
-                if (key.equals("pack." + pack + ".name") || key.startsWith("series." + pack + ".")
+                if (key.equals("pack." + pack + ".description")) {
+                    String description = string(entry.getValue());
+                    if (!description.isBlank() && description.length() <= 512) values.put(KEYS + key, description);
+                } else if (key.equals("pack." + pack + ".name") || key.startsWith("series." + pack + ".")
                     || key.startsWith("train_name." + pack + ".")
                     || key.startsWith(stationPrefix)) {
                     values.put(KEYS + key, string(entry.getValue()).replace("%", "%%"));
@@ -371,7 +384,7 @@ final class StylePacks {
         return id;
     }
 
-    private static String string(JsonElement value) {
+    static String string(JsonElement value) {
         if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
             throw new IllegalArgumentException("Expected a string");
         }

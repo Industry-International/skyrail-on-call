@@ -4,6 +4,7 @@ import static com.xkmxz.skyrail_on_call.client.screen.ClaimGui.*;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 
 import com.google.gson.JsonArray;
+import com.xkmxz.skyrail_on_call.train.template.RequiredMod;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.xkmxz.skyrail_on_call.train.state.ClaimCost;
@@ -299,11 +300,13 @@ final class ConfigTemplateEditor {
             switch (mode) {
                 case "part" -> partEditor();
                 case "metadata" -> metadata();
+                case "required_mods" -> requiredMods();
                 case "library" -> library();
                 default -> formation();
             }
             var current = current();
-            if (current != null) update();
+            if (mode.equals("required_mods")) preview = List.of();
+            else if (current != null) update();
             else preview = List.of(label("editor_live"), label("editor_no_series"));
             button(239, screen.footer(), 43, "back", BRONZE, () -> go("open"));
             button(285, screen.footer(), 57, "editor_export", BRONZE, this::export);
@@ -390,19 +393,20 @@ final class ConfigTemplateEditor {
                 String id = series.get(i).getAsJsonObject().get("id").getAsString();
                 String title = draft.translation(screen.game().options.languageCode, "series." + draft.id() + "." + id);
                 String fullId = draft.id() + ":" + id;
-                boolean missing = installedSource != null && TrainTemplates.missingSeriesBlocks().containsKey(fullId);
+                boolean missing = installedSource != null && TrainTemplates.unavailableSeries().contains(fullId);
                 screen.button(100, 77 + (i - seriesOffset) * 18, 65, Component.literal(title.isBlank() ? id : title),
                     index == selected ? AMBER : BRONZE, () -> {
                         selected = index;
                         partsOffset = 0;
                         loadFee();
                         go("");
-                    }).describe(missing ? ConfigLabels.missingBlocks(fullId) : Component.literal(id));
+                    }).describe(missing ? label("dependencies") : Component.literal(id));
             }
             arrows(100, 149, seriesOffset, series.size(), 4, value -> { seriesOffset = value; screen.redraw(); });
             button(100, 168, 65, "editor_add_series", AMBER, () -> editMetadata("new"));
             if (current() != null) button(100, 185, 65, "editor_copy_series", BRONZE, () -> editMetadata("copy"));
             button(100, 202, 65, "editor_pack_info", BRONZE, () -> editMetadata("pack"));
+            button(297, 62, 115, "pack_description", BRONZE, () -> editMetadata("description"));
             button(100, 219, 65, "editor_library", BRONZE, () -> {
                 libraryOffset = 0;
                 go("library");
@@ -444,6 +448,11 @@ final class ConfigTemplateEditor {
             partRow(parts, "tails", 0, current.get("tail"), 190);
             arrows(179, 214, partsOffset, count, 2, value -> { partsOffset = value; screen.redraw(); });
             button(222, 214, 60, "editor_add_car", AMBER, () -> editPart("carriages", count, null));
+            button(297, 153, 115, "dependencies", BRONZE, () -> {
+                dependencyOffset = 0;
+                selectDependency(-1);
+                go("required_mods");
+            });
             packFee.layout(297, 174, 115, this::update);
         }
 
@@ -546,6 +555,91 @@ final class ConfigTemplateEditor {
             go("");
         }
 
+
+        private int dependencyOffset;
+        private int dependencyIndex;
+        private String modName = "", modId = "", modUrl = "";
+
+        private List<RequiredMod> dependencies() {
+            return RequiredMod.read(current());
+        }
+
+        private void selectDependency(int index) {
+            dependencyIndex = index;
+            var mod = index < 0 ? null : dependencies().get(index);
+            modName = mod == null ? "" : mod.name();
+            modId = mod == null ? "" : mod.id();
+            modUrl = mod == null ? "" : mod.download().toString();
+        }
+
+        private void requiredMods() {
+            var mods = dependencies();
+            if (installedSource != null && (!mods.isEmpty()
+                || TrainTemplates.unavailableSeries().contains(draft.id() + ":" + seriesId(current())))) {
+                button(297, 62, 115, "dependency_view", BRONZE, () -> screen.game().setScreen(
+                    new SeriesDependenciesScreen(screen, draft.id() + ":" + seriesId(current()))));
+            }
+            for (int i = dependencyOffset; i < Math.min(dependencyOffset + 4, mods.size()); i++) {
+                int index = i;
+                var mod = mods.get(i);
+                screen.button(297, 82 + (i - dependencyOffset) * 18, 115,
+                    Component.literal((mod.installed() ? "✓ " : "× ") + mod.name()),
+                    i == dependencyIndex ? AMBER : BRONZE, () -> {
+                        selectDependency(index);
+                        screen.redraw();
+                    }).describe(Component.literal(mod.id()));
+            }
+            arrows(297, 155, dependencyOffset, mods.size(), 4, value -> {
+                dependencyOffset = value;
+                screen.redraw();
+            });
+            button(297, 178, 115, "dependency_add", BRONZE, () -> {
+                selectDependency(-1);
+                screen.redraw();
+            });
+            if (dependencyIndex >= 0) {
+                button(297, 196, 115, "remove", BRONZE, () -> {
+                    var updated = new java.util.ArrayList<>(dependencies());
+                    updated.remove(dependencyIndex);
+                    writeDependencies(updated);
+                    selectDependency(-1);
+                    screen.redraw();
+                });
+            }
+            field("dependency_name", modName, 64, value -> modName = value);
+            field("dependency_id", modId, 100, value -> modId = value);
+            field("dependency_url", modUrl, 136, value -> modUrl = value);
+            button(179, 210, 49, "cancel", BRONZE, () -> go(""));
+            button(233, 210, 49, "apply", AMBER, this::saveDependency);
+        }
+
+        private void saveDependency() {
+            try {
+                var mod = new RequiredMod(modName.strip(), modId.strip(), java.net.URI.create(modUrl.strip()));
+                var mods = new java.util.ArrayList<>(dependencies());
+                for (int i = 0; i < mods.size(); i++) {
+                    if (i != dependencyIndex && mods.get(i).id().equals(mod.id())) {
+                        throw new IllegalArgumentException("Duplicate mod ID");
+                    }
+                }
+                if (dependencyIndex < 0) mods.add(mod);
+                else mods.set(dependencyIndex, mod);
+                writeDependencies(mods);
+                selectDependency(-1);
+                screen.redraw();
+            } catch (IllegalArgumentException invalid) {
+                screen.message(label("dependency_invalid"));
+            }
+        }
+
+        private void writeDependencies(List<RequiredMod> mods) {
+            var entries = new JsonArray();
+            mods.forEach(mod -> entries.add(mod.json()));
+            if (entries.isEmpty()) current().remove("required_mods");
+            else current().add("required_mods", entries);
+            dependencyOffset = Math.clamp(dependencyOffset, 0, Math.max(0, mods.size() - 4));
+        }
+
         private String metadataType = "";
 
         private void editMetadata(String type) {
@@ -555,6 +649,7 @@ final class ConfigTemplateEditor {
             targetId = "";
             translationId = "";
             String key = type.equals("pack") ? "pack." + draft.id() + ".name"
+                : type.equals("description") ? "pack." + draft.id() + ".description"
                 : type.equals("series") ? "series." + draft.id() + "." + seriesId(current) : "";
             english = key.isEmpty() ? "" : draft.translation("en_us", key);
             chinese = key.isEmpty() ? "" : draft.translation("zh_cn", key);
@@ -576,8 +671,8 @@ final class ConfigTemplateEditor {
                     screen.redraw();
                 });
             }
-            field("editor_english", english, 99, value -> english = value);
-            field("editor_chinese", chinese, 135, value -> chinese = value);
+            field(metadataType.equals("description") ? "description_en" : "editor_english", english, 99, value -> english = value);
+            field(metadataType.equals("description") ? "description_zh" : "editor_chinese", chinese, 135, value -> chinese = value);
             button(233, 210, 49, "apply", AMBER, this::saveMetadata);
         }
 
@@ -593,7 +688,9 @@ final class ConfigTemplateEditor {
 
         private void saveMetadata() {
             String key;
-            if (metadataType.equals("pack")) {
+            if (metadataType.equals("description")) {
+                key = "pack." + draft.id() + ".description";
+            } else if (metadataType.equals("pack")) {
                 List<String> ids = Stream.of(nameIds.split(",", -1)).map(String::strip).filter(id -> !id.isEmpty()).toList();
                 if (ids.stream().anyMatch(id -> !StylePackDraft.validId(id))
                     || (!translationId.isBlank() && !ids.contains(translationId.strip()))) {

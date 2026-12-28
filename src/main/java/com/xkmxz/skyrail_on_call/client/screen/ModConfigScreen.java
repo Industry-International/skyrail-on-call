@@ -385,15 +385,15 @@ public final class ModConfigScreen extends Screen {
         caption(label(enableTab ? "pack_toggle" : "global_chance"), 356, 76, 61, MUTED);
         Map<String, List<String>> tree = new LinkedHashMap<>();
         choices.keySet().forEach(id -> tree.computeIfAbsent(TrainGeneration.packOf(id), key -> new ArrayList<>()).add(id));
-        var missing = TrainTemplates.missingSeriesBlocks();
-        missing.keySet().forEach(id -> tree.computeIfAbsent(TrainGeneration.packOf(id), key -> new ArrayList<>()).add(id));
+        var missing = TrainTemplates.unavailableSeries();
+        missing.forEach(id -> tree.computeIfAbsent(TrainGeneration.packOf(id), key -> new ArrayList<>()).add(id));
         var probabilities = generationDraft().probabilities(choices.keySet());
         var rows = new ArrayList<TreeRow>();
         tree.forEach((pack, children) -> {
-            if (enableTab || pack.isEmpty() || children.stream().anyMatch(id -> probabilities.containsKey(id) || missing.containsKey(id))) {
+            if (enableTab || pack.isEmpty() || children.stream().anyMatch(id -> probabilities.containsKey(id) || missing.contains(id))) {
                 rows.add(new TreeRow(pack, null));
                 if (expanded.contains(pack)) for (String id : children) {
-                    if (enableTab || probabilities.containsKey(id) || missing.containsKey(id)) rows.add(new TreeRow(pack, id));
+                    if (enableTab || probabilities.containsKey(id) || missing.contains(id)) rows.add(new TreeRow(pack, id));
                 }
             }
         });
@@ -478,13 +478,17 @@ public final class ModConfigScreen extends Screen {
         row(left + 7, py + 7, 8, 1, RULE);
         row(left + 16, py, right - left - 16, 18, CARD);
         var label = TrainTemplates.groupLabel(id, choices.get(id));
-        caption(label, left + 22, py + 4, right - left - (enableTab ? 100 : 177), TEXT);
-        if (TrainTemplates.missingSeriesBlocks().containsKey(id)) {
-            button(right - 100, py, 99, label("missing_series"), AMBER, () -> {})
-                .describe(ConfigLabels.missingBlocks(id));
+        caption(label, left + 22, py + 4, right - left - (enableTab ? 150 : 228), TEXT);
+        if (TrainTemplates.unavailableSeries().contains(id)) {
+            button(right - 100, py, 99, label("dependencies"), AMBER,
+                () -> game().setScreen(new SeriesDependenciesScreen(this, id)));
             return;
         }
         int value = groups.getOrDefault(id, -1);
+        if (!TrainTemplates.requiredMods(id).isEmpty()) {
+            button(right - (enableTab ? 132 : 207), py, 60, label("dependencies"), BRONZE,
+                () -> game().setScreen(new SeriesDependenciesScreen(this, id)));
+        }
         if (enableTab) {
             button(right - 69, py, 68, label(value > 0 ? "on" : "off"), value > 0 ? AMBER : METAL,
                 () -> bulk(List.of(id), value < 0)).describe(Component.literal(id));

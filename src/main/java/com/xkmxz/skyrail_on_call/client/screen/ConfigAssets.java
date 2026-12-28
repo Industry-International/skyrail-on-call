@@ -77,7 +77,7 @@ final class ConfigAssets {
         if (importing) ids = List.copyOf(archive.keySet());
         else if (!zip) ids = screen.choices().keySet().stream().filter(id -> !id.contains(":")).toList();
         else if (pack != null) ids = java.util.stream.Stream.concat(screen.choices().keySet().stream(),
-            TrainTemplates.missingSeriesBlocks().keySet().stream()).filter(id -> TrainGeneration.packOf(id).equals(pack)).toList();
+            TrainTemplates.unavailableSeries().stream()).filter(id -> TrainGeneration.packOf(id).equals(pack)).toList();
         else ids = TrainTemplates.stylePackSources().keySet().stream().sorted().toList();
 
         int count = 3;
@@ -97,10 +97,10 @@ final class ConfigAssets {
                 : Component.literal(zip ? id : id + ".nbt");
             screen.caption(detail, 103, y + 15, 219, MUTED);
             var dependencies = packRow ? ConfigLabels.packDependencies(id) : Component.empty();
-            boolean unavailable = !importing && TrainTemplates.missingSeriesBlocks().containsKey(id);
+            boolean unavailable = !importing && TrainTemplates.unavailableSeries().contains(id);
             if (unavailable) {
-                screen.button(330, y + 5, 80, label("missing_series"), AMBER, () -> {})
-                    .describe(ConfigLabels.missingBlocks(id));
+                screen.button(330, y + 5, 80, label("dependencies"), AMBER,
+                    () -> screen.game().setScreen(new SeriesDependenciesScreen(screen, id)));
                 continue;
             }
             var view = screen.button(330, y + 5, 80, label(zip ? "view_formation" : "view_blueprint"), BRONZE, () -> {
@@ -125,13 +125,25 @@ final class ConfigAssets {
         if (importing) {
             importActions();
         } else {
-            screen.notice(195, label(zip ? "packs_notice" : "nbt_notice"), label(zip ? "packs_existing" : "drop_nbt"));
+            String description = pack == null ? "" : TrainTemplates.packDescription(pack, screen.game().options.languageCode);
+            if (description.isBlank()) {
+                screen.notice(195, label(zip ? "packs_notice" : "nbt_notice"), label(zip ? "packs_existing" : "drop_nbt"));
+            } else {
+                var text = Component.literal(description);
+                screen.button(96, 195, 321, label("pack_description"), BRONZE,
+                    () -> screen.game().setScreen(new net.minecraft.client.gui.screens.AlertScreen(
+                        () -> screen.game().setScreen(screen), TrainTemplates.packLabel(pack), text))).describe(text);
+            }
             screen.footerNote(label(zip ? "drop_zip" : "assets_nbt_path"));
             screen.back(pack == null ? screen::onClose : () -> tab(true));
         }
     }
 
     private void formation(TrainSeries series) {
+        if (!TrainTemplates.requiredMods(inspected).isEmpty()) {
+            screen.button(337, 72, 80, label("dependencies"), BRONZE,
+                () -> screen.game().setScreen(new SeriesDependenciesScreen(screen, inspected)));
+        }
         var parts = series.formation();
         var middle = parts.stream().skip(1).filter(part -> !part.tail()).toList();
         var tail = parts.stream().filter(TrainSeries.CarriageRange::tail).findFirst();
