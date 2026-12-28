@@ -1,6 +1,6 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
-import static com.xkmxz.skyrail_on_call.client.screen.ClaimGui.*;
+import com.xkmxz.skyrail_on_call.client.screen.ClaimGui.MetalButton;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 
 import com.xkmxz.skyrail_on_call.config.Config;
@@ -30,8 +30,8 @@ import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
 import org.slf4j.Logger;
 
-public final class ModConfigScreen extends Screen {
-    private enum Page {
+public final class ModConfigScreen extends ConfigScreen {
+    enum Page {
         OVERVIEW("overview"), RUN("run"), GENERATION("generation"), CLAIM("claim"),
         NAMES("names"), STATIONS("station_names"), ASSETS("assets"), TEMPLATES("template_editor"), KEYS("keys");
 
@@ -42,15 +42,12 @@ public final class ModConfigScreen extends Screen {
     private record Caption(Component text, int x, int y, int width, int color) {}
     private record Panel(int x, int y, int width, int height, int color) {}
     private record TreeRow(String pack, String id) {}
-    private record ItemPreview(ItemStack stack, int x, int y) {}
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final int ROW = 20;
     private final Screen parent;
     private final List<Caption> captions = new ArrayList<>();
-    private final List<net.minecraft.util.FormattedCharSequence> headingLines = new ArrayList<>();
     private final List<Panel> panels = new ArrayList<>();
-    private final List<ItemPreview> itemPreviews = new ArrayList<>();
     private final Set<String> expanded = new HashSet<>();
     private final Map<String, Integer> packs = new LinkedHashMap<>();
     private final Map<String, Integer> groups = new LinkedHashMap<>();
@@ -58,18 +55,12 @@ public final class ModConfigScreen extends Screen {
     private Map<String, Component> choices = Map.of();
     private Page page = Page.OVERVIEW;
     private ConfigAssets assets;
+    private ConfigAssets editorImport;
     private ConfigNames names;
     private ConfigStationNames stationNames;
     private ConfigTemplateEditor templates;
     private boolean enableTab;
     private int treeOffset;
-    static final int FRAME_WIDTH = 432;
-    static final int FRAME_HEIGHT = 273;
-    static final int STEEL = 0xFFBAB9B0;
-    static final int SURFACE = 0xFF25241F;
-    static final int CARD = 0xFF302D26;
-    static final int RULE = 0xFF50483B;
-    private float scale, originX, originY;
     private final int left = 96, right = 417, body = 73;
     private String timeout, speed, stop, limit, item, cost;
     private Config.StationMode stationMode = Config.StationMode.AUTO;
@@ -81,11 +72,12 @@ public final class ModConfigScreen extends Screen {
     }
 
     @Override
-    protected void init() {
+    protected void layoutScreen() {
         if (names == null) {
             names = new ConfigNames(this);
             stationNames = new ConfigStationNames(this);
             assets = new ConfigAssets(this);
+            editorImport = new ConfigAssets(this);
             templates = new ConfigTemplateEditor(this);
             if (editable()) {
                 var saved = Config.settings();
@@ -135,23 +127,18 @@ public final class ModConfigScreen extends Screen {
     void redraw() {
         clearWidgets();
         captions.clear();
-        headingLines.clear();
         panels.clear();
-        itemPreviews.clear();
         visibleChances.clear();
-        scale = Math.min(1f, Math.min((width - 8f) / FRAME_WIDTH, (height - 8f) / FRAME_HEIGHT));
-        originX = (width - FRAME_WIDTH * scale) / 2;
-        originY = (height - FRAME_HEIGHT * scale) / 2;
         for (Page entry : Page.values()) {
             int top = 33 + Math.round(entry.ordinal() * 21.5f);
-            button(12, top, 66, label(entry.key), entry == page ? AMBER : BRONZE, () -> select(entry));
-            row(16, top + 6, 2, 5, entry == page ? 0xFF684C28 : 0xFFB88A4E);
+            addRenderableWidget(new ConfigButton(12, top, 66, 17, label(entry.key),
+                entry == page ? AMBER : BRONZE, () -> select(entry)));
         }
         caption(title, 10, 7, 250, INK);
         caption(label(page == Page.KEYS ? "local" : editable() ? "local_config" : "readonly"),
-            272, 7, 126, INK);
-        caption(Component.literal("Esc"), 405, 7, 20, INK);
-        if (!feedback.getString().isEmpty()) caption(feedback, 9, 257, 305, INK);
+            366, 7, 34, INK);
+        caption(Component.literal("Esc"), 412, 7, 16, INK);
+        if (!feedback.getString().isEmpty()) caption(feedback, 9, 257, page == Page.TEMPLATES ? 224 : 300, INK);
         switch (page) {
             case OVERVIEW -> overview();
             case RUN -> run();
@@ -160,12 +147,16 @@ public final class ModConfigScreen extends Screen {
             case NAMES -> names.render();
             case STATIONS -> stationNames.render();
             case ASSETS -> assets.render();
-            case TEMPLATES -> templates.layout();
+            case TEMPLATES -> {
+                if (editorImport.importingIntoEditor()) editorImport.render();
+                else templates.layout();
+            }
             case KEYS -> keys();
         }
     }
 
     private void select(Page entry) {
+        paletteOpen = false;
         page = entry;
         feedback = Component.empty();
         treeOffset = 0;
@@ -174,8 +165,11 @@ public final class ModConfigScreen extends Screen {
         redraw();
     }
 
+    void importSeries(ConfigAssets.ImportAction action) { editorImport.choose(action); }
+
     void refreshChoices() { choices = TrainTemplates.choices(); }
     Map<String, Component> choices() { return choices; }
+    String section() { return page.key; }
     int left() { return left; }
     int right() { return right; }
     int body() { return body; }
@@ -196,25 +190,64 @@ public final class ModConfigScreen extends Screen {
         panels.add(new Panel(x, y, width, height, color));
     }
 
-    MetalButton button(int x, int y, int width, Component text, int color, Runnable action) {
+    ConfigButton button(int x, int y, int width, Component text, int color, Runnable action) {
         return addRenderableWidget(new ConfigButton(x, y, width, 15, text, color, action));
     }
 
     EditBox field(int x, int y, int width, Component label, String value, int maxLength,
                   java.util.function.Consumer<String> responder) {
-        var box = new EditBox(font, x, y, width, 16, label);
+        row(x, y, width, 16, INK);
+        row(x + 1, y + 1, width - 2, 14, 0xFF1E1C18);
+        var box = new EditBox(font, x + 4, y + 4, width - 8, 11, label);
+        box.setBordered(false);
+        box.setTextColor(TEXT);
         box.setMaxLength(maxLength);
         box.setValue(value);
         box.setResponder(responder);
         return addRenderableWidget(box);
     }
 
+    private boolean paletteOpen;
+
+    void colorPicker(String value, Consumer<String> change) {
+        var button = button(96, 140, 98, value.isBlank() ? label("default_style") : Component.literal(value),
+            SURFACE, () -> {
+                paletteOpen = !paletteOpen;
+                redraw();
+            });
+        button.swatch = colorValue(value);
+        if (!paletteOpen) return;
+        int x = 96;
+        for (var color : net.minecraft.ChatFormatting.values()) {
+            if (!color.isColor()) continue;
+            var name = Component.literal(color.getName());
+            button(x, 159, 13, Component.empty(), 0xFF000000 | color.getColor(), () -> {
+                change.accept(color.getName());
+                paletteOpen = false;
+                redraw();
+            }).describe(name);
+            x += 14;
+        }
+        button(321, 159, 18, Component.literal("×"), METAL, () -> {
+            change.accept("");
+            paletteOpen = false;
+            redraw();
+        }).describe(label("default_style"));
+        field(342, 159, 70, label("color"), value, 32, input -> {
+            change.accept(input);
+            button.swatch = colorValue(input);
+            button.setMessage(input.isBlank() ? label("default_style") : Component.literal(input));
+        }).setHint(Component.literal("#RRGGBB"));
+    }
+
+    private int colorValue(String value) {
+        return net.minecraft.network.chat.TextColor.parseColor(value.trim()).result()
+            .map(color -> 0xFF000000 | color.getValue()).orElse(TEXT);
+    }
+
     void heading(Component title, Component subtitle) {
         caption(title, 97, 37, 317, TEXT);
-        var lines = font.split(subtitle, 317);
-        for (int i = 0; i < Math.min(2, lines.size()); i++) {
-            headingLines.add(lines.get(i));
-        }
+        caption(subtitle, 97, 53, 317, MUTED);
         row(97, 66, 318, 1, RULE);
     }
 
@@ -298,7 +331,7 @@ public final class ModConfigScreen extends Screen {
             button(293, 124, 91, Component.literal("—"), CARD, () -> {}).active = false;
             return;
         }
-        itemPicker(278, 124, 132, item, value -> item = value);
+        itemPicker(293, 124, 91, item, value -> item = value);
     }
 
     void itemPicker(int x, int y, int width, String value, java.util.function.Consumer<String> change) {
@@ -310,7 +343,7 @@ public final class ModConfigScreen extends Screen {
                 feedback = Component.empty();
             })));
         choice.describe(label("pick_item"));
-        if (!selected.isEmpty()) itemPreviews.add(new ItemPreview(selected, x - 22, y - 1));
+        choice.icon = selected;
     }
 
     private void setting(int index, String key, String unit, String value, java.util.function.Consumer<String> change) {
@@ -388,6 +421,7 @@ public final class ModConfigScreen extends Screen {
         var missing = TrainTemplates.unavailableSeries();
         missing.forEach(id -> tree.computeIfAbsent(TrainGeneration.packOf(id), key -> new ArrayList<>()).add(id));
         var probabilities = generationDraft().probabilities(choices.keySet());
+        chances = probabilities;
         var rows = new ArrayList<TreeRow>();
         tree.forEach((pack, children) -> {
             if (enableTab || pack.isEmpty() || children.stream().anyMatch(id -> probabilities.containsKey(id) || missing.contains(id))) {
@@ -404,8 +438,8 @@ public final class ModConfigScreen extends Screen {
         for (int i = treeOffset; i < last; i++) {
             TreeRow entry = rows.get(i);
             int py = 88 + (i - treeOffset) * ROW;
-            if (entry.id == null) packRow(entry.pack, tree.get(entry.pack).stream().filter(choices::containsKey).toList(), probabilities, py);
-            else groupRow(entry.id, probabilities, py);
+            if (entry.id == null) packRow(entry.pack, tree.get(entry.pack).stream().filter(choices::containsKey).toList(), py);
+            else groupRow(entry.id, py);
         }
         int bar = 229;
         if (probabilities.isEmpty() && rows.size() - treeOffset <= 3) {
@@ -417,6 +451,7 @@ public final class ModConfigScreen extends Screen {
         footerNote(label(enableTab ? probabilities.isEmpty() ? "empty_pool" : "enable_footer" : "probability_footer"));
         if (!enableTab) caption(label(probabilities.isEmpty() ? "empty_pool" : "active_groups", probabilities.size()),
             left, bar + 3, available - 120, probabilities.isEmpty() ? AMBER : MUTED);
+        if (rows.size() <= pageSize) return;
         button(303, bar, 18, Component.literal("▲"), METAL, () -> scrollTree(-1)).active = treeOffset > 0;
         button(324, bar, 18, Component.literal("▼"), METAL, () -> scrollTree(1)).active = last < rows.size();
     }
@@ -432,8 +467,8 @@ public final class ModConfigScreen extends Screen {
         redraw();
     }
 
-    private void packRow(String pack, List<String> ids, Map<String, Double> odds, int py) {
-        int controls = enableTab ? 132 : 168;
+    private void packRow(String pack, List<String> ids, int py) {
+        int controls = enableTab ? 132 : 199;
         var expand = button(left, py, right - left - controls - 3, Component.literal(expanded.contains(pack) ? "▾ " : "▸ ")
             .append(TrainTemplates.packLabel(pack)), BRONZE, () -> {
                 if (!expanded.add(pack)) expanded.remove(pack);
@@ -453,7 +488,7 @@ public final class ModConfigScreen extends Screen {
             return;
         }
         int weight = packs.getOrDefault(pack, 0);
-        var mode = button(right - 166, py, 61, label(weight > 0 ? "pack_mode" : "direct_mode"),
+        var mode = button(right - 199, py, 60, label(weight > 0 ? "pack_mode" : "direct_mode"),
             weight > 0 ? AMBER : METAL, () -> {
                 if (weight > 0) {
                     inactivePackWeights.put(pack, weight);
@@ -464,8 +499,7 @@ public final class ModConfigScreen extends Screen {
         mode.active = !pack.isEmpty();
         mode.describe(label(weight > 0 ? "pack_mode_hint" : "direct_mode_hint"));
         if (weight > 0) weight(py, () -> packs.get(pack), value -> packs.put(pack, value));
-        double probability = ids.stream().mapToDouble(id -> odds.getOrDefault(id, 0d)).sum();
-        chance(py, probability);
+        visibleChances.put(py, ids);
     }
 
     private void bulk(List<String> ids, boolean enabled) {
@@ -473,20 +507,27 @@ public final class ModConfigScreen extends Screen {
         redraw();
     }
 
-    private void groupRow(String id, Map<String, Double> odds, int py) {
+    private void groupRow(String id, int py) {
         row(left + 7, py - 3, 1, 13, RULE);
         row(left + 7, py + 7, 8, 1, RULE);
         row(left + 16, py, right - left - 16, 18, CARD);
         var label = TrainTemplates.groupLabel(id, choices.get(id));
-        caption(label, left + 22, py + 4, right - left - (enableTab ? 150 : 228), TEXT);
+        caption(label, left + 22, py + 4, enableTab ? 162 : 95, TEXT);
         if (TrainTemplates.unavailableSeries().contains(id)) {
             button(right - 100, py, 99, label("dependencies"), AMBER,
                 () -> game().setScreen(new SeriesDependenciesScreen(this, id)));
             return;
         }
         int value = groups.getOrDefault(id, -1);
-        if (!TrainTemplates.requiredMods(id).isEmpty()) {
-            button(right - (enableTab ? 132 : 207), py, 60, label("dependencies"), BRONZE,
+        if (TrainTemplates.requiredMods(id).isEmpty() && !enableTab) {
+            var series = TrainTemplates.selection(id);
+            if (series != null) {
+                int min = series.formation().stream().mapToInt(part -> part.min()).sum();
+                int max = series.formation().stream().mapToInt(part -> part.max()).sum();
+                caption(label("carriage_count", min == max ? "" + min : min + "–" + max), 222, py + 4, 58, MUTED);
+            }
+        } else if (!TrainTemplates.requiredMods(id).isEmpty()) {
+            button(right - (enableTab ? 132 : 198), py, 60, label("dependencies"), BRONZE,
                 () -> game().setScreen(new SeriesDependenciesScreen(this, id)));
         }
         if (enableTab) {
@@ -494,75 +535,35 @@ public final class ModConfigScreen extends Screen {
                 () -> bulk(List.of(id), value < 0)).describe(Component.literal(id));
         } else {
             weight(py, () -> groups.get(id), next -> groups.put(id, next));
-            chance(py, odds.getOrDefault(id, 0d));
+            visibleChances.put(py, List.of(id));
         }
     }
 
     private void weight(int py, java.util.function.IntSupplier value, java.util.function.IntConsumer change) {
-        button(right - 103, py, 14, Component.literal("−"), METAL, () -> {
+        button(right - 129, py, 14, Component.literal("−"), METAL, () -> {
             change.accept(Math.max(1, value.getAsInt() - 1));
             redraw();
         });
-        var field = field(right - 87, py, 37, label("weight"), Integer.toString(value.getAsInt()), 7, text -> {
+        var field = field(right - 113, py, 37, label("weight"), Integer.toString(value.getAsInt()), 7, text -> {
             try {
                 int weight = Integer.parseInt(text);
                 if (weight < 1 || weight > TrainGeneration.MAX_WEIGHT) return;
                 change.accept(weight);
-                refreshChances();
+                chances = generationDraft().probabilities(choices.keySet());
+
             } catch (NumberFormatException ignored) {
                 // An incomplete entry keeps the most recent valid weight.
             }
         });
         field.setFilter(text -> text.chars().allMatch(ch -> ch >= '0' && ch <= '9'));
-        button(right - 48, py, 14, Component.literal("+"), METAL, () -> {
+        button(right - 74, py, 14, Component.literal("+"), METAL, () -> {
             change.accept(Math.min(TrainGeneration.MAX_WEIGHT, value.getAsInt() + 1));
             redraw();
         });
     }
 
-    private final Map<Integer, Double> visibleChances = new LinkedHashMap<>();
-    private void chance(int py, double probability) { visibleChances.put(py, probability); }
-    private void refreshChances() {
-        var odds = generationDraft().probabilities(choices.keySet());
-        var tree = new LinkedHashMap<String, List<String>>();
-        choices.keySet().forEach(id -> {
-            String pack = TrainGeneration.packOf(id);
-            if (odds.containsKey(id) || pack.isEmpty()) {
-                List<String> ids = tree.computeIfAbsent(pack, key -> new ArrayList<>());
-                if (odds.containsKey(id)) ids.add(id);
-            }
-        });
-        List<Double> values = new ArrayList<>();
-        tree.forEach((pack, ids) -> {
-            values.add(ids.stream().mapToDouble(odds::get).sum());
-            if (expanded.contains(pack)) ids.forEach(id -> values.add(odds.get(id)));
-        });
-        int i = treeOffset;
-        for (var row : visibleChances.entrySet()) row.setValue(values.get(i++));
-    }
-
-    private double designX(double value) { return (value - originX) / scale; }
-    private double designY(double value) { return (value - originY) / scale; }
-
-    @Override
-    public boolean mouseClicked(double mx, double my, int button) {
-        return super.mouseClicked(designX(mx), designY(my), button);
-    }
-
-    @Override
-    public boolean mouseReleased(double mx, double my, int button) {
-        return super.mouseReleased(designX(mx), designY(my), button);
-    }
-
-    @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        return super.mouseDragged(designX(mx), designY(my), button, dx / scale, dy / scale);
-    }
-
-    @Override
-    public void mouseMoved(double mx, double my) {
-        super.mouseMoved(designX(mx), designY(my));
-    }
+    private Map<String, Double> chances = Map.of();
+    private final Map<Integer, List<String>> visibleChances = new LinkedHashMap<>();
 
     @Override
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
@@ -607,32 +608,21 @@ public final class ModConfigScreen extends Screen {
     }
 
     @Override
-    public void render(@Nonnull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.pose().pushPose();
-        graphics.pose().translate(originX, originY, 0);
-        graphics.pose().scale(scale, scale, 1);
-        super.render(graphics, (int) Math.floor(designX(mouseX)), (int) Math.floor(designY(mouseY)), partialTick);
-        graphics.pose().popPose();
-    }
-
-    @Override
     public void renderBackground(@Nonnull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         configFrame(graphics);
         for (var box : panels) graphics.fill(box.x, box.y, box.x + box.width, box.y + box.height, box.color);
         for (var line : captions) text(graphics, font, line.text, line.x, line.y, line.width, line.color);
-        for (var preview : itemPreviews) graphics.renderItem(preview.stack, preview.x, preview.y);
-        for (int i = 0; i < headingLines.size(); i++) {
-            graphics.drawString(font, headingLines.get(i), 97, 50 + i * 9, MUTED, false);
-        }
         if (page == Page.GENERATION && !enableTab && editable()) {
-            visibleChances.forEach((py, probability) -> text(graphics, font,
-                Component.literal(String.format(java.util.Locale.ROOT, "%.1f%%", probability * 100)),
-                right - 36, py + 4, 35, AMBER));
+            visibleChances.forEach((py, ids) -> {
+                double chance = ids.stream().mapToDouble(id -> chances.getOrDefault(id, 0d)).sum();
+                text(graphics, font, Component.literal(String.format(java.util.Locale.ROOT, "%.1f%%", chance * 100)),
+                    360, py + 4, 31, TEXT);
+                graphics.fill(392, py + 7, 413, py + 10, INK);
+                graphics.fill(392, py + 7, 392 + (int) Math.round(21 * chance), py + 10, AMBER);
+            });
         }
+        if (page == Page.STATIONS) stationNames.renderPreview(graphics, font);
         if (page == Page.NAMES) names.renderPreview(graphics, font);
-        if (page == Page.ASSETS) assets.renderValidation(graphics, font);
-        if (page == Page.TEMPLATES && editable()) templates.drawPreview(graphics, font);
         if (page == Page.CLAIM && editable()) {
             var id = ResourceLocation.tryParse(item);
             if (id != null && BuiltInRegistries.ITEM.containsKey(id)) {
@@ -664,6 +654,8 @@ public final class ModConfigScreen extends Screen {
 
     static class ConfigButton extends MetalButton {
         private final boolean drawLabel;
+        ItemStack icon = ItemStack.EMPTY;
+        Integer swatch;
 
         ConfigButton(int x, int y, int width, int height, Component label, int color, Runnable action) {
             this(x, y, width, height, label, color, action, true);
@@ -679,14 +671,32 @@ public final class ModConfigScreen extends Screen {
             int x = getX(), y = getY();
             boolean light = active && (color == AMBER || color == METAL);
             if (drawLabel) {
-                int fill = !active ? 0xFF403C33 : color == AMBER ? 0xFFE4B757
-                    : color == BRONZE ? 0xFF513923 : color == METAL ? STEEL : color;
+                int fill = active ? color : 0xFF403C33;
                 configPanel(g, x, y, width, height, fill, light ? 0xFFFFE1A4 : 0xFF675F4D,
                     light ? 0xFF96713B : 0xFF292720);
                 var font = net.minecraft.client.Minecraft.getInstance().font;
-                int textWidth = Math.min(font.width(getMessage()), width - 6);
-                text(g, font, getMessage(), x + (width - textWidth) / 2, y + (height - 8) / 2,
-                    width - 6, light ? INK : TEXT);
+                boolean navigation = x == 12 && width == 66;
+                int prefix = icon.isEmpty() ? 0 : 15;
+                int space = width - 6 - prefix;
+                int start = x + (width - Math.min((int) (font.width(styled(getMessage(), true)) * 0.88f), space) - prefix) / 2;
+                if (navigation) {
+                    g.fill(x + 4, y + 6, x + 6, y + 11, light ? BRONZE : AMBER);
+                    start = x + 10;
+                    space = width - 13;
+                } else if (swatch != null) {
+                    g.fill(x + 4, y + 4, x + 12, y + 12, swatch);
+                    text(g, font, Component.literal("▼"), x + width - 11, y + 4, 9, TEXT);
+                    start = x + 15;
+                    space = width - 28;
+                } else if (!icon.isEmpty()) {
+                    g.pose().pushPose();
+                    g.pose().translate(start, y + (height - 12) / 2f, 0);
+                    g.pose().scale(0.75f, 0.75f, 1);
+                    g.renderItem(icon, 0, 0);
+                    g.pose().popPose();
+                }
+                drawText(g, font, getMessage(), start + prefix, y + (height - 7) / 2,
+                    space, light ? INK : TEXT, 0.88f, true);
             }
             if (active && isHoveredOrFocused()) g.renderOutline(x, y, width, height, AMBER);
         }

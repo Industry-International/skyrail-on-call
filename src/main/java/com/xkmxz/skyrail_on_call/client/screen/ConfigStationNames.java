@@ -1,8 +1,8 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
-import static com.xkmxz.skyrail_on_call.client.screen.ClaimGui.*;
+import static com.xkmxz.skyrail_on_call.client.screen.ConfigScreen.*;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
-import static com.xkmxz.skyrail_on_call.client.screen.ModConfigScreen.RULE;
+import static com.xkmxz.skyrail_on_call.client.screen.ConfigScreen.RULE;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -204,9 +204,9 @@ final class ConfigStationNames {
             JsonElement entry = selected.jsonValue();
             if (entry.isJsonPrimitive() && entry.getAsJsonPrimitive().isString()) {
                 draft = entry.getAsString();
-            } else if (entry.isJsonObject() && entry.getAsJsonObject().has("translate")) {
-                mode = 1;
-                draft = entry.getAsJsonObject().get("translate").getAsString();
+            } else if (entry.isJsonObject() && ConfigNames.simpleStyle(entry.getAsJsonObject())) {
+                mode = entry.getAsJsonObject().has("translate") ? 1 : 0;
+                draft = entry.getAsJsonObject().get(mode == 1 ? "translate" : "text").getAsString();
                 readStyle(entry.getAsJsonObject());
             } else {
                 mode = 2;
@@ -239,7 +239,7 @@ final class ConfigStationNames {
         if (mode != 2) {
             screen.caption(label("color"), screen.left() + 2, 128, 100, MUTED);
             screen.caption(label("type_style"), 211, 128, 100, MUTED);
-            screen.field(screen.left(), 140, 98, label("color"), color, 32, value -> {
+            screen.colorPicker(color, value -> {
                 color = value;
                 updatePreview();
             });
@@ -253,13 +253,10 @@ final class ConfigStationNames {
                 updatePreview();
                 screen.redraw();
             });
-            screen.caption(label("color_hint"), screen.left(), 161, contentWidth, MUTED);
         }
         screen.row(screen.left(), 180, fieldWidth, 41, 0xFF322B20);
         screen.row(screen.left(), 180, 2, 41, AMBER);
         screen.caption(label("preview"), screen.left() + 7, 186, previewWidth, AMBER);
-        screen.caption(preview, screen.left() + 7, 201, previewWidth,
-            draftName == null ? MUTED : TEXT);
         screen.button(326, screen.footer(), 46, label("cancel"), METAL, () -> {
             editing = false;
             screen.redraw();
@@ -307,6 +304,10 @@ final class ConfigStationNames {
         if (bold) value.addProperty("bold", true);
         if (italic) value.addProperty("italic", true);
         return value;
+    }
+
+    void renderPreview(net.minecraft.client.gui.GuiGraphics graphics, net.minecraft.client.gui.Font font) {
+        if (editing && screen.editable()) drawText(graphics, font, preview, 103, 200, 307, draftName == null ? MUTED : TEXT, 1.26f, false);
     }
 
     private void updatePreview() {

@@ -1,6 +1,6 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
-import static com.xkmxz.skyrail_on_call.client.screen.ClaimGui.*;
+import static com.xkmxz.skyrail_on_call.client.screen.ConfigScreen.*;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 
 import com.google.gson.JsonArray;
@@ -136,6 +136,13 @@ final class ConfigNames {
             var entry = entries.get(index);
             if (entry.isJsonPrimitive() && entry.getAsJsonPrimitive().isString()) {
                 draft = entry.getAsString();
+            } else if (entry.isJsonObject() && simpleStyle(entry.getAsJsonObject())) {
+                var object = entry.getAsJsonObject();
+                mode = object.has("translate") ? 1 : 0;
+                draft = object.get(mode == 1 ? "translate" : "text").getAsString();
+                color = object.has("color") ? object.get("color").getAsString() : "";
+                bold = object.has("bold") && object.get("bold").getAsBoolean();
+                italic = object.has("italic") && object.get("italic").getAsBoolean();
             } else {
                 mode = 2;
                 draft = entry.toString();
@@ -143,6 +150,12 @@ final class ConfigNames {
         }
         updatePreview();
         screen.redraw();
+    }
+
+    static boolean simpleStyle(JsonObject object) {
+        return object.has("translate") != object.has("text")
+            && java.util.Set.of("translate", "text", "color", "bold", "italic").containsAll(object.keySet())
+            && object.entrySet().stream().allMatch(entry -> entry.getValue().isJsonPrimitive());
     }
 
     private void editor(int x, int y, int w) {
@@ -180,7 +193,7 @@ final class ConfigNames {
         if (mode != 2) {
             screen.caption(label("color"), x + 2, 128, 100, MUTED);
             screen.caption(label("type_style"), 211, 128, 100, MUTED);
-            screen.field(x, 140, 98, label("color"), color, 32, value -> {
+            screen.colorPicker(color, value -> {
                 color = value;
                 updatePreview();
             });
@@ -194,7 +207,6 @@ final class ConfigNames {
                 updatePreview();
                 screen.redraw();
             });
-            screen.caption(label("color_hint"), x, 161, w, MUTED);
         }
         screen.row(x, 180, w - 5, 41, 0xFF322B20);
         screen.row(x, 180, 2, 41, AMBER);
@@ -240,7 +252,7 @@ final class ConfigNames {
     }
 
     void renderPreview(net.minecraft.client.gui.GuiGraphics graphics, net.minecraft.client.gui.Font font) {
-        if (editing && screen.editable()) text(graphics, font, preview, screen.left() + 5, 203,
-            screen.right() - screen.left() - 10, TEXT);
+        if (editing && screen.editable()) drawText(graphics, font, preview, screen.left() + 7, 200,
+            screen.right() - screen.left() - 14, TEXT, 1.26f, false);
     }
 }

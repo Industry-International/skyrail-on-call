@@ -1,6 +1,6 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
-import static com.xkmxz.skyrail_on_call.client.screen.ClaimGui.*;
+import static com.xkmxz.skyrail_on_call.client.screen.ConfigScreen.*;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 import static com.xkmxz.skyrail_on_call.client.screen.ModConfigScreen.*;
 
@@ -13,9 +13,7 @@ import javax.annotation.Nonnull;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.data.registries.VanillaRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.flag.FeatureFlags;
@@ -25,25 +23,22 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.CreativeModeTabSearchRegistry;
 import net.neoforged.neoforge.common.CreativeModeTabRegistry;
 
-final class ClaimItemPickerScreen extends Screen {
+final class ClaimItemPickerScreen extends ConfigScreen {
     private static final int TABS_PER_PAGE = 5;
     private static final int COLUMNS = 8;
     private static final int ITEMS_PER_PAGE = COLUMNS * 2;
-    private static final List<String> SECTIONS = List.of(
-        "overview", "run", "generation", "claim", "names", "assets", "template_editor", "keys");
-
     private final ModConfigScreen parent;
     private final ResourceLocation initialItem;
     private final Consumer<ResourceLocation> onSelect;
     private final String section;
     private final List<ConfigButton> pageWidgets = new ArrayList<>();
     private List<CreativeModeTab> tabs = List.of();
+    private List<ItemStack> registryItems = List.of();
     private List<ItemStack> items = List.of();
     private ItemStack selection = ItemStack.EMPTY;
     private int tabIndex = -1;
     private int tabPage;
     private int itemPage;
-    private float scale, originX, originY;
     private String query = "";
     private ConfigButton previousTabs, nextTabs, previousItems, nextItems, confirm;
 
@@ -57,11 +52,8 @@ final class ClaimItemPickerScreen extends Screen {
     }
 
     @Override
-    protected void init() {
-        scale = Math.min(1f, Math.min((width - 8f) / FRAME_WIDTH, (height - 8f) / FRAME_HEIGHT));
-        originX = (width - FRAME_WIDTH * scale) / 2;
-        originY = (height - FRAME_HEIGHT * scale) / 2;
-        if (tabs.isEmpty()) loadTabsSafely();
+    protected void layoutScreen() {
+        if (tabs.isEmpty() && registryItems.isEmpty()) loadTabsSafely();
         pageWidgets.clear();
         var search = new EditBox(font, 96, 55, 321, 19, label("pick_item_search"));
         search.setMaxLength(128);
@@ -103,7 +95,20 @@ final class ClaimItemPickerScreen extends Screen {
         Minecraft minecraft = Minecraft.getInstance();
         var level = minecraft.level;
         var player = minecraft.player;
-        var registries = level == null ? VanillaRegistries.createLookup() : level.registryAccess();
+        if (level == null) {
+            registryItems = BuiltInRegistries.ITEM.stream().map(item -> item.getDefaultInstance())
+                .filter(stack -> !stack.isEmpty()).toList();
+            if (initialItem != null) selection = BuiltInRegistries.ITEM.get(initialItem).getDefaultInstance();
+            filterItems();
+            for (int i = 0; i < items.size(); i++) {
+                if (items.get(i).is(selection.getItem())) {
+                    itemPage = i / ITEMS_PER_PAGE;
+                    break;
+                }
+            }
+            return;
+        }
+        var registries = level.registryAccess();
         var connection = minecraft.getConnection();
         var features = connection == null ? FeatureFlags.DEFAULT_FLAGS : connection.enabledFeatures();
         boolean operator = player != null && player.canUseGameMasterBlocks() && minecraft.options.operatorItemsTab().get();
@@ -149,7 +154,8 @@ final class ClaimItemPickerScreen extends Screen {
 
     private void filterItems() {
         String term = query.strip().toLowerCase(Locale.ROOT);
-        items = tabIndex < 0 ? List.of() : tabs.get(tabIndex).getDisplayItems().stream()
+        var source = tabIndex < 0 ? registryItems.stream() : tabs.get(tabIndex).getDisplayItems().stream();
+        items = source
             .filter(stack -> !stack.isEmpty())
             .filter(stack -> term.isEmpty() || stack.getHoverName().getString().toLowerCase(Locale.ROOT).contains(term)
                 || itemId(stack).toString().contains(term))
@@ -227,24 +233,6 @@ final class ClaimItemPickerScreen extends Screen {
         Minecraft.getInstance().setScreen(parent);
     }
 
-    private double designX(double x) { return (x - originX) / scale; }
-    private double designY(double y) { return (y - originY) / scale; }
-
-    @Override
-    public boolean mouseClicked(double x, double y, int button) {
-        return super.mouseClicked(designX(x), designY(y), button);
-    }
-
-    @Override
-    public boolean mouseReleased(double x, double y, int button) {
-        return super.mouseReleased(designX(x), designY(y), button);
-    }
-
-    @Override
-    public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
-        return super.mouseDragged(designX(x), designY(y), button, dx / scale, dy / scale);
-    }
-
     @Override
     public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         double dx = designX(x), dy = designY(y);
@@ -256,39 +244,23 @@ final class ClaimItemPickerScreen extends Screen {
     }
 
     @Override
-    public void render(@Nonnull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.pose().pushPose();
-        graphics.pose().translate(originX, originY, 0);
-        graphics.pose().scale(scale, scale, 1);
-        super.render(graphics, (int) Math.floor(designX(mouseX)), (int) Math.floor(designY(mouseY)), partialTick);
-        graphics.pose().popPose();
-    }
-
-    @Override
     public void renderBackground(@Nonnull GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         configFrame(g);
         text(g, font, label("title"), 10, 7, 250, INK);
-        text(g, font, label("local_config"), 272, 7, 126, INK);
-        text(g, font, Component.literal("Esc"), 405, 7, 20, INK);
-        for (int i = 0; i < SECTIONS.size(); i++) {
-            String entry = SECTIONS.get(i);
-            boolean active = section.equals(entry);
-            int y = 33 + Math.round(i * 21.5f);
-            configPanel(g, 12, y, 66, 17, active ? AMBER : BRONZE, RULE, INK);
-            g.fill(16, y + 6, 18, y + 11, active ? BRONZE : AMBER);
-            text(g, font, label(entry), 22, y + 5, 54, active ? INK : TEXT);
-        }
+        text(g, font, label("local_config"), 366, 7, 34, INK);
+        text(g, font, Component.literal("Esc"), 412, 7, 16, INK);
+        drawNavigation(g, section);
         text(g, font, title, 97, 37, 200, TEXT);
         text(g, font, label("cost_item"), 339, 39, 78, MUTED);
         g.fill(96, 78, 417, 100, INK);
+        if (!registryItems.isEmpty()) text(g, font, label("all_items"), 102, 85, 228, AMBER);
         drawPage(g, tabPage, pages(tabs.size(), TABS_PER_PAGE), 379, 85);
         if (tabIndex >= 0) text(g, font, tabs.get(tabIndex).getDisplayName(), 97, 102, 203, MUTED);
         text(g, font, label("pick_item_selected"), 311, 102, 105, MUTED);
         configPanel(g, 96, 112, 206, 109, CARD, RULE, INK);
         configPanel(g, 309, 112, 108, 109, CARD, RULE, INK);
         if (items.isEmpty()) {
-            String message = tabs.isEmpty() ? "pick_item_no_world" : "pick_item_empty";
+            String message = tabs.isEmpty() && registryItems.isEmpty() ? "pick_item_no_world" : "pick_item_empty";
             text(g, font, label(message), 102, 128, 192, MUTED);
         }
         g.fill(102, 182, 295, 183, RULE);

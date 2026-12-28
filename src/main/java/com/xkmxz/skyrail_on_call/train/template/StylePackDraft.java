@@ -13,6 +13,8 @@ import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import net.minecraft.resources.ResourceLocation;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -263,6 +265,64 @@ public final class StylePackDraft {
             if (zip.getEntry(STATION_NAMES) == null) files.remove(STATION_NAMES);
             else files.put(STATION_NAMES, StylePacks.bytes(zip, STATION_NAMES));
         }
+    }
+
+    public record Inspection(Map<String, TrainSeries> available, Map<String, List<ResourceLocation>> missing) {}
+
+    public Inspection inspect() throws IOException {
+        var catalog = validate(entries());
+        return new Inspection(catalog.series(), catalog.missingBlocks());
+    }
+
+    public StylePackDraft selected(Set<String> ids) throws IOException {
+        var result = new StylePackDraft(manifest.deepCopy(), definitions.deepCopy());
+        result.files.putAll(files);
+        result.series().asList().removeIf(entry -> !ids.contains(entry.getAsJsonObject().get("id").getAsString()));
+        if (result.series().size() != series().size()) {
+            for (var folder : List.of("heads", "carriages", "tails")) {
+                for (String name : blueprints(folder)) {
+                    if (result.references(folder, name).isEmpty()) result.removeBlueprint(folder, name);
+                }
+            }
+        }
+        validate(result.entries());
+        return result;
+    }
+
+    public void install() throws IOException {
+        if (TrainTemplates.stylePackSources().containsKey(id())) throw new TemplateValidationException("duplicate_pack");
+        write(installedTarget(), false, true);
+    }
+
+    public void merge(StylePackDraft source) throws IOException {
+        var merged = new StylePackDraft(manifest.deepCopy(), definitions.deepCopy());
+        merged.files.putAll(files);
+        for (var entry : source.series()) {
+            String key = entry.getAsJsonObject().get("id").getAsString();
+            if (series().asList().stream().anyMatch(old -> old.getAsJsonObject().get("id").getAsString().equals(key))) {
+                throw new IOException("Duplicate series: " + key);
+            }
+            merged.series().add(entry.deepCopy());
+            for (String path : source.files.keySet()) {
+                if (!path.startsWith("lang/") || !path.endsWith(".json")) continue;
+                String locale = path.substring(5, path.length() - 5);
+                String name = source.translation(locale, "series." + source.id() + "." + key);
+                if (!name.isBlank()) merged.translation(locale, "series." + id() + "." + key, name);
+            }
+        }
+        for (String folder : List.of("heads", "carriages", "tails")) {
+            for (String name : source.blueprints(folder)) {
+                if (source.references(folder, name).isEmpty()) continue;
+                byte[] bytes = source.blueprintBytes(folder, name);
+                if (hasBlueprint(folder, name) && !java.util.Arrays.equals(blueprintBytes(folder, name), bytes)) {
+                    throw new IOException("Blueprint conflict: " + folder + "/" + name);
+                }
+                merged.putBlueprint(folder, name, bytes);
+            }
+        }
+        validate(merged.entries());
+        definitions.add("series", merged.series());
+        files.putAll(merged.files);
     }
 
     public TrainSeries preview(JsonObject series) throws IOException {

@@ -6,14 +6,15 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
+import com.xkmxz.skyrail_on_call.train.template.RequiredMod;
+import net.minecraft.resources.ResourceLocation;
+import static com.xkmxz.skyrail_on_call.client.screen.ModConfigScreen.*;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 
-final class SeriesDependenciesScreen extends Screen {
+final class SeriesDependenciesScreen extends ConfigScreen {
     private record Row(Component name, Component detail, int color, URI link) {}
     private final Screen parent;
     private final List<Row> rows = new ArrayList<>();
@@ -21,59 +22,57 @@ final class SeriesDependenciesScreen extends Screen {
     private int page;
 
     SeriesDependenciesScreen(Screen parent, String id) {
-        super(label("dependencies_title", TrainTemplates.groupLabel(id, null)));
+        this(parent, TrainTemplates.groupLabel(id, null), TrainTemplates.requiredMods(id),
+            TrainTemplates.missingSeriesBlocks().getOrDefault(id, List.of()));
+    }
+
+    SeriesDependenciesScreen(Screen parent, Component name, List<RequiredMod> mods, List<ResourceLocation> blocks) {
+        super(label("dependencies_title", name));
         this.parent = parent;
-        var mods = TrainTemplates.requiredMods(id);
         long installed = mods.stream().filter(mod -> mod.installed()).count();
         for (var mod : mods) {
             boolean present = mod.installed();
             rows.add(new Row(Component.literal((present ? "✓  " : "×  ") + mod.name()),
                 label(present ? "dependency_installed" : "dependency_missing", mod.id()),
-                present ? 0xFF9ADB9C : 0xFFFF918C, mod.download()));
+                present ? GREEN : 0xFFFF9184, mod.download()));
         }
-        var blocks = TrainTemplates.missingSeriesBlocks().getOrDefault(id, List.of());
         for (var block : blocks) {
-            rows.add(new Row(label("dependency_block", block),
+            rows.add(new Row(label("dependency_block", block.toString()),
                 mods.stream().anyMatch(mod -> mod.id().equals(block.getNamespace()))
                     ? Component.literal(block.getNamespace()) : label("dependency_inferred", block.getNamespace()),
-                0xFFFF918C, null));
+                0xFFFF9184, null));
         }
-        status = label(blocks.isEmpty() && installed == mods.size() ? "dependencies_ready" : "dependencies_unavailable",
+        status = !blocks.isEmpty() ? label("missing_block_count", blocks.size()) : label(blocks.isEmpty() && installed == mods.size() ? "dependencies_ready" : "dependencies_unavailable",
             installed, mods.size());
     }
 
-    private int visibleRows() { return Math.max(1, Math.min(6, (height - 90) / 32)); }
-    private int panelWidth() { return Math.min(355, width - 16); }
-    private int left() { return (width - panelWidth()) / 2; }
-    private int top() { return Math.max(4, (height - 86 - visibleRows() * 32) / 2); }
+    private static final int PAGE_SIZE = 5;
 
     @Override
-    protected void init() {
-        int footer = top() + 44 + visibleRows() * 32;
-        int right = left() + panelWidth();
-        for (int i = 0; i < visibleRows() && page + i < rows.size(); i++) {
+    protected void layoutScreen() {
+        for (int i = 0; i < PAGE_SIZE && page + i < rows.size(); i++) {
             var row = rows.get(page + i);
-            if (row.link() != null) {
-                addRenderableWidget(Button.builder(label("dependency_download"), button -> {
-                    URI uri = row.link();
-                    minecraft.setScreen(new ConfirmLinkScreen(open -> {
-                        if (open) Util.getPlatform().openUri(uri);
+            int y = 74 + i * 32;
+            var details = new ConfigButton(96, y, row.link == null ? 321 : 250, 29, row.name, CARD, () -> {}, false);
+            details.describe(row.name.copy().append("\n").append(row.detail));
+            addRenderableWidget(details);
+            if (row.link != null) {
+                addRenderableWidget(new ConfigButton(351, y + 6, 59, 17, label("dependency_download"), BRONZE,
+                    () -> minecraft.setScreen(new ConfirmLinkScreen(open -> {
+                        if (open) Util.getPlatform().openUri(row.link);
                         minecraft.setScreen(this);
-                    }, uri.toString(), false));
-                }).bounds(right - 71, top() + 46 + i * 32, 61, 20)
-                    .tooltip(Tooltip.create(Component.literal(row.link().toString()))).build());
+                    }, row.link.toString(), false)))).describe(Component.literal(row.link.toString()));
             }
         }
-        addRenderableWidget(Button.builder(Component.literal("‹"), b -> changePage(-1))
-            .bounds(left() + 10, footer, 22, 20).build()).active = page > 0;
-        addRenderableWidget(Button.builder(Component.literal("›"), b -> changePage(1))
-            .bounds(left() + 35, footer, 22, 20).build()).active = page + visibleRows() < rows.size();
-        addRenderableWidget(Button.builder(Component.translatable("gui.back"), b -> onClose())
-            .bounds(right - 71, footer, 61, 20).build());
+        addRenderableWidget(new ConfigButton(96, 254, 21, 15, Component.literal("‹"), METAL,
+            () -> changePage(-1))).active = page > 0;
+        addRenderableWidget(new ConfigButton(120, 254, 21, 15, Component.literal("›"), METAL,
+            () -> changePage(1))).active = page + PAGE_SIZE < rows.size();
+        addRenderableWidget(new ConfigButton(375, 254, 47, 15, label("back"), METAL, this::onClose));
     }
 
     private void changePage(int direction) {
-        page = Math.max(0, page + direction * visibleRows());
+        page += direction * PAGE_SIZE;
         rebuildWidgets();
     }
 
@@ -81,24 +80,23 @@ final class SeriesDependenciesScreen extends Screen {
     public void onClose() { minecraft.setScreen(parent); }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics, mouseX, mouseY, partialTick);
-        int x = left(), y = top(), w = panelWidth();
-        graphics.fill(x, y, x + w, y + 74 + visibleRows() * 32, 0xFF2A221C);
-        graphics.drawString(font, font.plainSubstrByWidth(title.getString(), w - 20), x + 10, y + 9, 0xFFF0B96C, false);
-        graphics.drawString(font, font.plainSubstrByWidth(status.getString(), w - 20), x + 10, y + 25, 0xFFF7E7D4, false);
-        for (int i = 0; i < visibleRows() && page + i < rows.size(); i++) {
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        configFrame(g);
+        drawNavigation(g, parent instanceof ModConfigScreen config ? config.section() : "assets");
+        text(g, font, label("title"), 10, 7, 250, INK);
+        text(g, font, label("local_config"), 373, 7, 35, INK);
+        text(g, font, Component.literal("Esc"), 411, 7, 17, INK);
+        text(g, font, title, 97, 37, 317, TEXT);
+        text(g, font, status, 97, 53, 317, MUTED);
+        g.fill(97, 66, 415, 67, RULE);
+        for (int i = 0; i < PAGE_SIZE && page + i < rows.size(); i++) {
             var row = rows.get(page + i);
-            int rowTop = y + 42 + i * 32;
-            graphics.fill(x + 8, rowTop, x + w - 8, rowTop + 28,
-                row.color() == 0xFFFF918C ? 0xFF412725 : 0xFF332920);
-            int textWidth = w - (row.link() == null ? 28 : 90);
-            graphics.drawString(font, font.plainSubstrByWidth(row.name().getString(), textWidth), x + 14, rowTop + 4, row.color(), false);
-            graphics.drawString(font, font.plainSubstrByWidth(row.detail().getString(), textWidth), x + 14, rowTop + 15, 0xFFC4AE98, false);
-            if (mouseX >= x + 8 && mouseX < x + 14 + textWidth && mouseY >= rowTop && mouseY < rowTop + 28) {
-                graphics.renderTooltip(font, List.of(row.name().getVisualOrderText(), row.detail().getVisualOrderText()), mouseX, mouseY);
-            }
+            int y = 74 + i * 32;
+            g.fill(96, y, 417, y + 29, row.color == GREEN ? 0xFF2D3328 : 0xFF412725);
+            g.fill(96, y, 98, y + 29, row.color);
+            int width = row.link == null ? 307 : 241;
+            text(g, font, row.name, 104, y + 5, width, row.color);
+            text(g, font, row.detail, 104, y + 17, width, MUTED);
         }
-        super.render(graphics, mouseX, mouseY, partialTick);
     }
 }
