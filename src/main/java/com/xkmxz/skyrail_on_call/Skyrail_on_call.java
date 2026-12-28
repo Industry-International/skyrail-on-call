@@ -13,7 +13,9 @@ import com.xkmxz.skyrail_on_call.server.train.journey.StationInputPayload;
 import com.xkmxz.skyrail_on_call.server.train.journey.CruiseInputPayload;
 import com.xkmxz.skyrail_on_call.server.train.journey.DriverCruise;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
@@ -24,6 +26,7 @@ public final class Skyrail_on_call {
 
     public Skyrail_on_call(IEventBus bus, ModContainer container) {
         Config.register(container);
+        bus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(TrainTemplates::installDefault));
         CallSigns.register(bus);
         ClaimMenuTypes.register(bus);
         bus.addListener(ClaimSearchPayload::register);

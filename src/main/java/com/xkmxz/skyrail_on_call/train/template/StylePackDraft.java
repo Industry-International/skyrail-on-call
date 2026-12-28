@@ -81,23 +81,56 @@ public final class StylePackDraft {
         validate(entries);
         Files.createDirectories(target.getParent());
         Path stage = Files.createTempDirectory(target.getParent(), ".capture-");
+        Path backup = target.resolveSibling("." + target.getFileName() + "-backup");
         try {
             for (var entry : entries.entrySet()) {
                 Path file = stage.resolve(entry.getKey());
                 Files.createDirectories(file.getParent());
                 Files.write(file, entry.getValue());
             }
-            Files.move(stage, target);
-            TrainTemplates.reloadStylePacks();
-        } finally {
-            if (Files.isDirectory(stage, LinkOption.NOFOLLOW_LINKS)) {
-                List<Path> staged;
-                try (var paths = Files.walk(stage)) {
-                    staged = paths.sorted(java.util.Comparator.reverseOrder()).toList();
+            recoverDirectory(target);
+            boolean replacing = Files.exists(target, LinkOption.NOFOLLOW_LINKS);
+            if (replacing) Files.move(target, backup, StandardCopyOption.ATOMIC_MOVE);
+            try {
+                Files.move(stage, target, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException failure) {
+                if (replacing) {
+                    try {
+                        recoverDirectory(target);
+                    } catch (IOException recoveryFailure) {
+                        failure.addSuppressed(recoveryFailure);
+                    }
                 }
-                for (Path file : staged) Files.deleteIfExists(file);
+                throw failure;
             }
+            recoverDirectory(target);
+        } finally {
+            deleteDirectory(stage);
         }
+    }
+
+    static void recoverDirectory(Path target) throws IOException {
+        Path backup = target.resolveSibling("." + target.getFileName() + "-backup");
+        if (!Files.isDirectory(backup, LinkOption.NOFOLLOW_LINKS)) return;
+        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) deleteDirectory(backup);
+        else Files.move(backup, target, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    private static void deleteDirectory(Path directory) throws IOException {
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) return;
+        try (var paths = Files.walk(directory)) {
+            for (Path file : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(file);
+        }
+    }
+
+    byte[] blueprintBytes(String folder, String id) throws IOException {
+        byte[] bytes = files.get("blueprints/" + folder + "/" + id + ".nbt");
+        if (bytes == null) throw new IOException("Missing blueprint " + folder + "/" + id);
+        return bytes;
+    }
+
+    void removeBlueprint(String folder, String id) {
+        if (references(folder, id).isEmpty()) files.remove("blueprints/" + folder + "/" + id + ".nbt");
     }
 
     void writeDirectoryStationNames(Path directory) throws IOException {

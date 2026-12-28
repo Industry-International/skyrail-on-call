@@ -39,7 +39,7 @@ public final class Config {
         PACK_WEIGHTS = builder.comment("Pack IDs with a global weight, as pack_id=weight. Omit to weight groups directly.")
             .defineListAllowEmpty("packWeights", List.of(), TrainGeneration::validPack);
         ENABLED_GROUPS = builder.comment("Train groups as template_id=weight or pack_id:series_id=weight. Negative weights keep a group disabled.")
-            .defineListAllowEmpty("enabledGroups", List.of(TrainTemplates.DEFAULT_ID + "=1"), TrainGeneration::validGroup);
+            .defineListAllowEmpty("enabledGroups", List.of(TrainTemplates.EXAMPLE_SERIES + "=1"), TrainGeneration::validGroup);
         builder.pop();
         builder.translation("skyrail_on_call.configuration.trainClaims").push("trainClaims");
         CLAIM_LIMIT = builder.translation("skyrail_on_call.configuration.claimLimit")
@@ -54,7 +54,6 @@ public final class Config {
     }
 
     public static void register(ModContainer container) {
-        TrainTemplates.installDefault();
         container.registerConfig(ModConfig.Type.COMMON, SPEC, Skyrail_on_call.ID + "/common.toml");
     }
 
@@ -63,7 +62,10 @@ public final class Config {
     }
 
     public static TrainGeneration generation() {
-        return new TrainGeneration(TrainGeneration.decode(PACK_WEIGHTS.get()), TrainGeneration.decode(ENABLED_GROUPS.get()));
+        var groups = TrainGeneration.decode(ENABLED_GROUPS.get());
+        var legacyDefault = groups.remove(TrainTemplates.DEFAULT_ID);
+        if (legacyDefault != null) groups.putIfAbsent(TrainTemplates.EXAMPLE_SERIES, legacyDefault);
+        return new TrainGeneration(TrainGeneration.decode(PACK_WEIGHTS.get()), groups);
     }
 
     public static Settings settings() {

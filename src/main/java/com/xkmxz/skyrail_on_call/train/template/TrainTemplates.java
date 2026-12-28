@@ -16,7 +16,6 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.List;
 import java.util.TreeSet;
-import java.util.zip.ZipInputStream;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -29,12 +28,13 @@ import org.slf4j.Logger;
 
 public final class TrainTemplates {
     public static final String DEFAULT_ID = "default";
+    public static final String EXAMPLE_SERIES = CapturedTemplates.TEMPORARY_PACK + ":" + DEFAULT_ID;
     private static final String EXTENSION = ".nbt";
     private static final String RESOURCE_DIRECTORY = "/data/" + Skyrail_on_call.ID + "/train_templates/";
     private static final String EXAMPLE_PACK = "cloud_shuttle.zip";
     private static final String CAT_TRAIN_PACK = "cat_train.zip";
     private static final String LAOKUN_WHITE_PACK = "laokun_white.zip";
-    private static final String DEFAULT_BLUEPRINT = "blueprints/heads/shuttle_head.nbt";
+
     private static final long MAX_FILE_BYTES = 1024 * 1024;
     private static final long MAX_NBT_BYTES = 8 * MAX_FILE_BYTES;
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -51,18 +51,26 @@ public final class TrainTemplates {
         return directory().resolve("imported");
     }
 
+    public static Path singleBlueprintDirectory() {
+        return directory().resolve("single_blueprints");
+    }
+
     public static void installDefault() {
-        installBundled(importedDirectory().resolve(DEFAULT_ID + EXTENSION), EXAMPLE_PACK, DEFAULT_BLUEPRINT);
-        installBundled(stylePackDirectory().resolve(EXAMPLE_PACK), EXAMPLE_PACK, null);
-        installBundled(stylePackDirectory().resolve(CAT_TRAIN_PACK), CAT_TRAIN_PACK, null);
-        installBundled(stylePackDirectory().resolve(LAOKUN_WHITE_PACK), LAOKUN_WHITE_PACK, null);
+        try {
+            CapturedTemplates.installTemporaryPack();
+        } catch (IOException | RuntimeException error) {
+            LOGGER.warn("Could not initialize temporary train style pack", error);
+        }
+        installBundled(stylePackDirectory().resolve(EXAMPLE_PACK), EXAMPLE_PACK);
+        installBundled(stylePackDirectory().resolve(CAT_TRAIN_PACK), CAT_TRAIN_PACK);
+        installBundled(stylePackDirectory().resolve(LAOKUN_WHITE_PACK), LAOKUN_WHITE_PACK);
     }
 
     public static Path stylePackDirectory() {
         return directory().resolve("style_packs");
     }
 
-    private static void installBundled(Path target, String resource, @Nullable String blueprintEntry) {
+    private static void installBundled(Path target, String resource) {
         Path parent = target.getParent();
         String filename = target.getFileName().toString();
         try {
@@ -76,20 +84,7 @@ public final class TrainTemplates {
                 }
                 Path staging = Files.createTempFile(parent, filename + "-", ".tmp");
                 try {
-                    if (blueprintEntry == null) {
-                        Files.copy(input, staging, StandardCopyOption.REPLACE_EXISTING);
-                    } else {
-                        try (var zip = new ZipInputStream(input)) {
-                            var entry = zip.getNextEntry();
-                            while (entry != null && !blueprintEntry.equals(entry.getName())) {
-                                entry = zip.getNextEntry();
-                            }
-                            if (entry == null || entry.isDirectory()) {
-                                throw new IOException("Missing bundled blueprint " + blueprintEntry);
-                            }
-                            Files.copy(zip, staging, StandardCopyOption.REPLACE_EXISTING);
-                        }
-                    }
+                    Files.copy(input, staging, StandardCopyOption.REPLACE_EXISTING);
                     Files.move(staging, target);
                 } finally {
                     Files.deleteIfExists(staging);
@@ -204,7 +199,7 @@ public final class TrainTemplates {
     static synchronized Preview writeBlueprint(Path file, String id, @Nullable Direction front, boolean replace,
                                                 boolean editing, @Nullable JsonObject cost) throws IOException {
         if (!validId(id) || (DEFAULT_ID.equals(id) && !(editing && replace))) throw new TemplateValidationException("filename");
-        Path imported = importedDirectory();
+        Path imported = singleBlueprintDirectory();
         Files.createDirectories(imported);
         Path target = imported.resolve(id + EXTENSION);
         Path direction = imported.resolve(id + ".front");
@@ -305,8 +300,8 @@ public final class TrainTemplates {
 
     public static synchronized Preview previewEditableBlueprint(Path file, String id, @Nullable Direction front) throws IOException {
         CompoundTag root = readFile(file);
-        Path direction = importedDirectory().resolve(id + ".front");
-        if (front == null && file.equals(importedDirectory().resolve(id + EXTENSION))
+        Path direction = singleBlueprintDirectory().resolve(id + ".front");
+        if (front == null && file.equals(singleBlueprintDirectory().resolve(id + EXTENSION))
             && Files.isRegularFile(direction, LinkOption.NOFOLLOW_LINKS)) {
             if (Files.size(direction) > 16) throw new TemplateValidationException("stored_front");
             front = Direction.byName(Files.readString(direction).trim());
@@ -330,6 +325,7 @@ public final class TrainTemplates {
 
     @Nullable
     public static TrainSeries selection(String id) {
+        if (DEFAULT_ID.equals(id)) return series(EXAMPLE_SERIES);
         if (id.contains(":")) return series(id);
         TrainTemplate template = validId(id) ? load(id) : null;
         return template == null ? null : new TrainSeries(id, Component.literal(template.name()),
@@ -354,7 +350,7 @@ public final class TrainTemplates {
     public static Map<String, Component> choices() {
         Map<String, Component> choices = new LinkedHashMap<>();
         var ids = new TreeSet<String>();
-        try (var paths = Files.newDirectoryStream(importedDirectory(), "*" + EXTENSION)) {
+        try (var paths = Files.newDirectoryStream(singleBlueprintDirectory(), "*" + EXTENSION)) {
             for (Path path : paths) {
                 String file = path.getFileName().toString();
                 String id = file.substring(0, file.length() - EXTENSION.length());
@@ -363,14 +359,12 @@ public final class TrainTemplates {
                 }
             }
         } catch (IOException error) {
-            LOGGER.warn("Could not list train templates in {}", importedDirectory(), error);
+            LOGGER.warn("Could not list train templates in {}", singleBlueprintDirectory(), error);
         }
-        if (ids.remove(DEFAULT_ID)) {
-            addChoice(choices, DEFAULT_ID);
-        }
+        ids.remove(DEFAULT_ID);
         ids.forEach(id -> addChoice(choices, id));
         var series = stylePacks().series();
-        for (String pack : List.of("cloud_shuttle:", "cat_train:")) {
+        for (String pack : List.of(CapturedTemplates.TEMPORARY_PACK + ":", "cloud_shuttle:", "cat_train:")) {
             series.forEach((id, entry) -> {
                 if (id.startsWith(pack)) {
                     choices.put(id, entry.label());
@@ -391,7 +385,7 @@ public final class TrainTemplates {
 
     @Nullable
     private static TrainTemplate load(String id) {
-        Path path = importedDirectory().resolve(id + EXTENSION);
+        Path path = singleBlueprintDirectory().resolve(id + EXTENSION);
         try {
             return previewEditableBlueprint(path, id, null).template();
         } catch (IOException | RuntimeException error) {

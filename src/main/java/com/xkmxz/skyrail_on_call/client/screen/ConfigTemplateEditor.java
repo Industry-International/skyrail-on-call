@@ -206,7 +206,7 @@ final class ConfigTemplateEditor {
 
         private void select(String candidate) {
             id = candidate;
-            source = TrainTemplates.importedDirectory().resolve(candidate + ".nbt");
+            source = TrainTemplates.singleBlueprintDirectory().resolve(candidate + ".nbt");
             front = null;
             target = "";
             blueprintFee.load(BlueprintClaimCosts.find(id));

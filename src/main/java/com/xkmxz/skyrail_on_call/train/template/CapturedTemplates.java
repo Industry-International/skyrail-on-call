@@ -5,9 +5,11 @@ import com.google.gson.JsonObject;
 import com.simibubi.create.foundation.utility.CreatePaths;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,6 +27,8 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo;
 
 public final class CapturedTemplates {
+    public static final String TEMPORARY_PACK = "temporary";
+
     public record Part(CompoundTag blueprint, Direction front) {}
 
     public static Part capture(Collection<StructureBlockInfo> body, ListTag entities, Direction front,
@@ -87,19 +91,51 @@ public final class CapturedTemplates {
         }
     }
 
-    public static String save(String id, String name, List<Part> parts, Path archive, String expectedPack) throws IOException {
-        boolean append = archive != null;
-        Path directory = TrainTemplates.importedDirectory().resolve(id);
-        var draft = append ? StylePackDraft.open(archive) : StylePackDraft.create(id);
-        String pack = draft.id();
-        if (append && !pack.equals(expectedPack)) throw new IOException("Style pack ID changed: " + archive);
-        if (!append && (Files.exists(directory, LinkOption.NOFOLLOW_LINKS)
-            || Files.exists(draft.installedTarget(), LinkOption.NOFOLLOW_LINKS) || TrainTemplates.stylePackSources().containsKey(id))) {
-            throw new TemplateValidationException("duplicate_pack");
+    static synchronized void installTemporaryPack() throws IOException {
+        Path directory = TrainTemplates.importedDirectory();
+        StylePackDraft.recoverDirectory(directory);
+        if (Files.isRegularFile(directory.resolve("pack.json"), LinkOption.NOFOLLOW_LINKS)) return;
+
+        var draft = StylePackDraft.create(TEMPORARY_PACK);
+        var example = new JsonObject();
+        example.addProperty("id", TrainTemplates.DEFAULT_ID);
+        var head = new JsonObject();
+        head.addProperty("blueprint", TrainTemplates.DEFAULT_ID);
+        head.addProperty("front", "east");
+        example.add("head", head);
+        draft.series().add(example);
+        try (var input = CapturedTemplates.class.getResourceAsStream(
+            "/data/skyrail_on_call/train_templates/cloud_shuttle.zip");
+             var zip = new java.util.zip.ZipInputStream(java.util.Objects.requireNonNull(input))) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                if (entry.getName().equals("blueprints/heads/shuttle_head.nbt")) {
+                    draft.putBlueprint("heads", TrainTemplates.DEFAULT_ID, zip.readNBytes(StylePacks.MAX_ENTRY_BYTES + 1));
+                    break;
+                }
+            }
         }
-        if (draft.series().asList().stream().anyMatch(entry -> id.equals(entry.getAsJsonObject().get("id").getAsString()))) {
-            throw new java.nio.file.FileAlreadyExistsException(pack + ":" + id);
+        draft.translation("zh_cn", "pack.temporary.name", "临时风格包");
+        draft.translation("en_us", "pack.temporary.name", "Temporary Style Pack");
+        draft.translation("zh_cn", "series.temporary.default", "示例列车");
+        draft.translation("en_us", "series.temporary.default", "Example Train");
+        if (Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+            try (var paths = Files.list(directory)) {
+                if (paths.findAny().isPresent()) {
+                    Files.move(directory, Files.createTempDirectory(directory.getParent(), "legacy-imported-")
+                        .resolve("imported"), StandardCopyOption.ATOMIC_MOVE);
+                }
+            }
         }
+        draft.writeDirectory(directory);
+    }
+
+    public static synchronized String save(String id, String name, List<Part> parts) throws IOException {
+        if (!StylePackDraft.validId(id) || parts.size() < 2 || parts.size() > StylePackDraft.MAX_CARRIAGES) {
+            throw new IllegalArgumentException("Invalid captured train series");
+        }
+        var draft = temporaryDraft();
+        requireAvailable(draft, id);
         var series = new JsonObject();
         series.addProperty("id", id);
         var middle = new JsonArray();
@@ -131,12 +167,100 @@ public final class CapturedTemplates {
         series.add("carriages", middle);
         draft.series().add(series);
         for (String locale : List.of("en_us", "zh_cn")) {
-            if (!append) draft.translation(locale, "pack." + pack + ".name", name);
-            draft.translation(locale, "series." + pack + "." + id, name);
+            draft.translation(locale, seriesKey(draft, id), name);
         }
-        if (append) draft.write(archive, true, true);
-        else draft.writeDirectory(directory);
+        draft.writeDirectory(TrainTemplates.importedDirectory());
+        TrainTemplates.reloadStylePacks();
+        return TEMPORARY_PACK + ":" + id;
+    }
+
+    public static synchronized String transfer(String id, String pack, boolean append) throws IOException {
+        if (!StylePackDraft.validId(id) || TrainTemplates.DEFAULT_ID.equals(id)
+            || !StylePackDraft.validId(pack) || TEMPORARY_PACK.equals(pack)) {
+            throw new TemplateValidationException("filename");
+        }
+        var source = temporaryDraft();
+        var definition = source.series().asList().stream().map(element -> element.getAsJsonObject())
+            .filter(series -> id.equals(series.get("id").getAsString()))
+            .findFirst().orElseThrow(() -> new TemplateValidationException("missing_file", id));
+        Path archive = TrainTemplates.stylePackSources().get(pack);
+        StylePackDraft target;
+        if (append) {
+            if (archive == null || !Files.isRegularFile(archive, LinkOption.NOFOLLOW_LINKS)) {
+                throw new TemplateValidationException("missing_file", pack);
+            }
+            target = StylePackDraft.open(archive);
+            if (!pack.equals(target.id())) throw new IOException("Style pack ID changed: " + archive);
+        } else {
+            if (archive != null) throw new FileAlreadyExistsException(pack);
+            target = StylePackDraft.create(pack);
+            archive = target.installedTarget();
+        }
+        requireAvailable(target, id);
+        var copy = definition.deepCopy();
+        var copied = new LinkedHashMap<String, String>();
+        copyPart(source, target, "heads", copy.getAsJsonObject("head"), copied);
+        for (var part : copy.getAsJsonArray("carriages")) {
+            copyPart(source, target, "carriages", part.getAsJsonObject(), copied);
+        }
+        copyPart(source, target, "tails", copy.getAsJsonObject("tail"), copied);
+        target.series().add(copy);
+        for (String locale : List.of("en_us", "zh_cn")) {
+            String name = source.translation(locale, seriesKey(source, id));
+            target.translation(locale, seriesKey(target, id), name);
+            if (!append) target.translation(locale, "pack." + pack + ".name", name);
+            source.translation(locale, seriesKey(source, id), "");
+        }
+        target.write(archive, append, true);
+
+        source.series().remove(definition);
+        for (String path : copied.keySet()) {
+            int split = path.indexOf('/');
+            source.removeBlueprint(path.substring(0, split), path.substring(split + 1));
+        }
+        try {
+            source.writeDirectory(TrainTemplates.importedDirectory());
+        } catch (IOException failure) {
+            throw new TemplateValidationException("transfer_cleanup", pack + ":" + id);
+        }
+        TrainTemplates.reloadStylePacks();
         return pack + ":" + id;
+    }
+
+    private static void copyPart(StylePackDraft source, StylePackDraft target, String folder,
+                                 JsonObject part, LinkedHashMap<String, String> copied) throws IOException {
+        String id = StylePackDraft.blueprint(part);
+        String path = folder + "/" + id;
+        String destination = copied.get(path);
+        if (destination == null) {
+            destination = id;
+            int suffix = 1;
+            while (target.hasBlueprint(folder, destination)) {
+                int index = suffix++;
+                String ending = "_" + (char) ('a' + index / 26) + (char) ('a' + index % 26);
+                destination = id.substring(0, Math.min(id.length(), 64 - ending.length())) + ending;
+            }
+            target.putBlueprint(folder, destination, source.blueprintBytes(folder, id));
+            copied.put(path, destination);
+        }
+        part.addProperty("blueprint", destination);
+    }
+
+    private static StylePackDraft temporaryDraft() throws IOException {
+        installTemporaryPack();
+        var draft = StylePackDraft.openDirectory(TrainTemplates.importedDirectory());
+        if (!TEMPORARY_PACK.equals(draft.id())) throw new IOException("Invalid temporary style pack ID");
+        return draft;
+    }
+
+    private static void requireAvailable(StylePackDraft draft, String id) throws IOException {
+        if (draft.series().asList().stream().anyMatch(entry -> id.equals(entry.getAsJsonObject().get("id").getAsString()))) {
+            throw new FileAlreadyExistsException(draft.id() + ":" + id);
+        }
+    }
+
+    private static String seriesKey(StylePackDraft draft, String id) {
+        return "series." + draft.id() + "." + id;
     }
 
     private static ListTag coordinates(BlockPos pos) {

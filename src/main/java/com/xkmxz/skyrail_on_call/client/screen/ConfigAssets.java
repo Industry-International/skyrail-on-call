@@ -90,7 +90,8 @@ final class ConfigAssets {
                 : TrainTemplates.groupLabel(id, screen.choices().get(id));
             screen.row(96, y, 321, 25, 0xFF302D26);
             screen.caption(title, 103, y + 3, 219, TEXT);
-            Component detail = packRow ? label("pack_file", id + ".zip", screen.choices().keySet().stream()
+            Component detail = packRow ? label("pack_file",
+                id.equals(com.xkmxz.skyrail_on_call.train.template.CapturedTemplates.TEMPORARY_PACK) ? "imported/" : id + ".zip", screen.choices().keySet().stream()
                 .filter(key -> TrainGeneration.packOf(key).equals(id)).count())
                 : Component.literal(zip ? id : id + ".nbt");
             screen.caption(detail, 103, y + 15, 219, MUTED);
@@ -106,7 +107,7 @@ final class ConfigAssets {
         if (!importing) {
             screen.button(96, bar, 64, label(zip ? "import_zip" : "import_nbt"), AMBER, this::chooseFile);
             screen.button(164, bar, 65, label("open_folder"), METAL, () ->
-                Util.getPlatform().openFile((zip ? TrainTemplates.stylePackDirectory() : TrainTemplates.importedDirectory()).toFile()));
+                Util.getPlatform().openFile((zip ? TrainTemplates.stylePackDirectory() : TrainTemplates.singleBlueprintDirectory()).toFile()));
         }
         if (offset > 0 || end < ids.size()) {
             screen.button(379, bar, 17, Component.literal("▲"), BRONZE, () -> scroll(-1)).active = offset > 0;
@@ -326,7 +327,7 @@ final class ConfigAssets {
         try {
             if (!TrainTemplates.validId(templateId) || TrainTemplates.DEFAULT_ID.equals(templateId)) {
                 validation = Component.translatable("skyrail_on_call.template.error.filename");
-            } else if (Files.exists(TrainTemplates.importedDirectory().resolve(templateId + ".nbt"))) {
+            } else if (Files.exists(TrainTemplates.singleBlueprintDirectory().resolve(templateId + ".nbt"))) {
                 validation = label("duplicate_blueprint");
             } else {
                 blueprint = TrainTemplates.previewBlueprint(pending, templateId, front);

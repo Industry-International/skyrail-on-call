@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.command;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.xkmxz.skyrail_on_call.train.template.CapturedTemplates;
 import com.xkmxz.skyrail_on_call.train.template.TemplateValidationException;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.io.IOException;
@@ -15,6 +16,7 @@ import net.minecraft.network.chat.Component;
 final class TemplateCommands {
     static LiteralArgumentBuilder<CommandSourceStack> template() {
         return Commands.literal("template").requires(source -> source.hasPermission(2))
+            .then(Commands.literal("temporary").then(transferCommand("export", false)).then(transferCommand("append", true)))
             .then(Commands.literal("preview").then(Commands.argument("series", StringArgumentType.string())
                 .suggests((context, builder) -> SharedSuggestionProvider.suggest(
                     TrainTemplates.seriesIds().stream().map(StringArgumentType::escapeIfRequired), builder))
@@ -32,6 +34,36 @@ final class TemplateCommands {
                         }
                         return importBlueprint(context.getSource(), StringArgumentType.getString(context, "file"), front);
                     }))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> transferCommand(String action, boolean append) {
+        String prefix = CapturedTemplates.TEMPORARY_PACK + ":";
+        return Commands.literal(action).then(Commands.argument("series", StringArgumentType.word())
+            .suggests((context, builder) -> SharedSuggestionProvider.suggest(TrainTemplates.seriesIds().stream()
+                .filter(id -> id.startsWith(prefix)).map(id -> id.substring(prefix.length()))
+                .filter(id -> !TrainTemplates.DEFAULT_ID.equals(id)), builder))
+            .then(Commands.argument("pack", StringArgumentType.word())
+                .suggests((context, builder) -> SharedSuggestionProvider.suggest(TrainTemplates.stylePackSources().entrySet()
+                    .stream().filter(entry -> append && java.nio.file.Files.isRegularFile(entry.getValue(),
+                        java.nio.file.LinkOption.NOFOLLOW_LINKS)).map(java.util.Map.Entry::getKey), builder))
+                .executes(context -> transfer(context.getSource(), StringArgumentType.getString(context, "series"),
+                    StringArgumentType.getString(context, "pack"), append))));
+    }
+
+    private static int transfer(CommandSourceStack source, String id, String pack, boolean append) {
+        try {
+            String saved = CapturedTemplates.transfer(id, pack, append);
+            source.sendSuccess(() -> Component.translatable("skyrail_on_call.capture.transferred", saved), false);
+            return 1;
+        } catch (java.nio.file.FileAlreadyExistsException error) {
+            source.sendFailure(Component.translatable("skyrail_on_call.capture.exists", error.getFile()));
+        } catch (TemplateValidationException error) {
+            source.sendFailure(error.reason());
+        } catch (IOException | RuntimeException error) {
+            com.mojang.logging.LogUtils.getLogger().warn("Could not transfer train series {} to {}", id, pack, error);
+            source.sendFailure(Component.translatable("skyrail_on_call.capture.save_failed"));
+        }
+        return 0;
     }
 
     private static int preview(CommandSourceStack source, String id) {

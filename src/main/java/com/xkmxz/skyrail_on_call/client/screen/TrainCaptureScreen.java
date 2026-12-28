@@ -20,7 +20,6 @@ final class TrainCaptureScreen extends AbstractContainerScreen<TrainCaptureMenu>
     private static final int ROWS = 5;
     private int page;
     private boolean choosingAgain;
-    private int destination;
     private EditBox idField;
     private String id = "";
 
@@ -56,13 +55,9 @@ final class TrainCaptureScreen extends AbstractContainerScreen<TrainCaptureMenu>
         if (!choosing && menu.ready()) {
             boolean single = menu.count() == 1;
             Component fieldLabel = label(single ? "schematic_name" : "id");
-            String pack = destination == 0 ? "" : menu.packs().get(destination - 1);
             if (!single) {
-                Component target = destination == 0 ? label("new_pack") : TrainCapture.label("append_pack", pack);
-                button(10, 156, 260, target, () -> {
-                    destination = (destination + 1) % (menu.packs().size() + 1);
-                    rebuildWidgets();
-                }).setTooltip(Tooltip.create(target));
+                addRenderableOnly(new net.minecraft.client.gui.components.StringWidget(leftPos + 10, topPos + 155,
+                    260, 16, label("temporary_pack"), font).alignLeft());
             }
             idField = new EditBox(font, leftPos + (single ? 10 : 131), topPos + (single ? 155 : 181),
                 single ? 260 : 79, 16, fieldLabel);
@@ -70,7 +65,7 @@ final class TrainCaptureScreen extends AbstractContainerScreen<TrainCaptureMenu>
             idField.setSuggestion(id.isEmpty() ? fieldLabel.getString() : null);
             idField.setValue(id);
             addRenderableWidget(idField);
-            var save = button(215, 181, 55, label("save"), () -> send(-1, id, pack));
+            var save = button(215, 181, 55, label("save"), () -> send(-1, id, ""));
             save.color = AMBER;
             save.active = !id.isBlank();
             idField.setResponder(value -> {

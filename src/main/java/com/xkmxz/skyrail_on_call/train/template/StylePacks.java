@@ -48,11 +48,12 @@ final class StylePacks {
         try {
             Files.createDirectories(directory);
             Files.createDirectories(imported);
-            try (var archives = Files.list(directory); var folders = Files.list(imported)) {
+            try (var archives = Files.list(directory)) {
                 var paths = java.util.stream.Stream.concat(
-                    archives.filter(file -> file.toString().endsWith(".zip")).sorted(),
-                    folders.filter(file -> StylePackDraft.validId(file.getFileName().toString()))
-                        .filter(file -> Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)).sorted());
+                    Files.isRegularFile(imported.resolve("pack.json"), LinkOption.NOFOLLOW_LINKS)
+                        ? java.util.stream.Stream.of(imported) : java.util.stream.Stream.empty(),
+                    archives.filter(file -> Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
+                        .filter(file -> file.toString().endsWith(".zip")).sorted());
                 for (Path path : paths.toList()) {
                     try {
                         Catalog pack = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
