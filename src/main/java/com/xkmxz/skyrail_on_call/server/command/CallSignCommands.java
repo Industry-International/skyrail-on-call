@@ -151,7 +151,7 @@ public final class CallSignCommands {
     }
 
     private static int spawn(CommandSourceStack source, int radius) throws CommandSyntaxException {
-        return sendSpawnResult(source, TemporaryTrains.spawnNearest(source.getPlayerOrException(), radius),
+        return queueSpawn(source, source.getPlayerOrException(), radius, TrainTemplates::selected,
             Component.translatable("skyrail_on_call.command.spawned"));
     }
 
@@ -176,13 +176,21 @@ public final class CallSignCommands {
             source.sendFailure(Component.translatable("skyrail_on_call.template.unknown_series", id));
             return 0;
         }
-        String result = TemporaryTrains.spawnNearest(player, TemporaryTrains.MAX_SPAWN_RADIUS, () -> series);
-        return sendSpawnResult(source, result, Component.translatable("skyrail_on_call.command.spawned_series", series.label(), id));
+        return queueSpawn(source, player, TemporaryTrains.MAX_SPAWN_RADIUS, () -> series,
+            Component.translatable("skyrail_on_call.command.spawned_series", series.label(), id));
     }
 
-    private static int sendSpawnResult(CommandSourceStack source, String result, Component success) {
-        if ("called".equals(result)) {
-            source.sendSuccess(() -> success, true);
+    private static int queueSpawn(CommandSourceStack source, ServerPlayer player, int radius,
+                                  java.util.function.Supplier<TrainSeries> series, Component success) {
+        String result = TemporaryTrains.spawnNearest(player, radius, series, status -> {
+            if ("called".equals(status)) {
+                source.sendSuccess(() -> success, true);
+            } else {
+                source.sendFailure(Component.translatable("skyrail_on_call." + status));
+            }
+        });
+        if ("preparing_spawn".equals(result)) {
+            source.sendSuccess(() -> Component.translatable("skyrail_on_call.preparing_spawn"), false);
             return 1;
         }
         source.sendFailure(Component.translatable("skyrail_on_call." + result));

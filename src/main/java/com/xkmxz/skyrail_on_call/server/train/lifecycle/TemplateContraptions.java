@@ -6,6 +6,9 @@ import com.simibubi.create.content.contraptions.actors.seat.SeatBlock;
 import com.simibubi.create.content.schematics.SchematicProcessor;
 import com.simibubi.create.content.trains.entity.CarriageContraption;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
+import java.util.List;
+import net.minecraft.nbt.CompoundTag;
+import org.apache.commons.lang3.tuple.MutablePair;
 import net.createmod.catnip.levelWrappers.SchematicLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -40,6 +43,31 @@ final class TemplateContraptions {
         }
         carriage.expandBoundsAroundAxis(Direction.Axis.Y);
         return carriage;
+    }
+
+    // Create normally serializes actors after startMoving. Keep their ordered positions
+    // separately so every new carriage still runs its own movement initialization.
+    record Snapshot(CompoundTag data, List<BlockPos> actors) {
+        Snapshot copy() {
+            return new Snapshot(data.copy(), actors);
+        }
+
+        CarriageContraption restore(ServerLevel level) {
+            var carriage = new CarriageContraption();
+            carriage.readNBT(level, data, false);
+            for (BlockPos pos : actors) {
+                carriage.getActors().add(MutablePair.of(java.util.Objects.requireNonNull(carriage.getBlocks().get(pos)), null));
+            }
+            return carriage;
+        }
+    }
+
+    static Snapshot snapshot(TrainTemplate template, ServerLevel level, Direction forward) {
+        var carriage = create(template, level, forward);
+        var actors = carriage.getActors().stream().map(actor -> actor.getLeft().pos()).toList();
+        carriage.getActors().clear();
+        carriage.getStorage().initialize();
+        return new Snapshot(carriage.writeNBT(level.registryAccess(), false), actors);
     }
 
     private TemplateContraptions() {}

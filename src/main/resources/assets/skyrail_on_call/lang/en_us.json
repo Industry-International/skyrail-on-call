@@ -210,6 +210,8 @@
   "skyrail_on_call.called": "The train has arrived. Please board.",
   "skyrail_on_call.approaching": "The train is approaching. Please wait on the platform.",
   "skyrail_on_call.no_approach": "No clear track segment long enough for the full train was found along the approach.",
+  "skyrail_on_call.preparing_spawn": "Preparing the train.",
+  "skyrail_on_call.spawn_cancelled": "Train preparation cancelled.",
   "skyrail_on_call.preparing_call": "Preparing the train and loading the approach chunks.",
   "skyrail_on_call.call_busy": "Too many calls are in progress. Try again shortly.",
   "skyrail_on_call.call_load_timeout": "The departure chunks took too long to load. Try again.",

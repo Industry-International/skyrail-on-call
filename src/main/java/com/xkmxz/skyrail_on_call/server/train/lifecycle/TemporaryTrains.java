@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.createmod.catnip.platform.CatnipServices;
 import net.minecraft.core.BlockPos;
@@ -103,11 +104,8 @@ public final class TemporaryTrains {
 
     private record SpawnPoint(TrackGraph graph, TravellingPoint point, double distanceSquared) {}
 
-    public static String spawnNearest(ServerPlayer player, int radius) {
-        return spawnNearest(player, radius, TrainTemplates::selected);
-    }
-
-    public static String spawnNearest(ServerPlayer player, int radius, Supplier<TrainSeries> selectSeries) {
+    public static String spawnNearest(ServerPlayer player, int radius, Supplier<TrainSeries> selectSeries,
+                                      Consumer<String> completed) {
         ServerLevel level = player.serverLevel();
         Vec3 center = player.position();
         radius = Math.clamp(radius, 1, MAX_SPAWN_RADIUS);
@@ -138,7 +136,14 @@ public final class TemporaryTrains {
                     continue;
                 }
                 TrainPlacement placement = TrainPlacement.resolve(level, candidate.graph(), point, formation, layout);
-                String result = placement == null ? "invalid_track" : spawn(level, player, null, placement, null, series).status();
+                String result = placement == null ? "invalid_track" : checkPlacement(level, placement, probe(player, placement));
+                if ("called".equals(result)) {
+                    return TrainPreparation.queue(level, player, () -> level.getServer().getPlayerList().getPlayer(player.getUUID()) == player
+                        && player.serverLevel() == level, formation,
+                        () -> TrainPlacement.resolve(level, candidate.graph(), point, formation, layout),
+                        null, () -> null, series, resultAfterPreparation -> completed.accept(resultAfterPreparation.status()))
+                        ? "preparing_spawn" : "call_busy";
+                }
                 switch (result) {
                     case "invalid_track" -> { }
                     case "obstructed" -> obstructed = true;
@@ -209,25 +214,29 @@ public final class TemporaryTrains {
 
     record SpawnResult(String status, @javax.annotation.Nullable Train train) {}
 
-    static SpawnResult spawn(ServerLevel level, ServerPlayer caller, GlobalPos station,
-                             TrainPlacement placement, JourneyState journey, TrainSeries series) {
-        if (!hasClearSpace(level, placement)) {
-            return new SpawnResult("obstructed", null);
-        }
-
+    static Train probe(ServerPlayer caller, TrainPlacement placement) {
         var carriages = placement.units().stream().map(TrainPlacement.Unit::carriage).toList();
-        var train = new Train(UUID.randomUUID(), caller.getUUID(), placement.graph(), carriages,
+        return new Train(UUID.randomUUID(), caller.getUUID(), placement.graph(), carriages,
             placement.carriageSpacing(), true, 0);
-        if (carriages.stream().anyMatch(Carriage::isOnIncompatibleTrack)) {
-            return new SpawnResult("invalid_track", null);
+    }
+
+    static String checkPlacement(ServerLevel level, TrainPlacement placement, Train train) {
+        if (!hasClearSpace(level, placement)) {
+            return "obstructed";
+        }
+        if (train.carriages.stream().anyMatch(Carriage::isOnIncompatibleTrack)) {
+            return "invalid_track";
         }
         List<Vec3> route = placement.route();
         for (int index = 1; index < route.size(); index++) {
             if (train.findCollidingTrain(level, route.get(index - 1), route.get(index), level.dimension()) != null) {
-                return new SpawnResult("obstructed", null);
+                return "obstructed";
             }
         }
+        return "called";
+    }
 
+    static SpawnResult register(ServerLevel level, Train train, GlobalPos station, JourneyState journey, TrainSeries series) {
         try {
             data(train).skyrail$templateId(series.id());
             Component name = series.randomName();
@@ -239,17 +248,6 @@ public final class TemporaryTrains {
                 data(train).skyrail$journey(journey);
             }
             data(train).skyrail$emptySince(journey == null ? level.getServer().overworld().getGameTime() : -1);
-            int soundOffset = 0;
-            for (int index = 0; index < carriages.size(); index++) {
-                var template = placement.units().get(index).template();
-                var contraption = TemplateContraptions.create(template, level, net.minecraft.core.Direction.EAST);
-                contraption.setSoundQueueOffset(soundOffset);
-                carriages.get(index).setContraption(level, contraption);
-                soundOffset += template.bogeySpacing();
-                if (index < placement.carriageSpacing().size()) {
-                    soundOffset += placement.carriageSpacing().get(index);
-                }
-            }
             train.collectInitiallyOccupiedSignalBlocks();
             Create.RAILWAYS.addTrain(train);
             Create.RAILWAYS.markTracksDirty();
@@ -259,7 +257,7 @@ public final class TemporaryTrains {
             if (Create.RAILWAYS.trains.get(train.id) == train) {
                 remove(train);
             }
-            LOGGER.error("Could not spawn train on track near {}", placement.route().getFirst(), error);
+            LOGGER.error("Could not register train {}", train.id, error);
             return new SpawnResult("spawn_failed", null);
         }
     }
@@ -357,9 +355,11 @@ public final class TemporaryTrains {
         }
         CallDispatch.releaseCompleted();
         CallDispatch.tick(now);
+        TrainPreparation.tick();
     }
 
     public static void reset(ServerStoppingEvent event) {
+        TrainPreparation.reset();
         CallDispatch.reset();
     }
 

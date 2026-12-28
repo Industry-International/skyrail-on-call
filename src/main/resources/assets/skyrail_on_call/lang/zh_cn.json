@@ -210,6 +210,8 @@
   "skyrail_on_call.called": "列车已到站，请上车。",
   "skyrail_on_call.approaching": "列车正在进站，请在站台等候。",
   "skyrail_on_call.no_approach": "沿轨道没有找到可进站、能容纳整列车的空闲轨段。",
+  "skyrail_on_call.preparing_spawn": "正在准备列车。",
+  "skyrail_on_call.spawn_cancelled": "已取消准备列车。",
   "skyrail_on_call.preparing_call": "正在准备发车并加载沿途区块。",
   "skyrail_on_call.call_busy": "正在处理的叫车请求过多，请稍后再试。",
   "skyrail_on_call.call_load_timeout": "等待发车区块加载超时，请重试。",

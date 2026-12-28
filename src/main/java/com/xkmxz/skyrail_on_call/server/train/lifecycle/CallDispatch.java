@@ -166,6 +166,8 @@ final class CallDispatch {
         private Tickets tickets;
         private long candidateDeadline;
         private boolean obstructed;
+        private boolean preparing;
+        private boolean finished;
         private Candidate firstSlowCandidate;
         private final Set<Set<ChunkPos>> slowLoads = new HashSet<>();
         private boolean retryingSlowCandidate;
@@ -188,15 +190,15 @@ final class CallDispatch {
 
         boolean tick(long now) {
             ServerPlayer player = level.getServer().getPlayerList().getPlayer(caller);
-            if (player == null || player.serverLevel() != level
-                || !level.hasChunkAt(station.pos())
-                || !(level.getBlockEntity(station.pos()) instanceof CallSignEntity sign)
-                || (sign.track() != null && !stop.equals(sign.track()))) {
+            if (finished || !active(player)) {
                 return true;
             }
             if (now >= deadline) {
                 notifyTimeout();
                 return true;
+            }
+            if (preparing) {
+                return false;
             }
             while (!candidates.isEmpty()) {
                 Candidate candidate = candidates.getFirst();
@@ -234,22 +236,19 @@ final class CallDispatch {
                     candidates.removeFirst();
                     continue;
                 }
+                String status = TemporaryTrains.checkPlacement(level, placement, TemporaryTrains.probe(player, placement));
+                if ("called".equals(status)) {
+                    preparing = TrainPreparation.queue(level, player,
+                        () -> PENDING.get(station) == this && active(player),
+                        formation, () -> TrainPlacement.resolve(level, graph, candidate.start(), formation, layout),
+                        station, () -> new JourneyState(stop, axis, 1, level.getServer().overworld().getGameTime(),
+                            candidate.arrivalSide()), series, this::complete);
+                    if (!preparing) return false;
+                    candidates.removeFirst();
+                    return false;
+                }
                 candidates.removeFirst();
-                var journey = new JourneyState(stop, axis, 1, now, candidate.arrivalSide());
-                var spawn = TemporaryTrains.spawn(level, player, station, placement, journey, series);
-                var train = spawn.train();
-                if (train != null) {
-                    APPROACHING.put(train.id, tickets);
-                    tickets = new Tickets(level);
-                    notifyCaller("approaching");
-                    return true;
-                }
-                String result = spawn.status();
-                if ("spawn_failed".equals(result)) {
-                    notifyCaller(result);
-                    return true;
-                }
-                obstructed |= "obstructed".equals(result);
+                obstructed |= "obstructed".equals(status);
             }
             if (!retryingSlowCandidate && firstSlowCandidate != null) {
                 retryingSlowCandidate = true;
@@ -258,6 +257,29 @@ final class CallDispatch {
             }
             notifyCaller(obstructed ? "obstructed" : "no_approach");
             return true;
+        }
+
+        private boolean active(ServerPlayer player) {
+            return player != null && level.getServer().getPlayerList().getPlayer(caller) == player
+                && player.serverLevel() == level && level.hasChunkAt(station.pos())
+                && level.getBlockEntity(station.pos()) instanceof CallSignEntity sign
+                && (sign.track() == null || stop.equals(sign.track()));
+        }
+
+        private void complete(TemporaryTrains.SpawnResult result) {
+            preparing = false;
+            if (PENDING.get(station) != this) return;
+            if (result.train() != null) {
+                APPROACHING.put(result.train().id, tickets);
+                tickets = new Tickets(level);
+                notifyCaller("approaching");
+                finished = true;
+            } else if ("spawn_failed".equals(result.status())) {
+                notifyCaller(result.status());
+                finished = true;
+            } else {
+                obstructed |= "obstructed".equals(result.status());
+            }
         }
 
         private void notifyTimeout() {
