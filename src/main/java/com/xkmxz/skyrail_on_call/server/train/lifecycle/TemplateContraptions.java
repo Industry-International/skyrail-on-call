@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 import com.simibubi.create.content.contraptions.AssemblyException;
 import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.contraptions.actors.seat.SeatBlock;
+import com.simibubi.create.content.decoration.slidingDoor.SlidingDoorBlock;
 import com.simibubi.create.content.schematics.SchematicProcessor;
 import com.simibubi.create.content.trains.entity.CarriageContraption;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
@@ -15,6 +16,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.phys.AABB;
 
@@ -116,7 +118,10 @@ final class TemplateContraptions {
 
         private void captureBlock(SchematicLevel world, BlockPos pos) {
             var state = world.getBlockState(pos);
-            if (state.isAir() || (state.hasBlockEntity() && world.getBlockEntity(pos) == null)) {
+            // Create 滑门及其衍生车门仅在下半部创建方块实体。
+            boolean upperSlidingDoor = state.getBlock() instanceof SlidingDoorBlock
+                && state.getValue(SlidingDoorBlock.HALF) == DoubleBlockHalf.UPPER;
+            if (state.isAir() || (state.hasBlockEntity() && !upperSlidingDoor && world.getBlockEntity(pos) == null)) {
                 throw new IllegalStateException("Missing carriage block or block entity at " + pos + ": " + state);
             }
             addBlock(world, pos, capture(world, pos));

@@ -9,13 +9,19 @@ version = mod_version
 group = mod_group_id
 
 repositories {
-    mavenLocal()
+    ivy {
+        name = 'TongDaRailwayReleases'
+        url = uri('https://github.com/Hello-LuckyHuang/TongDaRailway/releases/download')
+        patternLayout { artifact '[revision]/[artifact].[ext]' }
+        metadataSources { artifact() }
+        content { includeGroup 'com.github.Hello-LuckyHuang' }
+    }
     maven {
         url = uri('https://api.modrinth.com/maven')
         content { includeGroup 'maven.modrinth' }
     }
     maven {
-        url = uri('libs/neo-mirror')
+        url = uri('https://maven.neoforged.net/releases')
         content { includeVersion 'net.neoforged', 'neoforge', neo_version }
     }
 }
@@ -101,10 +107,15 @@ def extractNestedCompileLibraries = tasks.register('extractNestedCompileLibrarie
 }
 
 dependencies {
-    compileOnly files('libs/tongdarailway-1.1.6-mc21.1.jar', 'libs/tongdarailway-1.1.6-mc21.1-skyexplorer.7.jar')
-    runtimeOnly files(providers.gradleProperty('tongdaJar').orElse('libs/tongdarailway-1.1.6-mc21.1.jar'))
-    implementation files('libs/[机械动力] create-1.21.1-6.0.10.jar')
-    add('nestedCompileDistributions', files('libs/[机械动力] create-1.21.1-6.0.10.jar'))
+    def tongda = 'com.github.Hello-LuckyHuang:tongdarailway-1.1.6+mc21.1:v1.1.6-NeoForge@jar'
+    def tongdaJar = providers.gradleProperty('tongdaJar')
+    compileOnly tongda
+    compileOnly files('libs/tongdarailway-1.1.6-mc21.1-skyexplorer.7.jar')
+    runtimeOnly(tongdaJar.present ? files(tongdaJar) : tongda)
+
+    def createMod = 'maven.modrinth:create:UjX6dr61' // 6.0.10
+    implementation createMod
+    add('nestedCompileDistributions', createMod)
     compileOnly files(
         extractNestedCompileLibraries.map { new File(it.destinationDir, 'Registrate-MC1.21-1.3.0+67.jar') },
         extractNestedCompileLibraries.map { new File(it.destinationDir, 'ponder-neoforge-1.0.82+mc1.21.1.jar') },
@@ -115,21 +126,30 @@ dependencies {
     runtimeOnly 'maven.modrinth:copycats:zLlVJXf0' // 3.0.11
     runtimeOnly 'maven.modrinth:create-steam-n-rails:l00Hjetd' // 1.8.2
     runtimeOnly 'maven.modrinth:blocks-bogies:nC19ZMKK' // 1.0.8
+    runtimeOnly 'maven.modrinth:create-design-n-decor:uQsIRky8' // 2.2b
+
+    // 猫猫包列车组使用的附属模组及 Train Utilities 的前置库
+    runtimeOnly 'maven.modrinth:modern-train-parts:l2cuppxH' // 0.2.5
+    runtimeOnly 'maven.modrinth:bellsandwhistles:w0mifib8' // 0.4.7
+    runtimeOnly 'maven.modrinth:create-deco:qrcMVoBD' // 2.1.3
+    runtimeOnly 'maven.modrinth:create-trainutilities:MeF3ulWd' // 3.1.0
+    runtimeOnly 'maven.modrinth:architectury-api:xGfBrBzj' // 13.0.12
+    runtimeOnly 'maven.modrinth:dragonlib:IRXf3hLr' // 3.1.2
 
     // 云海浮陆与通达铁路世界生成的开发运行依赖。
     runtimeOnly files('libs/sky-cloudgate-1.0.0.jar')
-    runtimeOnly files('libs/integrated_api-neoforge-1.21.1-1.8.0.jar')
-    runtimeOnly files('libs/integrated_villages-1.3.3+1.21.1-neoforge.jar')
-    runtimeOnly files('libs/lithostitched-1.7.13-neoforge-21.1.jar')
-    runtimeOnly files('libs/moonlight-1.21.1-3.7.2-neoforge.jar')
-    runtimeOnly files('libs/[地牢浮现之时] DungeonsArise-1.21.1-2.1.67-release.jar')
-    runtimeOnly files('libs/[锦致装饰] supplementaries-1.21.1-4.0.1-neoforge.jar')
-    runtimeOnly files('libs/Terralith_1.21.x_v2.6.2.jar')
+    runtimeOnly 'maven.modrinth:integrated-api:cKHoMnZX' // 1.8.0
+    runtimeOnly 'maven.modrinth:integrated-villages:B5BcNY1z' // 1.3.3
+    runtimeOnly 'maven.modrinth:lithostitched:qPASucBM' // 1.7.13
+    runtimeOnly 'maven.modrinth:moonlight:fAIfWX6M' // 3.7.2
+    runtimeOnly 'maven.modrinth:when-dungeons-arise:yJwUbwwC' // 2.1.67
+    runtimeOnly 'maven.modrinth:supplementaries:p6ACSdhd' // 4.0.1
+    runtimeOnly 'maven.modrinth:terralith:IY93YaEe' // 2.6.2
 
-    runtimeOnly files('libs/[Xaero的小地图] xaerominimap-neoforge-1.21.1-26.5.0.jar')
-    runtimeOnly files('libs/[Xaero的世界地图] xaeroworldmap-neoforge-1.21.1-1.46.0.jar')
-    devClientRuntimeOnly files('libs/[输入法冲突修复] IMBlocker-5.5.4-neoforge+1.20.6-1.21.8.jar')
-    devClientRuntimeOnly files('libs/mcpfabric-neoforge-1.2.0+1.21.1.jar')
+    runtimeOnly 'maven.modrinth:xaeros-minimap:Q1tuMQBB' // 26.5.0
+    runtimeOnly 'maven.modrinth:xaeros-world-map:9Ckiihkz' // 1.46.0
+    devClientRuntimeOnly 'maven.modrinth:imblocker-original:gom4UX66' // 5.5.4
+    devClientRuntimeOnly 'maven.modrinth:mcpfabric:ZIeJL3fu' // 1.2.0
 }
 
 var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
