@@ -258,24 +258,35 @@ final class StylePacks {
         if (!key.startsWith(KEYS)) {
             return null;
         }
-        String[] parts = key.substring(KEYS.length()).split("\\.");
+        String[] parts = key.substring(KEYS.length()).split("\\.", 3);
         if (parts.length < 3) {
             return null;
         }
-        var pack = catalog.languages().get(parts[1]);
-        return pack == null ? null : pack.getOrDefault(locale, Map.of()).get(key);
+        var pack = catalog.languages().getOrDefault(parts[1], Map.of());
+        String value = pack.getOrDefault(locale, Map.of()).get(key);
+        if (value != null || !parts[1].equals("station_name")) {
+            return value;
+        }
+        // Existing station entries can put the pack ID before the translation type.
+        String stationKey = KEYS + "station_name." + parts[0] + "." + parts[2];
+        return catalog.languages().getOrDefault(parts[0], Map.of()).getOrDefault(locale, Map.of()).get(stationKey);
     }
 
     private static Map<String, String> translations(List<String> paths, Entries zip, String locale, String pack) throws IOException {
         String path = "lang/" + locale + ".json";
         Map<String, String> values = new LinkedHashMap<>();
         if (paths.contains(path)) {
+            String legacyStationPrefix = pack + ".station_name.";
+            String stationPrefix = "station_name." + pack + ".";
             for (var entry : json(zip, path).entrySet()) {
                 String key = entry.getKey();
                 if (key.equals("pack." + pack + ".name") || key.startsWith("series." + pack + ".")
                     || key.startsWith("train_name." + pack + ".")
-                    || key.startsWith("station_name." + pack + ".")) {
+                    || key.startsWith(stationPrefix)) {
                     values.put(KEYS + key, string(entry.getValue()).replace("%", "%%"));
+                } else if (key.startsWith(legacyStationPrefix)) {
+                    values.putIfAbsent(KEYS + stationPrefix + key.substring(legacyStationPrefix.length()),
+                        string(entry.getValue()).replace("%", "%%"));
                 }
             }
         }
