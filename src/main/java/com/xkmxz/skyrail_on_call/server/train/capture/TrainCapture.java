@@ -84,7 +84,7 @@ public final class TrainCapture {
                     result.add(new Part(label("missing_body"), null));
                     continue;
                 }
-                var part = export(level, carriage, body, index == 0);
+                var part = export(level, carriage, body, index == 0, train.carriages.size() > 1);
                 result.add(new Part(label("valid", label(part.front().getName())), part));
             } catch (TemplateValidationException invalid) {
                 result.add(new Part(invalid.reason(), null));
@@ -96,9 +96,10 @@ public final class TrainCapture {
         return List.copyOf(result);
     }
 
-    private static CapturedTemplates.Part export(ServerLevel level, Carriage carriage, CarriageContraption body, boolean head) {
+    private static CapturedTemplates.Part export(ServerLevel level, Carriage carriage, CarriageContraption body,
+                                                 boolean head, boolean stylePack) {
         var bounds = BoundingBox.encapsulatingPositions(body.getBlocks().keySet()).orElseThrow();
-        if (bounds.getXSpan() > 64 || bounds.getYSpan() > 64 || bounds.getZSpan() > 64) {
+        if (stylePack && (bounds.getXSpan() > 64 || bounds.getYSpan() > 64 || bounds.getZSpan() > 64)) {
             throw new TemplateValidationException("size");
         }
         BlockPos origin = new BlockPos(bounds.minX(), bounds.minY(), bounds.minZ());
@@ -163,7 +164,7 @@ public final class TrainCapture {
             entry.put("nbt", data);
             entities.add(entry);
         }
-        return CapturedTemplates.capture(blocks, entities, front, head);
+        return CapturedTemplates.capture(blocks, entities, front, head, stylePack);
     }
 
     private static CarriageContraption readBody(ServerLevel level, Carriage carriage) {

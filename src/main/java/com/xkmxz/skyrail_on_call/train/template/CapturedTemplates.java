@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.train.template;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.simibubi.create.foundation.utility.CreatePaths;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -10,6 +11,7 @@ import java.nio.file.Path;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -25,7 +27,8 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 public final class CapturedTemplates {
     public record Part(CompoundTag blueprint, Direction front) {}
 
-    public static Part capture(Collection<StructureBlockInfo> body, ListTag entities, Direction front, boolean head) {
+    public static Part capture(Collection<StructureBlockInfo> body, ListTag entities, Direction front,
+                               boolean head, boolean stylePack) {
         if (body.size() > 64 * 64 * 64) throw new TemplateValidationException("palette");
         BlockPos min = new BlockPos(Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE);
         BlockPos max = new BlockPos(Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE);
@@ -53,10 +56,35 @@ public final class CapturedTemplates {
         root.put("palette", palette);
         root.put("blocks", blocks);
         root.put("entities", entities);
-        BlueprintTemplate.read("capture", root, front, head, true);
+        if (stylePack) BlueprintTemplate.read("capture", root, front, head, true);
         var structure = new StructureTemplate();
         structure.load(BuiltInRegistries.BLOCK.asLookup(), root);
         return new Part(structure.save(new CompoundTag()), front);
+    }
+
+    public static String schematicFilename(String input) {
+        String name = input.strip();
+        if (name.toLowerCase(Locale.ROOT).endsWith(".nbt")) name = name.substring(0, name.length() - 4);
+        if (name.isBlank() || name.length() > 64 || name.endsWith(".") || name.endsWith(" ")
+            || name.codePoints().anyMatch(character -> Character.isISOControl(character)
+                || "<>:\"/\\|?*".indexOf(character) >= 0)
+            || name.matches("(?i)(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³]) *(\\..*)?")) {
+            return null;
+        }
+        return name + ".nbt";
+    }
+
+    public static void saveSchematic(String filename, Part part) throws IOException {
+        if (!filename.equals(schematicFilename(filename))) throw new IllegalArgumentException("Invalid schematic filename");
+        Path directory = CreatePaths.SCHEMATICS_DIR;
+        Files.createDirectories(directory);
+        Path stage = Files.createTempFile(directory, ".capture-", ".tmp");
+        try {
+            NbtIo.writeCompressed(part.blueprint(), stage);
+            Files.move(stage, directory.resolve(filename));
+        } finally {
+            Files.deleteIfExists(stage);
+        }
     }
 
     public static String save(String id, String name, List<Part> parts, Path archive, String expectedPack) throws IOException {

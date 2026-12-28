@@ -54,24 +54,29 @@ final class TrainCaptureScreen extends AbstractContainerScreen<TrainCaptureMenu>
             page(0);
         });
         if (!choosing && menu.ready()) {
+            boolean single = menu.count() == 1;
+            Component fieldLabel = label(single ? "schematic_name" : "id");
             String pack = destination == 0 ? "" : menu.packs().get(destination - 1);
-            Component target = destination == 0 ? label("new_pack") : TrainCapture.label("append_pack", pack);
-            button(10, 156, 260, target, () -> {
-                destination = (destination + 1) % (menu.packs().size() + 1);
-                rebuildWidgets();
-            }).setTooltip(Tooltip.create(target));
-            idField = new EditBox(font, leftPos + 131, topPos + 181, 79, 16, label("id"));
+            if (!single) {
+                Component target = destination == 0 ? label("new_pack") : TrainCapture.label("append_pack", pack);
+                button(10, 156, 260, target, () -> {
+                    destination = (destination + 1) % (menu.packs().size() + 1);
+                    rebuildWidgets();
+                }).setTooltip(Tooltip.create(target));
+            }
+            idField = new EditBox(font, leftPos + (single ? 10 : 131), topPos + (single ? 155 : 181),
+                single ? 260 : 79, 16, fieldLabel);
             idField.setMaxLength(64);
-            idField.setSuggestion(id.isEmpty() ? label("id").getString() : null);
+            idField.setSuggestion(id.isEmpty() ? fieldLabel.getString() : null);
             idField.setValue(id);
             addRenderableWidget(idField);
             var save = button(215, 181, 55, label("save"), () -> send(-1, id, pack));
             save.color = AMBER;
-            save.active = !id.isEmpty();
+            save.active = !id.isBlank();
             idField.setResponder(value -> {
                 id = value;
-                idField.setSuggestion(value.isEmpty() ? label("id").getString() : null);
-                save.active = !value.isEmpty();
+                idField.setSuggestion(value.isEmpty() ? fieldLabel.getString() : null);
+                save.active = !value.isBlank();
             });
         }
     }
@@ -105,7 +110,7 @@ final class TrainCaptureScreen extends AbstractContainerScreen<TrainCaptureMenu>
                 leftPos + 10, topPos + 53, 260, TEXT);
         }
         for (int i = page * ROWS; i < Math.min(menu.results().size(), (page + 1) * ROWS); i++) {
-            String role = i == 0 ? "head" : i == menu.count() - 1 ? "tail" : "middle";
+            String role = menu.count() == 1 ? "single_car" : i == 0 ? "head" : i == menu.count() - 1 ? "tail" : "middle";
             var line = TrainCapture.label("row", i + 1, label(role), menu.results().get(i));
             int y = topPos + 53 + (i % ROWS) * 15;
             text(graphics, font, line, leftPos + 10, y, 260, TEXT);

@@ -46,7 +46,7 @@ public final class TrainCaptureMenu extends AbstractContainerMenu {
         var results = parts.stream().map(TrainCapture.Part::result).toList();
         int count = train == null ? 0 : train.carriages.size();
         boolean ready = !parts.isEmpty() && parts.stream().allMatch(part -> part.blueprint() != null);
-        var packs = ready ? TrainTemplates.stylePackSources().entrySet().stream()
+        var packs = ready && count > 1 ? TrainTemplates.stylePackSources().entrySet().stream()
             .filter(entry -> Files.isRegularFile(entry.getValue(), LinkOption.NOFOLLOW_LINKS))
             .map(Map.Entry::getKey).sorted().toList() : List.<String>of();
         player.openMenu(new SimpleMenuProvider((id, inventory, viewer) ->
@@ -120,6 +120,10 @@ public final class TrainCaptureMenu extends AbstractContainerMenu {
 
     void save(ServerPlayer player, String id, String pack) {
         if (!stillValid(player) || !ready || snapshot.isEmpty()) return;
+        if (count == 1) {
+            if (pack.isEmpty()) saveSchematic(player, id);
+            return;
+        }
         if (!StylePackDraft.validId(id)) {
             player.sendSystemMessage(TrainCapture.label("invalid_id"));
             return;
@@ -142,6 +146,24 @@ public final class TrainCaptureMenu extends AbstractContainerMenu {
             player.sendSystemMessage(invalid.reason());
         } catch (IOException | RuntimeException failure) {
             LOGGER.warn("Could not save captured train {}", id, failure);
+            player.sendSystemMessage(TrainCapture.label("save_failed"));
+        }
+    }
+
+    private void saveSchematic(ServerPlayer player, String name) {
+        String filename = CapturedTemplates.schematicFilename(name);
+        if (filename == null) {
+            player.sendSystemMessage(TrainCapture.label("invalid_schematic_name"));
+            return;
+        }
+        try {
+            CapturedTemplates.saveSchematic(filename, snapshot.getFirst().blueprint());
+            player.closeContainer();
+            player.sendSystemMessage(TrainCapture.label("schematic_saved", filename));
+        } catch (FileAlreadyExistsException exists) {
+            player.sendSystemMessage(TrainCapture.label("schematic_exists", filename));
+        } catch (IOException | RuntimeException failure) {
+            LOGGER.warn("Could not save captured schematic {}", filename, failure);
             player.sendSystemMessage(TrainCapture.label("save_failed"));
         }
     }
