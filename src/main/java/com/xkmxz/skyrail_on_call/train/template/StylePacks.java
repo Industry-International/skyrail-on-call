@@ -122,7 +122,11 @@ final class StylePacks {
             JsonObject definition = entry.getAsJsonObject();
             String id = id(definition.get("id"));
             var formation = new ArrayList<TrainSeries.CarriageRange>();
-            formation.add(part(zip, blueprints, "heads", definition.get("head"), 1, 1));
+            JsonElement head = definition.get("head");
+            formation.add(part(zip, blueprints, "heads", head, 1, 1));
+            if (head.isJsonObject() && head.getAsJsonObject().has("split")) {
+                formation.add(part(zip, blueprints, "heads", head, 1, 1, true));
+            }
             if (definition.has("carriages")) {
                 for (JsonElement carriage : definition.getAsJsonArray("carriages")) {
                     int min = carriage.isJsonObject() ? integer(carriage.getAsJsonObject().get("min")) : 1;
@@ -241,6 +245,11 @@ final class StylePacks {
 
     private static TrainSeries.CarriageRange part(Entries zip, Map<String, TrainTemplate> cache, String folder,
                                                   JsonElement reference, int min, int max) throws IOException {
+        return part(zip, cache, folder, reference, min, max, false);
+    }
+
+    private static TrainSeries.CarriageRange part(Entries zip, Map<String, TrainTemplate> cache, String folder,
+                                                  JsonElement reference, int min, int max, boolean tender) throws IOException {
         JsonObject options = reference != null && reference.isJsonObject() ? reference.getAsJsonObject() : null;
         String id = id(options == null ? reference : options.get("blueprint"));
         String path = "blueprints/" + folder + "/" + id + ".nbt";
@@ -249,7 +258,11 @@ final class StylePacks {
         if (!frontName.isEmpty() && (front == null || !front.getAxis().isHorizontal())) {
             throw new IllegalArgumentException("Invalid front for " + path);
         }
-        String key = path + ":" + frontName;
+        int split = options != null && options.has("split") ? integer(options.get("split")) : -1;
+        if (split != -1 && (!folder.equals("heads") || front == null || split < 1 || split >= 64)) {
+            throw new IllegalArgumentException("Invalid split for " + path);
+        }
+        String key = path + ":" + frontName + ":" + split + ":" + tender;
         TrainTemplate template = cache.get(key);
         if (template == null) {
             if (cache.size() >= 64) {
@@ -257,13 +270,16 @@ final class StylePacks {
             }
             try {
                 var root = NbtIo.readCompressed(new ByteArrayInputStream(zip.read(path)), NbtAccounter.create(8L * MAX_ENTRY_BYTES));
-                if (front == null && root.contains("SkyrailFront")) {
-                    front = Direction.byName(root.getString("SkyrailFront"));
-                    if (front == null || !front.getAxis().isHorizontal()) {
-                        throw new TemplateValidationException("stored_front");
-                    }
+                if (split != -1) {
+                    int axis = front.getAxis() == Direction.Axis.X ? 0 : 2;
+                    boolean keepLower = (front.getAxisDirection() == Direction.AxisDirection.NEGATIVE) != tender;
+                    var blocks = root.getList("blocks", net.minecraft.nbt.Tag.TAG_COMPOUND);
+                    blocks.removeIf(tag -> {
+                        var pos = ((net.minecraft.nbt.CompoundTag) tag).getList("pos", net.minecraft.nbt.Tag.TAG_INT);
+                        return (pos.getInt(axis) < split) != keepLower;
+                    });
                 }
-                template = BlueprintTemplate.read(id, root, front, folder.equals("heads"), true).template();
+                template = BlueprintTemplate.read(id, root, front, folder.equals("heads") && !tender, true).template();
             } catch (IOException | RuntimeException error) {
                 throw new IOException(path + ": " + error.getMessage(), error);
             }

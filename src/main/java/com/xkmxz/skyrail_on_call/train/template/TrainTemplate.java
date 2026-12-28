@@ -1,20 +1,30 @@
 package com.xkmxz.skyrail_on_call.train.template;
 
-import java.util.Map;
+import com.simibubi.create.content.trains.bogey.AbstractBogeyBlock;
+import java.util.Set;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Rotation;
-import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.phys.AABB;
 
-public record TrainTemplate(String name, int bogeySpacing, Map<BlockPos, BlockState> blocks) {
+public record TrainTemplate(String name, int bogeySpacing, Set<BlockPos> blocks,
+                            StructureTemplate structure, BlockPos anchor, Rotation rotation,
+                            Bogey leading, Bogey trailing) {
+    public record Bogey(AbstractBogeyBlock<?> block, CompoundTag data) {
+        public double halfSpacing() {
+            return block.getWheelPointSpacing() / 2.0;
+        }
+    }
+
     // 模板以向东为车头方向，x=0 是前转向架。
     public int rearBodyOffset() {
-        return Math.min(-bogeySpacing, blocks.keySet().stream().mapToInt(BlockPos::getX).min().orElse(0));
+        return Math.min(-bogeySpacing, blocks.stream().mapToInt(BlockPos::getX).min().orElse(0));
     }
 
     public int frontBodyOffset() {
-        return Math.max(0, blocks.keySet().stream().mapToInt(BlockPos::getX).max().orElse(0));
+        return Math.max(0, blocks.stream().mapToInt(BlockPos::getX).max().orElse(0));
     }
 
     public int minTrackOffset() {
@@ -28,7 +38,7 @@ public record TrainTemplate(String name, int bogeySpacing, Map<BlockPos, BlockSt
     public AABB space(BlockPos anchor, Direction forward) {
         AABB space = new AABB(anchor).minmax(new AABB(anchor.relative(forward, -bogeySpacing)))
             .expandTowards(0, 3, 0);
-        for (BlockPos pos : blocks.keySet()) {
+        for (BlockPos pos : blocks) {
             if (pos.getY() >= 0) {
                 space = space.minmax(new AABB(anchor.offset(orient(pos, forward))).expandTowards(0, 1, 0));
             }

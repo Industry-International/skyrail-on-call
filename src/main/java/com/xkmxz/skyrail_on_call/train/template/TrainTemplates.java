@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.train.template;
 
+import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import com.xkmxz.skyrail_on_call.config.Config;
@@ -22,7 +23,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.neoforged.fml.loading.FMLPaths;
 import org.slf4j.Logger;
@@ -35,7 +35,6 @@ public final class TrainTemplates {
     private static final String CAT_TRAIN_PACK = "cat_train.zip";
     private static final String LAOKUN_WHITE_PACK = "laokun_white.zip";
     private static final String DEFAULT_BLUEPRINT = "blueprints/heads/shuttle_head.nbt";
-    private static final String FRONT_TAG = "SkyrailFront";
     private static final long MAX_FILE_BYTES = 1024 * 1024;
     private static final long MAX_NBT_BYTES = 8 * MAX_FILE_BYTES;
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -193,36 +192,83 @@ public final class TrainTemplates {
     }
 
     private static Preview importBlueprint(Path file, String id, @Nullable Direction front, boolean replace) throws IOException {
-        return writeBlueprint(file, id, front, replace, false);
+        return writeBlueprint(file, id, front, replace, false, null);
     }
 
-    static Preview writeBlueprint(Path file, String id, @Nullable Direction front, boolean replace, boolean editing) throws IOException {
+    static synchronized Preview writeBlueprint(Path file, String id, @Nullable Direction front, boolean replace,
+                                                boolean editing, @Nullable JsonObject cost) throws IOException {
         if (!validId(id) || (DEFAULT_ID.equals(id) && !(editing && replace))) throw new TemplateValidationException("filename");
-        CompoundTag blueprint = readFile(file);
-        Preview preview = BlueprintTemplate.read(id, blueprint, front);
-
-        // 模板仅使用方块位置和状态，导入时丢弃实体和方块实体数据。
-        blueprint.remove("entities");
-        for (Tag entry : blueprint.getList("blocks", Tag.TAG_COMPOUND)) {
-            ((CompoundTag) entry).remove("nbt");
-        }
-        blueprint.putString(FRONT_TAG, preview.front().getName());
-
         Path imported = importedDirectory();
         Files.createDirectories(imported);
+        Path target = imported.resolve(id + EXTENSION);
+        Path direction = imported.resolve(id + ".front");
         Path staging = Files.createTempFile(imported, id + "-", ".tmp");
         try {
-            NbtIo.writeCompressed(blueprint, staging);
-            if (Files.size(staging) > MAX_FILE_BYTES) {
-                throw new TemplateValidationException("import_size");
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                throw new TemplateValidationException("missing_file", file.getFileName().toString());
             }
-            Path target = imported.resolve(id + EXTENSION);
-            if (replace) Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            else Files.move(staging, target);
+            try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+                Files.write(staging, input.readNBytes((int) MAX_FILE_BYTES + 1));
+            }
+            Preview preview = BlueprintTemplate.read(id, readFile(staging), front);
+            if (editing && replace) readFile(target);
+            Path stagedFront = Files.createTempFile(imported, id + "-", ".tmp");
+            try {
+                Files.writeString(stagedFront, preview.front().getName());
+                installBlueprint(staging, target, stagedFront, direction, replace, editing, id, cost);
+            } finally {
+                Files.deleteIfExists(stagedFront);
+            }
+            return preview;
         } finally {
             Files.deleteIfExists(staging);
         }
-        return preview;
+    }
+
+    private static void installBlueprint(Path staging, Path target, Path stagedFront, Path direction,
+                                         boolean replace, boolean editing, String id, JsonObject cost) throws IOException {
+        Path backup = null;
+        Path previousFront = null;
+        try {
+            if (replace && Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                backup = backup(target);
+            }
+            if (Files.exists(direction, LinkOption.NOFOLLOW_LINKS)) previousFront = backup(direction);
+            if (replace) Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            else Files.move(staging, target);
+            try {
+                Files.move(stagedFront, direction, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                if (editing) BlueprintClaimCosts.write(id, cost);
+            } catch (IOException | RuntimeException failure) {
+                restore(target, backup, failure);
+                restore(direction, previousFront, failure);
+                backup = previousFront = null;
+                throw failure;
+            }
+        } finally {
+            if (backup != null) Files.deleteIfExists(backup);
+            if (previousFront != null) Files.deleteIfExists(previousFront);
+        }
+    }
+
+    private static Path backup(Path file) throws IOException {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid template file " + file);
+        Path copy = Files.createTempFile(file.getParent(), "blueprint-backup-", ".tmp");
+        try {
+            return Files.copy(file, copy, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException failure) {
+            Files.deleteIfExists(copy);
+            throw failure;
+        }
+    }
+
+    private static void restore(Path file, Path backup, Exception failure) {
+        try {
+            if (backup == null) Files.deleteIfExists(file);
+            else Files.move(backup, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException rollback) {
+            failure.addSuppressed(rollback);
+        }
     }
 
     public static Map<String, TrainSeries> previewPack(Path file) throws IOException {
@@ -251,10 +297,16 @@ public final class TrainTemplates {
         stylePacks = StylePacks.load(stylePackDirectory());
     }
 
-    public static Preview previewEditableBlueprint(Path file, String id, @Nullable Direction front) throws IOException {
+    public static synchronized Preview previewEditableBlueprint(Path file, String id, @Nullable Direction front) throws IOException {
         CompoundTag root = readFile(file);
-        Direction stored = Direction.byName(root.getString(FRONT_TAG));
-        return BlueprintTemplate.read(id, root, front == null ? stored : front);
+        Path direction = importedDirectory().resolve(id + ".front");
+        if (front == null && file.equals(importedDirectory().resolve(id + EXTENSION))
+            && Files.isRegularFile(direction, LinkOption.NOFOLLOW_LINKS)) {
+            if (Files.size(direction) > 16) throw new TemplateValidationException("stored_front");
+            front = Direction.byName(Files.readString(direction).trim());
+            if (front == null || !front.getAxis().isHorizontal()) throw new TemplateValidationException("stored_front");
+        }
+        return BlueprintTemplate.read(id, root, front);
     }
 
     @Nullable
@@ -335,12 +387,7 @@ public final class TrainTemplates {
     private static TrainTemplate load(String id) {
         Path path = importedDirectory().resolve(id + EXTENSION);
         try {
-            CompoundTag blueprint = readFile(path);
-            Direction front = Direction.byName(blueprint.getString(FRONT_TAG));
-            if (front == null || !front.getAxis().isHorizontal()) {
-                throw new TemplateValidationException("stored_front");
-            }
-            return BlueprintTemplate.read(id, blueprint, front).template();
+            return previewEditableBlueprint(path, id, null).template();
         } catch (IOException | RuntimeException error) {
             LOGGER.warn("Could not load train template {}: {}", path, error.getMessage());
             return null;

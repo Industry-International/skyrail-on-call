@@ -7,9 +7,9 @@ import com.simibubi.create.content.trains.track.ITrackBlock;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -23,9 +23,10 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 
 final class BlueprintTemplate {
-    private record Part(BlockPos pos, BlockState state) {}
+    private record Part(BlockPos pos, BlockState state, CompoundTag entry) {}
 
     static TrainTemplates.Preview read(String name, CompoundTag root, Direction requestedFront) {
         return read(name, root, requestedFront, true, false);
@@ -47,9 +48,13 @@ final class BlueprintTemplate {
             throw invalid("palette");
         }
 
+        ListTag resolvedPalette = new ListTag();
         List<BlockState> states = new ArrayList<>(palette.size());
         for (Tag tag : palette) {
-            states.add(blockState((CompoundTag) tag));
+            CompoundTag raw = (CompoundTag) tag;
+            BlockState state = blockState(raw);
+            states.add(state);
+            resolvedPalette.add(NbtUtils.writeBlockState(state));
         }
         List<Part> parts = new ArrayList<>();
         List<BlockPos> bogeys = new ArrayList<>(2);
@@ -71,16 +76,15 @@ final class BlueprintTemplate {
                 continue;
             }
             if (state.getBlock() instanceof AbstractBogeyBlock<?> bogey) {
-                if (!AllBlocks.SMALL_BOGEY.has(state) || bogey.isUpsideDown(state)) {
+                if (!state.hasProperty(AbstractBogeyBlock.AXIS) || bogey.isUpsideDown(state)) {
                     throw invalid("bogey_type", pos.toShortString());
                 }
                 bogeys.add(pos);
             } else if (!(state.getBlock() instanceof ITrackBlock)
-                && (!state.getFluidState().isEmpty() || state.hasBlockEntity() || entry.contains("nbt"))
-                && !(AllBlocks.TRAIN_CONTROLS.has(state) && state.getFluidState().isEmpty())) {
+                && (state.liquid() || (entry.contains("nbt") && !entry.contains("nbt", Tag.TAG_COMPOUND)))) {
                 throw invalid("unsupported_block", BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(), pos.toShortString());
             }
-            parts.add(new Part(pos, state));
+            parts.add(new Part(pos, state, entry));
         }
         if (bogeys.size() != 2) {
             throw invalid("bogey_count", bogeys.size());
@@ -97,7 +101,7 @@ final class BlueprintTemplate {
         if (spacing < 3 || spacing > maxSpacing) {
             throw invalid("bogey_spacing", spacing, maxSpacing);
         }
-        if (parts.stream().anyMatch(part -> AllBlocks.SMALL_BOGEY.has(part.state())
+        if (parts.stream().anyMatch(part -> part.state().getBlock() instanceof AbstractBogeyBlock<?>
             && part.state().getValue(AbstractBogeyBlock.AXIS) != axis)) {
             throw invalid("bogey_axis");
         }
@@ -138,30 +142,53 @@ final class BlueprintTemplate {
             case NORTH -> Rotation.CLOCKWISE_90;
             default -> throw invalid("horizontal_front");
         };
-        Map<BlockPos, BlockState> body = new LinkedHashMap<>();
+        Set<BlockPos> body = new LinkedHashSet<>();
+        ListTag carriageBlocks = new ListTag();
         int overhang = stylePack ? 8 : 2;
         int maxBlocks = stylePack ? 768 : 256;
         int minHeight = stylePack ? -1 : 0;
         BlockPos min = BlockPos.ZERO.west(spacing);
         BlockPos max = BlockPos.ZERO;
+        var trucks = new java.util.HashMap<BlockPos, TrainTemplate.Bogey>();
         for (Part part : parts) {
             BlockPos pos = part.pos().subtract(anchor).rotate(rotation);
             BlockState state = part.state();
-            if (AllBlocks.SMALL_BOGEY.has(state) || (state.getBlock() instanceof ITrackBlock && pos.getY() < 0)) {
+            if (state.getBlock() instanceof ITrackBlock && pos.getY() < 0) {
+                continue;
+            }
+            CompoundTag entry = part.entry();
+            if (state.getBlock() instanceof AbstractBogeyBlock<?> bogey) {
+                if (isPhysicsBogey(palette.getCompound(entry.getInt("state")))) {
+                    entry = entry.copy();
+                    entry.remove("nbt");
+                }
+                trucks.put(pos, new TrainTemplate.Bogey(bogey, entry.getCompound("nbt").getCompound("BogeyData")));
+            }
+            carriageBlocks.add(entry);
+            if (state.getBlock() instanceof AbstractBogeyBlock<?>) {
                 continue;
             }
             if (state.getBlock() instanceof ITrackBlock || pos.getX() < -spacing - overhang || pos.getX() > overhang
                 || pos.getY() < minHeight || pos.getY() > 5 || Math.abs(pos.getZ()) > 2) {
                 throw invalid("body_bounds", part.pos().toShortString());
             }
-            body.put(pos, state.rotate(rotation));
+            body.add(pos);
             if (body.size() > maxBlocks) {
                 throw invalid("body_size", maxBlocks);
             }
             min = new BlockPos(Math.min(min.getX(), pos.getX()), Math.min(min.getY(), pos.getY()), Math.min(min.getZ(), pos.getZ()));
             max = new BlockPos(Math.max(max.getX(), pos.getX()), Math.max(max.getY(), pos.getY()), Math.max(max.getZ(), pos.getZ()));
         }
-        return new TrainTemplates.Preview(new TrainTemplate(name, spacing, Map.copyOf(body)), front, seats,
+        // 仅在内存中提取车厢，保留原始坐标和方块实体，放置时统一旋转。
+        CompoundTag carriage = new CompoundTag();
+        carriage.put("size", root.get("size"));
+        carriage.put("palette", resolvedPalette);
+        carriage.put("blocks", carriageBlocks);
+        StructureTemplate structure = new StructureTemplate();
+        structure.load(BuiltInRegistries.BLOCK.asLookup(), carriage);
+        var template = new TrainTemplate(name, spacing, Set.copyOf(body), structure, anchor, rotation,
+            trucks.get(BlockPos.ZERO), trucks.get(BlockPos.ZERO.west(spacing)));
+        return new TrainTemplates.Preview(template, front, seats,
             max.subtract(min).offset(1, 1, 1));
     }
 
@@ -172,7 +199,19 @@ final class BlueprintTemplate {
         return new BlockPos(list.getInt(0), list.getInt(1), list.getInt(2));
     }
 
+    private static boolean isPhysicsBogey(CompoundTag tag) {
+        return "simurail:physics_bogey".equals(tag.getString("Name"));
+    }
+
     private static BlockState blockState(CompoundTag tag) {
+        if (isPhysicsBogey(tag)) {
+            CompoundTag properties = tag.getCompound("Properties");
+            Direction facing = Direction.byName(properties.getString("facing"));
+            if (facing == null || !facing.getAxis().isHorizontal() || "true".equals(properties.getString("inverted"))) {
+                throw invalid("bogey_type", tag.getString("Name"));
+            }
+            return AllBlocks.SMALL_BOGEY.getDefaultState().setValue(AbstractBogeyBlock.AXIS, facing.getAxis());
+        }
         ResourceLocation id = ResourceLocation.tryParse(tag.getString("Name"));
         if (id == null || !BuiltInRegistries.BLOCK.containsKey(id)) {
             throw invalid("missing_block", tag.getString("Name"));

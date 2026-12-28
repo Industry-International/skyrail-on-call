@@ -1,47 +1,74 @@
 package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
-import com.simibubi.create.AllBlocks;
+import com.simibubi.create.content.contraptions.AssemblyException;
+import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.contraptions.actors.seat.SeatBlock;
-import com.simibubi.create.content.trains.bogey.AbstractBogeyBlock;
+import com.simibubi.create.content.schematics.SchematicProcessor;
 import com.simibubi.create.content.trains.entity.CarriageContraption;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
+import net.createmod.catnip.levelWrappers.SchematicLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.phys.AABB;
-import org.apache.commons.lang3.tuple.Pair;
 
 final class TemplateContraptions {
     static CarriageContraption create(TrainTemplate template, ServerLevel level, Direction forward) {
-        return new TemplateContraption(template, level, forward);
+        var schematic = new SchematicLevel(BlockPos.ZERO, level);
+        var rotation = template.rotation().getRotated(TrainTemplate.rotation(forward));
+        var settings = new StructurePlaceSettings().setRotation(rotation).setIgnoreEntities(true)
+            .setKnownShape(true).addProcessor(SchematicProcessor.INSTANCE);
+        // 保留蓝图的连接形状，避免相邻方块尚未放置时触发拆除，并为车底预留高度。
+        BlockPos anchor = new BlockPos(0, level.getMinBuildHeight() + 2, 0);
+        BlockPos origin = anchor.subtract(template.anchor().rotate(rotation));
+        if (!template.structure().placeInWorld(schematic, origin, origin, settings, schematic.getRandom(), 2)) {
+            throw new IllegalStateException("Could not place carriage " + template.name());
+        }
+        var transform = new StructureTransform(BlockPos.ZERO, Direction.Axis.Y, rotation, Mirror.NONE);
+        schematic.getBlockEntities().forEach(transform::apply);
+
+        var carriage = new TemplateContraption(forward);
+        try {
+            if (!carriage.assemble(schematic, anchor) || carriage.getBlocks().size() != template.blocks().size() + 2) {
+                throw new IllegalStateException("Incomplete carriage " + template.name());
+            }
+        } catch (AssemblyException failure) {
+            throw new IllegalStateException("Could not assemble carriage " + template.name(), failure);
+        }
+        carriage.expandBoundsAroundAxis(Direction.Axis.Y);
+        return carriage;
     }
 
     private TemplateContraptions() {}
 
     private static final class TemplateContraption extends CarriageContraption {
-        TemplateContraption(TrainTemplate template, ServerLevel level, Direction forward) {
-            // Create 的装配方向从前转向架指向后转向架。
+        TemplateContraption(Direction forward) {
             super(forward.getOpposite());
-            anchor = BlockPos.ZERO;
-            bounds = new AABB(BlockPos.ZERO);
-            BlockState bogey = AllBlocks.SMALL_BOGEY.getDefaultState()
-                .setValue(AbstractBogeyBlock.AXIS, forward.getAxis());
-            add(level, BlockPos.ZERO, bogey);
-            add(level, BlockPos.ZERO.relative(forward, -template.bogeySpacing()), bogey);
-            template.blocks().forEach((position, state) -> {
-                BlockPos pos = TrainTemplate.orient(position, forward);
-                add(level, pos, state.rotate(TrainTemplate.rotation(forward)));
-                if (state.getBlock() instanceof SeatBlock) {
-                    getSeats().add(pos);
-                }
-            });
-            expandBoundsAroundAxis(Direction.Axis.Y);
         }
 
-        private void add(ServerLevel level, BlockPos pos, BlockState state) {
-            addBlock(level, pos, Pair.of(new StructureBlockInfo(pos, state, null), null));
+        // 蓝图已确定车厢范围，按完整选区采集，不依赖世界里的胶水连接。
+        @Override
+        public boolean searchMovedStructure(Level world, BlockPos pos, Direction forcedDirection) {
+            anchor = pos;
+            bounds = new AABB(BlockPos.ZERO);
+            var schematic = (SchematicLevel) world;
+            captureBlock(schematic, pos);
+            for (BlockPos block : schematic.getAllPositions()) {
+                if (!block.equals(pos)) captureBlock(schematic, block);
+            }
+            return true;
+        }
+
+        private void captureBlock(SchematicLevel world, BlockPos pos) {
+            var state = world.getBlockState(pos);
+            if (state.isAir() || (state.hasBlockEntity() && world.getBlockEntity(pos) == null)) {
+                throw new IllegalStateException("Missing carriage block or block entity at " + pos + ": " + state);
+            }
+            addBlock(world, pos, capture(world, pos));
+            if (state.getBlock() instanceof SeatBlock) getSeats().add(toLocalPos(pos));
         }
     }
 }

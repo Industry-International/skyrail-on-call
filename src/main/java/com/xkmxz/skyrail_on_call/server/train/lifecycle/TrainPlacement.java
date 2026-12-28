@@ -1,6 +1,5 @@
 package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
-import com.simibubi.create.AllBlocks;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageBogey;
@@ -15,7 +14,6 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -26,9 +24,10 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
 
     public record Unit(TrainTemplate template, List<TravellingPoint> wheels) {
         Carriage carriage() {
-            var bogeyBlock = AllBlocks.SMALL_BOGEY.get();
-            var front = new CarriageBogey(bogeyBlock, false, new CompoundTag(), wheels.get(0), wheels.get(1));
-            var rear = new CarriageBogey(bogeyBlock, false, new CompoundTag(), wheels.get(2), wheels.get(3));
+            var leading = template.leading();
+            var trailing = template.trailing();
+            var front = new CarriageBogey(leading.block(), false, leading.data().copy(), wheels.get(0), wheels.get(1));
+            var rear = new CarriageBogey(trailing.block(), false, trailing.data().copy(), wheels.get(2), wheels.get(3));
             return new Carriage(front, rear, template.bogeySpacing());
         }
 
@@ -39,7 +38,7 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
             Vec3 forward = front.subtract(rear).normalize();
             Vec3 right = forward.cross(new Vec3(0, 1, 0)).normalize();
             Vec3 up = right.cross(forward);
-            for (BlockPos pos : template.blocks().keySet()) {
+            for (BlockPos pos : template.blocks()) {
                 Vec3 center = front.add(forward.scale(pos.getX()))
                     .add(up.scale(pos.getY() + 0.5)).add(right.scale(pos.getZ()));
                 double x = halfExtent(forward.x, up.x, right.x);
@@ -135,7 +134,7 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
             return null;
         }
 
-        double halfWheelSpacing = AllBlocks.SMALL_BOGEY.get().getWheelPointSpacing() / 2;
+        double halfWheelSpacing = formation.getFirst().leading().halfSpacing();
         var route = new ArrayList<Vec3>();
         var scout = copy(source);
         route.add(scout.getPosition(graph));
@@ -152,8 +151,10 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
             TrainTemplate template = formation.get(index);
             double bogey = layout.offsets().get(index);
             var wheels = new ArrayList<TravellingPoint>(4);
-            for (double wheel : new double[] {bogey + halfWheelSpacing, bogey - halfWheelSpacing,
-                bogey - template.bogeySpacing() + halfWheelSpacing, bogey - template.bogeySpacing() - halfWheelSpacing}) {
+            double rear = bogey - template.bogeySpacing();
+            double first = template.leading().halfSpacing();
+            double last = template.trailing().halfSpacing();
+            for (double wheel : new double[] {bogey + first, bogey - first, rear + last, rear - last}) {
                 if (wheel > 0) {
                     var leading = copy(source);
                     if (!walk(graph, leading, wheel, null)) {

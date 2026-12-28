@@ -43,36 +43,13 @@ public final class BlueprintClaimCosts {
         return cost;
     }
 
-    public static synchronized void saveBlueprint(Path source, String id, net.minecraft.core.Direction front,
+    public static void saveBlueprint(Path source, String id, net.minecraft.core.Direction front,
                                                   boolean replace, boolean custom, String item, String count) throws IOException {
         JsonObject next = cost(id, custom, item, count);
-        Path target = TrainTemplates.importedDirectory().resolve(id + ".nbt");
-        Path backup = null;
-        if (replace) {
-            TrainTemplates.readFile(target);
-            backup = Files.createTempFile(target.getParent(), "blueprint-backup-", ".tmp");
-        }
-        try {
-            if (backup != null) Files.copy(target, backup, StandardCopyOption.REPLACE_EXISTING);
-            TrainTemplates.writeBlueprint(source, id, front, replace, true);
-            try {
-                write(id, next);
-            } catch (IOException | RuntimeException failure) {
-                try {
-                    if (backup == null) Files.deleteIfExists(target);
-                    else Files.move(backup, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (IOException rollback) {
-                    failure.addSuppressed(rollback);
-                    backup = null;
-                }
-                throw failure;
-            }
-        } finally {
-            if (backup != null) Files.deleteIfExists(backup);
-        }
+        TrainTemplates.writeBlueprint(source, id, front, replace, true, next);
     }
 
-    private static synchronized void write(String id, @Nullable JsonObject cost) throws IOException {
+    static synchronized void write(String id, @Nullable JsonObject cost) throws IOException {
         Path target = file();
         JsonObject entries = read(target);
         if (cost == null) {
