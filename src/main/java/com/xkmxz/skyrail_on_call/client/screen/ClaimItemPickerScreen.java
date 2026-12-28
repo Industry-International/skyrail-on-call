@@ -4,6 +4,7 @@ import static com.xkmxz.skyrail_on_call.client.screen.ClaimGui.*;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 import static com.xkmxz.skyrail_on_call.client.screen.ModConfigScreen.*;
 
+import com.mojang.logging.LogUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -34,7 +35,7 @@ final class ClaimItemPickerScreen extends Screen {
     private final Consumer<ResourceLocation> onSelect;
     private final String section;
     private final List<ConfigButton> pageWidgets = new ArrayList<>();
-    private List<CreativeModeTab> tabs;
+    private List<CreativeModeTab> tabs = List.of();
     private List<ItemStack> items = List.of();
     private ItemStack selection = ItemStack.EMPTY;
     private int tabIndex = -1;
@@ -58,7 +59,7 @@ final class ClaimItemPickerScreen extends Screen {
         scale = Math.min(1f, Math.min((width - 8f) / FRAME_WIDTH, (height - 8f) / FRAME_HEIGHT));
         originX = (width - FRAME_WIDTH * scale) / 2;
         originY = (height - FRAME_HEIGHT * scale) / 2;
-        if (tabs == null) loadTabs();
+        if (tabs.isEmpty()) loadTabsSafely();
         pageWidgets.clear();
         var search = new EditBox(font, 96, 55, 321, 19, label("pick_item_search"));
         search.setMaxLength(128);
@@ -80,6 +81,20 @@ final class ClaimItemPickerScreen extends Screen {
         button(317, 254, 46, label("cancel"), BRONZE, this::onClose);
         confirm = button(367, 254, 55, label("pick_item_confirm"), AMBER, this::confirm);
         refreshPages();
+    }
+
+    private void loadTabsSafely() {
+        try {
+            loadTabs();
+        } catch (RuntimeException failure) {
+            LogUtils.getLogger().warn("Could not load creative tabs for the claim item picker", failure);
+            tabs = List.of();
+            items = List.of();
+            selection = ItemStack.EMPTY;
+            tabIndex = -1;
+            tabPage = 0;
+            itemPage = 0;
+        }
     }
 
     private void loadTabs() {
@@ -105,7 +120,10 @@ final class ClaimItemPickerScreen extends Screen {
         if (initialItem != null) {
             selection = BuiltInRegistries.ITEM.get(initialItem).getDefaultInstance();
         }
-        if (tabs.isEmpty()) return;
+        if (tabs.isEmpty()) {
+            selection = ItemStack.EMPTY;
+            return;
+        }
         tabIndex = 0;
         if (!selection.isEmpty()) {
             for (int i = 0; i < tabs.size(); i++) {
@@ -264,7 +282,10 @@ final class ClaimItemPickerScreen extends Screen {
         text(g, font, label("pick_item_selected"), 311, 102, 105, MUTED);
         configPanel(g, 96, 112, 206, 109, CARD, RULE, INK);
         configPanel(g, 309, 112, 108, 109, CARD, RULE, INK);
-        if (items.isEmpty()) text(g, font, label("pick_item_empty"), 102, 132, 192, MUTED);
+        if (items.isEmpty()) {
+            String message = tabs.isEmpty() ? "pick_item_no_world" : "pick_item_empty";
+            text(g, font, label(message), 102, 128, 192, MUTED);
+        }
         g.fill(102, 182, 295, 183, RULE);
         drawPage(g, itemPage, pages(items.size(), ITEMS_PER_PAGE), 195, 195);
         if (!selection.isEmpty()) drawSelection(g);

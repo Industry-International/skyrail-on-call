@@ -439,6 +439,7 @@
   "skyrail_on_call.config_screen.pick_item_selected": "Selected item",
   "skyrail_on_call.config_screen.pick_item_id": "Registry ID",
   "skyrail_on_call.config_screen.pick_item_empty": "No matching items",
+  "skyrail_on_call.config_screen.pick_item_no_world": "Enter a world to load the item list",
   "skyrail_on_call.config_screen.pick_item_prev_tabs": "Previous group of categories",
   "skyrail_on_call.config_screen.pick_item_next_tabs": "Next group of categories",
   "skyrail_on_call.config_screen.pick_item_prev": "‹ Previous",

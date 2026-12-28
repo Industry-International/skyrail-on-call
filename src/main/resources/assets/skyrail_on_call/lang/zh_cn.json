@@ -439,6 +439,7 @@
   "skyrail_on_call.config_screen.pick_item_selected": "已选物品",
   "skyrail_on_call.config_screen.pick_item_id": "注册 ID",
   "skyrail_on_call.config_screen.pick_item_empty": "没有匹配的物品",
+  "skyrail_on_call.config_screen.pick_item_no_world": "进入世界后才能加载物品列表",
   "skyrail_on_call.config_screen.pick_item_prev_tabs": "上一组分类",
   "skyrail_on_call.config_screen.pick_item_next_tabs": "下一组分类",
   "skyrail_on_call.config_screen.pick_item_prev": "‹ 上一页",
