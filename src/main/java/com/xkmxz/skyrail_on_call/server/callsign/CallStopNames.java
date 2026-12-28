@@ -2,9 +2,9 @@ package com.xkmxz.skyrail_on_call.server.callsign;
 
 import com.xkmxz.skyrail_on_call.train.template.StationNameGroup.StationName;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
+import com.google.gson.JsonParser;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.concurrent.ThreadLocalRandom;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
@@ -54,15 +54,24 @@ public final class CallStopNames extends SavedData {
             CompoundTag station = (CompoundTag) value;
             if (!station.contains("Track", Tag.TAG_LONG)) continue;
             BlockPos track = BlockPos.of(station.getLong("Track"));
+            if (station.contains("Component", Tag.TAG_STRING)) {
+                try {
+                    data.names.put(track, StationName.component(JsonParser.parseString(station.getString("Component")),
+                        net.minecraft.core.RegistryAccess.EMPTY));
+                    continue;
+                } catch (RuntimeException invalid) {
+                    // Recover the plain name if the component data is invalid.
+                }
+            }
             if (station.contains("Translations", Tag.TAG_COMPOUND)) {
                 var stored = station.getCompound("Translations");
-                var translations = new TreeMap<String, String>();
-                stored.getAllKeys().forEach(locale -> translations.put(locale, stored.getString(locale)));
-                try {
-                    data.names.put(track, new StationName(translations));
+                String legacy = stored.contains("default", Tag.TAG_STRING) ? stored.getString("default")
+                    : stored.contains("en_us", Tag.TAG_STRING) ? stored.getString("en_us")
+                    : stored.contains("zh_cn", Tag.TAG_STRING) ? stored.getString("zh_cn")
+                    : stored.getAllKeys().stream().sorted().findFirst().map(stored::getString).orElse("");
+                if (TrainTemplates.validStationName(legacy)) {
+                    data.names.put(track, StationName.legacy(legacy));
                     continue;
-                } catch (IllegalArgumentException invalid) {
-                    // Recover the plain name if the translation data is invalid.
                 }
             }
             String legacy = station.getString("Name");
@@ -79,10 +88,8 @@ public final class CallStopNames extends SavedData {
         names.forEach((track, name) -> {
             var station = new CompoundTag();
             station.putLong("Track", track.asLong());
-            station.putString("Name", name.display("en_us"));
-            var translations = new CompoundTag();
-            name.translations().forEach(translations::putString);
-            station.put("Translations", translations);
+            station.putString("Name", name.component(net.minecraft.core.RegistryAccess.EMPTY).getString());
+            station.putString("Component", name.jsonValue().toString());
             stations.add(station);
         });
         root.put("Stations", stations);

@@ -30,8 +30,8 @@ public final class StationStops {
             return new Stop(position, name, localized, distance);
         }
 
-        Component displayName(String locale) {
-            return localized == null ? name : Component.literal(localized.display(locale));
+        Component displayName() {
+            return localized == null ? name : localized.component(net.minecraft.core.RegistryAccess.EMPTY);
         }
     }
 
@@ -226,7 +226,7 @@ public final class StationStops {
             return null;
         }
         if (state.holding != null) {
-            return Component.translatable(TEXT + "holding", state.holding.displayName(locale),
+            return Component.translatable(TEXT + "holding", state.holding.displayName(),
                 Math.max(0, (state.departure - now + 19) / 20));
         }
         if (skips(train)) {
@@ -236,7 +236,7 @@ public final class StationStops {
             return Component.translatable(TEXT + "skip_next");
         }
         return state.upcoming == null ? null
-            : Component.translatable(TEXT + "approach", state.upcoming.displayName(locale));
+            : Component.translatable(TEXT + "approach", state.upcoming.displayName());
     }
 
     static void clean() {

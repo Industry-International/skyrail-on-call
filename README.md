@@ -155,13 +155,13 @@ coastal_rail.zip
 - `use_station_names` 决定是否将本包的站名加入服务端共用池。即使整个包都未启用生成，也可以提供站名。
 - `use_train_names` 决定是否使用本包的列车名。关闭后，本包新生成的列车从全局 `config/skyrail_on_call/train_names.json` 抽名。已有列车保留存档里的名称。
 
-`station_names.json` 放在 ZIP 根目录，可以省略。每个条目可以按 Minecraft 语言代码填写多个译名，也可以用纯文本为所有语言提供同一个名称。每个译名去除首尾空白后须为 1 至 64 个字符，且不能包含控制字符。
+`station_names.json` 放在 ZIP 根目录，可以省略。条目可使用纯文本，或 Minecraft 文本组件 JSON，例如 `{"translate":"skyrail_on_call.station.name.fish_dock"}`、`{"text":"鱼干码头","color":"gold","bold":true}`。文本显示长度须为 1 至 64 个字符，且不能包含控制字符。
 
 ```json
 {
   "names": [
-    {"zh_cn": "猫爪广场", "en_us": "Paw Square"},
-    {"zh_cn": "鱼干码头", "en_us": "Fish Dock"},
+    {"translate": "skyrail_on_call.station.name.cat_paw_square"},
+    {"text": "鱼干码头", "color": "gold"},
     "月影台"
   ]
 }
@@ -177,13 +177,13 @@ coastal_rail.zip
 {
   "enabled": true,
   "names": [
-    {"zh_cn": "北环枢纽", "en_us": "North Loop Junction"},
+    {"translate": "skyrail_on_call.station.name.north_loop_junction"},
     "河湾站"
   ]
 }
 ```
 
-界面支持编辑中文和英文，并用任意已配置语言的译名搜索。巡航提示根据接收玩家的游戏语言显示站名，依次尝试精确匹配、同语言译名、`default`、`en_us`、`zh_cn` 和其他可用译名。同语言或其他可用译名有多个时，按语言代码排序取首个。新分配的站名将整组译名写入世界存档。旧存档中的纯文本名称继续原样显示。
+新增和编辑页沿用列车名称的「普通文字、翻译键、文本组件 JSON」录入方式，预览当前客户端的显示结果。风格包组和临时名称组都支持这些形式。已有双语站名读取时会折叠为单个站名，旧世界存档继续读取，并在世界数据下次写回时迁移为文本组件 JSON。新分配的站名以文本组件形式写入世界存档，翻译键由接收玩家的客户端按自身语言显示。
 
 名称组开关和池内的改名、删除只影响之后分配的站名。专用服务器玩家的配置页面保持只读，由服务器管理员编辑服务器上的 ZIP 或临时名称组文件，重启服务器后生效。
 

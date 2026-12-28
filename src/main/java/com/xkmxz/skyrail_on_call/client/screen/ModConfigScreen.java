@@ -196,7 +196,12 @@ public final class ModConfigScreen extends Screen {
 
     EditBox field(int x, int y, int width, Component label, String value, int maxLength,
                   java.util.function.Consumer<String> responder) {
-        var box = new EditBox(font, x, y, width, 16, label);
+        return field(x, y, width, 16, label, value, maxLength, responder);
+    }
+
+    EditBox field(int x, int y, int width, int height, Component label, String value, int maxLength,
+                  java.util.function.Consumer<String> responder) {
+        var box = new EditBox(font, x, y, width, height, label);
         box.setMaxLength(maxLength);
         box.setValue(value);
         box.setResponder(responder);

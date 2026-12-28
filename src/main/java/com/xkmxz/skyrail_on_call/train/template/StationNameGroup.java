@@ -1,107 +1,103 @@
 package com.xkmxz.skyrail_on_call.train.template;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.TreeMap;
+import java.util.Set;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.network.chat.Component;
 
 public record StationNameGroup(boolean enabled, List<StationNameGroup.StationName> names) {
     public StationNameGroup {
         names = List.copyOf(new LinkedHashSet<>(names));
     }
 
-    public record StationName(Map<String, String> translations) {
+    public record StationName(String json) {
         public StationName {
-            var normalized = new TreeMap<String, String>();
-            translations.forEach((locale, text) -> {
-                String key = locale.strip().toLowerCase(Locale.ROOT).replace('-', '_');
-                String value = text.strip();
-                if (!(key.equals("default") || key.matches("[a-z]{2,3}(_[a-z0-9]{2,8})?"))
-                    || !TrainTemplates.validStationName(value)) {
-                    throw new IllegalArgumentException("Invalid localized station name");
-                }
-                if (normalized.putIfAbsent(key, value) != null) {
-                    throw new IllegalArgumentException("Duplicate station name locale: " + key);
-                }
-            });
-            if (normalized.isEmpty()) {
-                throw new IllegalArgumentException("A station name needs at least one translation");
+            JsonElement value = JsonParser.parseString(json);
+            Component component = parse(value, RegistryAccess.EMPTY);
+            if (component == null || !TrainTemplates.validStationName(component.getString())) {
+                throw new IllegalArgumentException("Invalid station name component");
             }
-            translations = Collections.unmodifiableMap(normalized);
+            json = value.toString();
         }
 
         public static StationName legacy(String name) {
-            return new StationName(Map.of("default", name));
+            return new StationName(new JsonPrimitive(name).toString());
         }
 
-        public String value(String locale) {
-            return translations.getOrDefault(locale.toLowerCase(Locale.ROOT).replace('-', '_'),
-                translations.getOrDefault("default", ""));
-        }
-
-        public String display(String locale) {
-            String normalized = locale.toLowerCase(Locale.ROOT).replace('-', '_');
-            String exact = translations.get(normalized);
-            if (exact != null) return exact;
-            int separator = normalized.indexOf('_');
-            if (separator > 0) {
-                String language = normalized.substring(0, separator);
-                String match = translations.entrySet().stream()
-                    .filter(entry -> entry.getKey().equals(language) || entry.getKey().startsWith(language + "_"))
-                    .map(Map.Entry::getValue).findFirst().orElse(null);
-                if (match != null) return match;
+        public static StationName component(JsonElement value, RegistryAccess registries) {
+            Component parsed = parse(value, registries);
+            if (parsed == null || !TrainTemplates.validStationName(parsed.getString())) {
+                throw new IllegalArgumentException("Invalid station name component");
             }
-            return translations.getOrDefault("default", translations.getOrDefault("en_us",
-                translations.getOrDefault("zh_cn", translations.values().iterator().next())));
+            return new StationName(value.toString());
+        }
+
+        public Component component(RegistryAccess registries) {
+            return parse(JsonParser.parseString(json), registries);
+        }
+
+        public JsonElement jsonValue() {
+            return JsonParser.parseString(json);
         }
 
         public boolean matches(String query) {
-            return translations.values().stream().anyMatch(value -> value.toLowerCase(Locale.ROOT).contains(query));
+            return component(RegistryAccess.EMPTY).getString().toLowerCase(java.util.Locale.ROOT).contains(query);
         }
 
-        public JsonObject json() {
-            var result = new JsonObject();
-            translations.forEach(result::addProperty);
-            return result;
+        private static Component parse(JsonElement value, RegistryAccess registries) {
+            if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
+                return Component.literal(value.getAsString());
+            }
+            if (value.isJsonObject()) return Component.Serializer.fromJson(value, registries);
+            throw new IllegalArgumentException("Expected a text component string or object");
         }
     }
 
     static StationNameGroup read(boolean enabled, JsonObject pool) {
         var names = new ArrayList<StationName>();
-        for (var entry : pool.getAsJsonArray("names")) {
+        for (JsonElement entry : pool.getAsJsonArray("names")) {
             if (entry.isJsonPrimitive() && entry.getAsJsonPrimitive().isString()) {
                 names.add(StationName.legacy(entry.getAsString()));
+            } else if (entry.isJsonObject() && isLocalizedMap(entry.getAsJsonObject())) {
+                names.add(StationName.legacy(legacyValue(entry.getAsJsonObject())));
             } else if (entry.isJsonObject()) {
-                var translations = new LinkedHashMap<String, String>();
-                entry.getAsJsonObject().entrySet().forEach(value -> {
-                    if (!value.getValue().isJsonPrimitive() || !value.getValue().getAsJsonPrimitive().isString()) {
-                        throw new IllegalArgumentException("Expected localized station name strings");
-                    }
-                    translations.put(value.getKey(), value.getValue().getAsString());
-                });
-                names.add(new StationName(translations));
+                names.add(StationName.component(entry, RegistryAccess.EMPTY));
             } else {
-                throw new IllegalArgumentException("Expected a station name string or translation object");
+                throw new IllegalArgumentException("Expected a station name string or text component");
             }
         }
         return new StationNameGroup(enabled, names);
     }
 
+    private static boolean isLocalizedMap(JsonObject value) {
+        Set<String> componentKeys = Set.of("text", "translate", "score", "selector", "keybind", "nbt",
+            "extra", "with", "fallback", "color", "bold", "italic", "underlined", "strikethrough",
+            "obfuscated", "insertion", "font", "clickEvent", "hoverEvent");
+        if (value.keySet().stream().anyMatch(componentKeys::contains)) return false;
+        return value.size() > 0 && value.entrySet().stream().allMatch(entry ->
+            entry.getValue().isJsonPrimitive() && entry.getValue().getAsJsonPrimitive().isString()
+                && (entry.getKey().equals("default") || entry.getKey().matches("[a-z]{2,3}(_[a-z0-9]{2,8})?")));
+    }
+
+    private static String legacyValue(JsonObject translations) {
+        for (String key : List.of("default", "en_us", "zh_cn")) {
+            if (translations.has(key)) return translations.get(key).getAsString();
+        }
+        return translations.entrySet().stream().sorted(Map.Entry.comparingByKey())
+            .findFirst().orElseThrow().getValue().getAsString();
+    }
+
     JsonArray jsonNames() {
         var list = new JsonArray();
-        names.forEach(name -> {
-            if (name.translations().size() == 1 && name.translations().containsKey("default")) {
-                list.add(name.translations().get("default"));
-            } else {
-                list.add(name.json());
-            }
-        });
+        names.forEach(name -> list.add(name.jsonValue()));
         return list;
     }
 }
