@@ -69,7 +69,8 @@ final class BlueprintTemplate {
                 raw.putString("Name", id.toString());
             }
             blockIds.add(id);
-            BlockState state = BuiltInRegistries.BLOCK.containsKey(id) ? blockState(raw, id) : null;
+            BlockState state = isPhysicsBogey(id) ? physicsBogey(raw)
+                : BuiltInRegistries.BLOCK.containsKey(id) ? blockState(raw, id) : null;
             states.add(state);
             resolvedPalette.add(NbtUtils.writeBlockState(state == null ? Blocks.AIR.defaultBlockState() : state));
         }
@@ -187,6 +188,10 @@ final class BlueprintTemplate {
             }
             CompoundTag entry = part.entry();
             if (state.getBlock() instanceof AbstractBogeyBlock<?> bogey) {
+                if (isPhysicsBogey(blockIds.get(entry.getInt("state")))) {
+                    entry = entry.copy();
+                    entry.remove("nbt");
+                }
                 trucks.put(pos, new TrainTemplate.Bogey(bogey, entry.getCompound("nbt").getCompound("BogeyData")));
             }
             carriageBlocks.add(entry);
@@ -222,6 +227,19 @@ final class BlueprintTemplate {
             throw invalid("coordinates");
         }
         return new BlockPos(list.getInt(0), list.getInt(1), list.getInt(2));
+    }
+
+    private static boolean isPhysicsBogey(ResourceLocation id) {
+        return id.getNamespace().equals("simurail") && id.getPath().equals("physics_bogey");
+    }
+
+    private static BlockState physicsBogey(CompoundTag tag) {
+        CompoundTag properties = tag.getCompound("Properties");
+        Direction facing = Direction.byName(properties.getString("facing"));
+        if (facing == null || !facing.getAxis().isHorizontal() || "true".equals(properties.getString("inverted"))) {
+            throw invalid("bogey_type", tag.getString("Name"));
+        }
+        return AllBlocks.SMALL_BOGEY.getDefaultState().setValue(AbstractBogeyBlock.AXIS, facing.getAxis());
     }
 
     private static BlockState blockState(CompoundTag tag, ResourceLocation id) {
