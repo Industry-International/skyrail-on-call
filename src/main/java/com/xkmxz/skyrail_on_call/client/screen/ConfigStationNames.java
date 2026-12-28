@@ -394,8 +394,8 @@ final class ConfigStationNames {
     private void arrows(int x, int y, boolean groups) {
         int offset = groups ? groupOffset : nameOffset;
         int max = groups ? visibleGroups.size() - GROUP_ROWS : visibleNames.size() - 6;
-        screen.button(x, y, 18, Component.literal("��"), METAL, () -> move(groups, -1)).active = offset > 0;
-        screen.button(x + 21, y, 18, Component.literal("��"), METAL, () -> move(groups, 1)).active = offset < max;
+        screen.button(x, y, 18, Component.literal("▲"), METAL, () -> move(groups, -1)).active = offset > 0;
+        screen.button(x + 21, y, 18, Component.literal("▼"), METAL, () -> move(groups, 1)).active = offset < max;
     }
 
     boolean scroll(double x, double y, int step) {
