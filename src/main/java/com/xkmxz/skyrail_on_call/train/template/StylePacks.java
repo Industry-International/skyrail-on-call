@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import javax.annotation.Nullable;
@@ -37,6 +38,7 @@ final class StylePacks {
 
     record Catalog(Map<String, TrainSeries> series, Map<String, Map<String, Map<String, String>>> languages,
                    Map<String, StationNameGroup> stationGroups, Map<String, Path> sources,
+                   Map<String, List<ResourceLocation>> missingBlocks,
                    List<StationNameGroup.StationName> stationNames) {}
 
     static Catalog load(Path directory, Path imported) {
@@ -45,6 +47,7 @@ final class StylePacks {
         var stationNames = new LinkedHashSet<StationNameGroup.StationName>();
         var stationGroups = new LinkedHashMap<String, StationNameGroup>();
         var sources = new LinkedHashMap<String, Path>();
+        var missingBlocks = new LinkedHashMap<String, List<ResourceLocation>>();
         try {
             Files.createDirectories(directory);
             Files.createDirectories(imported);
@@ -65,6 +68,7 @@ final class StylePacks {
                         series.putAll(pack.series());
                         languages.putAll(pack.languages());
                         stationGroups.putAll(pack.stationGroups());
+                        missingBlocks.putAll(pack.missingBlocks());
                         pack.stationGroups().keySet().forEach(id -> sources.put(id, path));
                         stationNames.addAll(pack.stationNames());
                     } catch (IOException | RuntimeException error) {
@@ -76,7 +80,8 @@ final class StylePacks {
             LogUtils.getLogger().warn("Could not list train style packs in {}", directory, error);
         }
         return new Catalog(Collections.unmodifiableMap(series), Map.copyOf(languages),
-            Collections.unmodifiableMap(stationGroups), Map.copyOf(sources), List.copyOf(stationNames));
+            Collections.unmodifiableMap(stationGroups), Map.copyOf(sources),
+            Collections.unmodifiableMap(missingBlocks), List.copyOf(stationNames));
     }
 
     static Catalog readDirectory(Path path) throws IOException {
@@ -157,37 +162,45 @@ final class StylePacks {
             : new StationNameGroup(useStationNames, List.of());
         var blueprints = new LinkedHashMap<String, TrainTemplate>();
         Map<String, TrainSeries> series = new LinkedHashMap<>();
-        BlueprintTemplate.MissingRequiredBlocks firstUnavailable = null;
+        var missingBlocks = new LinkedHashMap<String, List<ResourceLocation>>();
+        var declared = new LinkedHashSet<String>();
         for (JsonElement entry : json(zip, "blueprints/series.json").getAsJsonArray("series")) {
             JsonObject definition = entry.getAsJsonObject();
             String id = id(definition.get("id"));
+            if (!declared.add(id)) throw new IllegalArgumentException("Duplicate series ID " + id);
+            String fullId = pack + ":" + id;
             var formation = new ArrayList<TrainSeries.CarriageRange>();
-            try {
-                JsonElement head = definition.get("head");
-                formation.add(part(zip, blueprints, "heads", head, 1, 1));
-                if (head.isJsonObject() && head.getAsJsonObject().has("split")) {
-                    formation.add(part(zip, blueprints, "heads", head, 1, 1, true));
-                }
-                if (definition.has("carriages")) {
-                    for (JsonElement carriage : definition.getAsJsonArray("carriages")) {
-                        int min = carriage.isJsonObject() ? integer(carriage.getAsJsonObject().get("min")) : 1;
-                        int max = carriage.isJsonObject() ? integer(carriage.getAsJsonObject().get("max")) : 1;
-                        if (min < 0 || max < min || max > MAX_CARRIAGES) {
-                            throw new IllegalArgumentException("Invalid carriage range for " + id);
-                        }
-                        formation.add(part(zip, blueprints, "carriages", carriage, min, max));
-                    }
-                }
-                if (definition.has("tail")) {
-                    formation.add(part(zip, blueprints, "tails", definition.get("tail"), 1, 1));
-                }
-            } catch (BlueprintTemplate.MissingRequiredBlocks error) {
-                LogUtils.getLogger().warn("Train series {}:{} is unavailable: {}", pack, id, error.getMessage());
-                if (firstUnavailable == null) firstUnavailable = error;
-                continue;
+            var missing = new LinkedHashSet<ResourceLocation>();
+            JsonElement head = definition.get("head");
+            addPart(formation, missing, zip, blueprints, "heads", head, 1, 1, false);
+            boolean split = head.isJsonObject() && head.getAsJsonObject().has("split");
+            if (split) {
+                addPart(formation, missing, zip, blueprints, "heads", head, 1, 1, true);
             }
-            if (formation.stream().mapToInt(TrainSeries.CarriageRange::max).sum() > MAX_CARRIAGES) {
+            boolean hasTail = definition.has("tail");
+            int maxCarriages = 1 + (split ? 1 : 0) + (hasTail ? 1 : 0);
+            if (definition.has("carriages")) {
+                for (JsonElement carriage : definition.getAsJsonArray("carriages")) {
+                    int min = carriage.isJsonObject() ? integer(carriage.getAsJsonObject().get("min")) : 1;
+                    int max = carriage.isJsonObject() ? integer(carriage.getAsJsonObject().get("max")) : 1;
+                    if (min < 0 || max < min || max > MAX_CARRIAGES) {
+                        throw new IllegalArgumentException("Invalid carriage range for " + id);
+                    }
+                    maxCarriages += max;
+                    addPart(formation, missing, zip, blueprints, "carriages", carriage, min, max, false);
+                }
+            }
+            if (hasTail) {
+                addPart(formation, missing, zip, blueprints, "tails", definition.get("tail"), 1, 1, false);
+            }
+            if (maxCarriages > MAX_CARRIAGES) {
                 throw new IllegalArgumentException("Series " + id + " exceeds " + MAX_CARRIAGES + " carriages");
+            }
+            if (!missing.isEmpty()) {
+                var blocks = missing.stream().sorted().toList();
+                missingBlocks.put(fullId, blocks);
+                LogUtils.getLogger().warn("Train series {} is unavailable due to missing blocks: {}", fullId, blocks);
+                continue;
             }
             String seriesKey = "series." + pack + "." + id;
             String fallback = english.getOrDefault(KEYS + seriesKey, id);
@@ -201,18 +214,15 @@ final class StylePacks {
                 return english.containsKey(KEYS + key) ? display(key, english, fallback)
                     : display(key, "%s", seriesName);
             }).toList();
-            String fullId = pack + ":" + id;
             ClaimCost cost = claimCost(definition.get("claimCost"), fullId);
-            if (series.putIfAbsent(fullId, new TrainSeries(fullId, label, List.copyOf(formation), names, cost)) != null) {
-                throw new IllegalArgumentException("Duplicate series ID " + id);
-            }
+            series.put(fullId, new TrainSeries(fullId, label, List.copyOf(formation), names, cost));
         }
-        if (series.isEmpty()) {
-            if (firstUnavailable != null) throw firstUnavailable;
+        if (declared.isEmpty()) {
             throw new IllegalArgumentException("No train series declared");
         }
         return new Catalog(series, Map.of(pack, Map.copyOf(languages)),
-            Map.of(pack, stationGroup), Map.of(), useStationNames ? stationGroup.names() : List.of());
+            Map.of(pack, stationGroup), Map.of(), Collections.unmodifiableMap(missingBlocks),
+            useStationNames ? stationGroup.names() : List.of());
     }
 
     static boolean enabled(JsonObject manifest, String key) {
@@ -301,9 +311,14 @@ final class StylePacks {
         return Component.translatableWithFallback(KEYS + key, fallback, args);
     }
 
-    private static TrainSeries.CarriageRange part(Entries zip, Map<String, TrainTemplate> cache, String folder,
-                                                  JsonElement reference, int min, int max) throws IOException {
-        return part(zip, cache, folder, reference, min, max, false);
+    private static void addPart(List<TrainSeries.CarriageRange> formation, Set<ResourceLocation> missing,
+                                Entries zip, Map<String, TrainTemplate> cache, String folder,
+                                JsonElement reference, int min, int max, boolean tender) throws IOException {
+        try {
+            formation.add(part(zip, cache, folder, reference, min, max, tender));
+        } catch (BlueprintTemplate.MissingRequiredBlocks error) {
+            missing.addAll(error.blocks);
+        }
     }
 
     private static TrainSeries.CarriageRange part(Entries zip, Map<String, TrainTemplate> cache, String folder,

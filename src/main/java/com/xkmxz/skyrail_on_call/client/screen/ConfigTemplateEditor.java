@@ -328,8 +328,11 @@ final class ConfigTemplateEditor {
                     var file = Component.literal(path.getFileName() + (isTemporary ? "/" : ""));
                     String id = isTemporary ? CapturedTemplates.TEMPORARY_PACK : packIds.get(path.toAbsolutePath().normalize());
                     Component title = id == null ? file : TrainTemplates.packLabel(id);
-                    screen.button(219, 77 + (i - installedOffset) * 18, 193, title, BRONZE,
-                        () -> { if (isTemporary) openTemporary(); else open(path); }).describe(file);
+                    var dependencies = id == null ? Component.empty() : ConfigLabels.packDependencies(id);
+                    boolean missing = !dependencies.getSiblings().isEmpty();
+                    screen.button(219, 77 + (i - installedOffset) * 18, 193, title, missing ? AMBER : BRONZE,
+                        () -> { if (isTemporary) openTemporary(); else open(path); })
+                        .describe(missing ? file.copy().append("\n").append(dependencies) : file);
                 }
                 arrows(219, 208, installedOffset, paths.size(), 7, value -> { installedOffset = value; screen.redraw(); });
             } catch (IOException failure) {
@@ -386,13 +389,15 @@ final class ConfigTemplateEditor {
                 int index = i;
                 String id = series.get(i).getAsJsonObject().get("id").getAsString();
                 String title = draft.translation(screen.game().options.languageCode, "series." + draft.id() + "." + id);
+                String fullId = draft.id() + ":" + id;
+                boolean missing = installedSource != null && TrainTemplates.missingSeriesBlocks().containsKey(fullId);
                 screen.button(100, 77 + (i - seriesOffset) * 18, 65, Component.literal(title.isBlank() ? id : title),
                     index == selected ? AMBER : BRONZE, () -> {
                         selected = index;
                         partsOffset = 0;
                         loadFee();
                         go("");
-                    }).describe(Component.literal(id));
+                    }).describe(missing ? ConfigLabels.missingBlocks(fullId) : Component.literal(id));
             }
             arrows(100, 149, seriesOffset, series.size(), 4, value -> { seriesOffset = value; screen.redraw(); });
             button(100, 168, 65, "editor_add_series", AMBER, () -> editMetadata("new"));

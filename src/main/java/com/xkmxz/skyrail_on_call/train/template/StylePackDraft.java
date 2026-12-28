@@ -270,7 +270,12 @@ public final class StylePackDraft {
         var list = new JsonArray();
         list.add(series);
         document.add("series", list);
-        return validate(entries(document)).series().values().iterator().next();
+        var pack = validate(entries(document));
+        if (!pack.missingBlocks().isEmpty()) {
+            throw new TemplateValidationException("missing_required_blocks",
+                pack.missingBlocks().values().iterator().next().toString());
+        }
+        return pack.series().values().iterator().next();
     }
 
     public void write(Path target, boolean replace, boolean install) throws IOException {

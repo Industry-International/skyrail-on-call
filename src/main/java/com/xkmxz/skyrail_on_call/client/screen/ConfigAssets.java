@@ -76,8 +76,9 @@ final class ConfigAssets {
         List<String> ids;
         if (importing) ids = List.copyOf(archive.keySet());
         else if (!zip) ids = screen.choices().keySet().stream().filter(id -> !id.contains(":")).toList();
-        else if (pack != null) ids = screen.choices().keySet().stream().filter(id -> TrainGeneration.packOf(id).equals(pack)).toList();
-        else ids = screen.choices().keySet().stream().map(TrainGeneration::packOf).filter(id -> !id.isEmpty()).distinct().toList();
+        else if (pack != null) ids = java.util.stream.Stream.concat(screen.choices().keySet().stream(),
+            TrainTemplates.missingSeriesBlocks().keySet().stream()).filter(id -> TrainGeneration.packOf(id).equals(pack)).toList();
+        else ids = TrainTemplates.stylePackSources().keySet().stream().sorted().toList();
 
         int count = 3;
         offset = Math.clamp(offset, 0, Math.max(0, ids.size() - count));
@@ -95,13 +96,21 @@ final class ConfigAssets {
                 .filter(key -> TrainGeneration.packOf(key).equals(id)).count())
                 : Component.literal(zip ? id : id + ".nbt");
             screen.caption(detail, 103, y + 15, 219, MUTED);
-            screen.button(330, y + 5, 80, label(zip ? "view_formation" : "view_blueprint"), BRONZE, () -> {
+            var dependencies = packRow ? ConfigLabels.packDependencies(id) : Component.empty();
+            boolean unavailable = !importing && TrainTemplates.missingSeriesBlocks().containsKey(id);
+            if (unavailable) {
+                screen.button(330, y + 5, 80, label("missing_series"), AMBER, () -> {})
+                    .describe(ConfigLabels.missingBlocks(id));
+                continue;
+            }
+            var view = screen.button(330, y + 5, 80, label(zip ? "view_formation" : "view_blueprint"), BRONZE, () -> {
                 if (packRow) {
                     pack = id;
                     offset = 0;
                 } else inspected = id;
                 screen.redraw();
             });
+            if (!dependencies.getSiblings().isEmpty()) view.describe(dependencies);
         }
         int bar = 100 + 27 * Math.max(1, end - offset);
         if (!importing) {

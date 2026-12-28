@@ -1,6 +1,5 @@
 package com.xkmxz.skyrail_on_call.train.template;
 
-import com.mojang.logging.LogUtils;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.contraptions.actors.seat.SeatBlock;
 import com.simibubi.create.content.trains.bogey.AbstractBogeyBlock;
@@ -30,8 +29,11 @@ final class BlueprintTemplate {
     private record Part(BlockPos pos, BlockState state, CompoundTag entry) {}
 
     static final class MissingRequiredBlocks extends IllegalArgumentException {
+        final Set<ResourceLocation> blocks;
+
         MissingRequiredBlocks(Set<ResourceLocation> missing) {
             super(invalid("missing_required_blocks", missing.toString()).getMessage());
+            blocks = Set.copyOf(missing);
         }
     }
 
@@ -109,7 +111,7 @@ final class BlueprintTemplate {
             }
             parts.add(new Part(pos, state, entry));
         }
-        if (bogeys.size() < 2 && !missing.isEmpty()) throw new MissingRequiredBlocks(missing);
+        if (!missing.isEmpty()) throw new MissingRequiredBlocks(missing);
         if (bogeys.size() != 2) {
             throw invalid("bogey_count", bogeys.size());
         }
@@ -146,7 +148,6 @@ final class BlueprintTemplate {
             }
         }
         if (head && (seats == 0 || fronts.isEmpty())) {
-            if (!missing.isEmpty()) throw new MissingRequiredBlocks(missing);
             throw invalid("required_parts");
         }
         Direction front = requestedFront;
@@ -157,10 +158,6 @@ final class BlueprintTemplate {
             front = fronts.isEmpty() ? Direction.get(Direction.AxisDirection.POSITIVE, axis) : fronts.iterator().next();
         } else if (front.getAxis() != axis || (head && !fronts.contains(front))) {
             throw invalid("missing_controls");
-        }
-
-        if (!missing.isEmpty()) {
-            LogUtils.getLogger().warn("Train blueprint {} has missing blocks; their positions are left empty: {}", name, missing);
         }
 
         BlockPos anchor = first.relative(front, spacing).equals(second) ? second : first;

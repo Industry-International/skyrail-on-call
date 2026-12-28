@@ -125,6 +125,10 @@ public final class TrainTemplates {
         return stylePacks().sources();
     }
 
+    public static Map<String, List<net.minecraft.resources.ResourceLocation>> missingSeriesBlocks() {
+        return stylePacks().missingBlocks();
+    }
+
     public static List<StationNameGroup.StationName> stationNames() {
         var packNames = stylePacks().stationNames();
         var local = LocalStationNames.current();
@@ -277,9 +281,8 @@ public final class TrainTemplates {
     }
 
     public static void installPack(Path file) throws IOException {
-        var entries = previewPack(file);
-        String pack = entries.keySet().iterator().next().split(":", 2)[0];
-        if (seriesIds().stream().anyMatch(id -> id.startsWith(pack + ":"))) {
+        String pack = StylePacks.read(file).languages().keySet().iterator().next();
+        if (stylePackSources().containsKey(pack)) {
             throw new TemplateValidationException("duplicate_pack");
         }
         Path target = stylePackDirectory().resolve(pack + ".zip");

@@ -376,13 +376,15 @@ public final class ModConfigScreen extends Screen {
         caption(label(enableTab ? "pack_toggle" : "global_chance"), 356, 76, 61, MUTED);
         Map<String, List<String>> tree = new LinkedHashMap<>();
         choices.keySet().forEach(id -> tree.computeIfAbsent(TrainGeneration.packOf(id), key -> new ArrayList<>()).add(id));
+        var missing = TrainTemplates.missingSeriesBlocks();
+        missing.keySet().forEach(id -> tree.computeIfAbsent(TrainGeneration.packOf(id), key -> new ArrayList<>()).add(id));
         var probabilities = generationDraft().probabilities(choices.keySet());
         var rows = new ArrayList<TreeRow>();
         tree.forEach((pack, children) -> {
-            if (enableTab || pack.isEmpty() || children.stream().anyMatch(probabilities::containsKey)) {
+            if (enableTab || pack.isEmpty() || children.stream().anyMatch(id -> probabilities.containsKey(id) || missing.containsKey(id))) {
                 rows.add(new TreeRow(pack, null));
                 if (expanded.contains(pack)) for (String id : children) {
-                    if (enableTab || probabilities.containsKey(id)) rows.add(new TreeRow(pack, id));
+                    if (enableTab || probabilities.containsKey(id) || missing.containsKey(id)) rows.add(new TreeRow(pack, id));
                 }
             }
         });
@@ -393,7 +395,7 @@ public final class ModConfigScreen extends Screen {
         for (int i = treeOffset; i < last; i++) {
             TreeRow entry = rows.get(i);
             int py = 88 + (i - treeOffset) * ROW;
-            if (entry.id == null) packRow(entry.pack, tree.get(entry.pack), probabilities, py);
+            if (entry.id == null) packRow(entry.pack, tree.get(entry.pack).stream().filter(choices::containsKey).toList(), probabilities, py);
             else groupRow(entry.id, probabilities, py);
         }
         int bar = 229;
@@ -423,11 +425,17 @@ public final class ModConfigScreen extends Screen {
 
     private void packRow(String pack, List<String> ids, Map<String, Double> odds, int py) {
         int controls = enableTab ? 132 : 168;
-        button(left, py, right - left - controls - 3, Component.literal(expanded.contains(pack) ? "▾ " : "▸ ")
+        var expand = button(left, py, right - left - controls - 3, Component.literal(expanded.contains(pack) ? "▾ " : "▸ ")
             .append(TrainTemplates.packLabel(pack)), BRONZE, () -> {
                 if (!expanded.add(pack)) expanded.remove(pack);
                 redraw();
             });
+        var dependencies = ConfigLabels.packDependencies(pack);
+        if (!dependencies.getSiblings().isEmpty()) expand.describe(dependencies);
+        if (ids.isEmpty()) {
+            caption(label("missing_series"), right - 123, py + 4, 122, AMBER);
+            return;
+        }
         if (enableTab) {
             long count = ids.stream().filter(id -> groups.getOrDefault(id, 0) > 0).count();
             caption(Component.literal(count + "/" + ids.size()), right - 129, py + 4, 31, MUTED);
@@ -462,6 +470,11 @@ public final class ModConfigScreen extends Screen {
         row(left + 16, py, right - left - 16, 18, CARD);
         var label = TrainTemplates.groupLabel(id, choices.get(id));
         caption(label, left + 22, py + 4, right - left - (enableTab ? 100 : 177), TEXT);
+        if (TrainTemplates.missingSeriesBlocks().containsKey(id)) {
+            button(right - 100, py, 99, label("missing_series"), AMBER, () -> {})
+                .describe(ConfigLabels.missingBlocks(id));
+            return;
+        }
         int value = groups.getOrDefault(id, -1);
         if (enableTab) {
             button(right - 69, py, 68, label(value > 0 ? "on" : "off"), value > 0 ? AMBER : METAL,
