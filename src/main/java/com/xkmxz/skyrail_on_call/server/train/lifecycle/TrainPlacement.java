@@ -11,6 +11,7 @@ import com.simibubi.create.content.trains.track.ITrackBlock;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -31,26 +32,28 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
             return new Carriage(front, rear, template.bogeySpacing());
         }
 
-        void addSpaces(TrackGraph graph, List<AABB> spaces) {
+        void addSpaces(TrackGraph graph, List<AABB> body, List<AABB> spaces) {
             // Create positions the body at the front bogey and uses both bogey centres for yaw and pitch.
             Vec3 front = wheels.get(0).getPosition(graph).lerp(wheels.get(1).getPosition(graph), 0.5);
             Vec3 rear = wheels.get(2).getPosition(graph).lerp(wheels.get(3).getPosition(graph), 0.5);
             Vec3 forward = front.subtract(rear).normalize();
             Vec3 right = forward.cross(new Vec3(0, 1, 0)).normalize();
             Vec3 up = right.cross(forward);
-            for (BlockPos pos : template.blocks()) {
-                Vec3 center = front.add(forward.scale(pos.getX()))
-                    .add(up.scale(pos.getY() + 0.5)).add(right.scale(pos.getZ()));
-                double x = halfExtent(forward.x, up.x, right.x);
-                double y = halfExtent(forward.y, up.y, right.y);
-                double z = halfExtent(forward.z, up.z, right.z);
+            for (AABB box : body) {
+                Vec3 localCenter = box.getCenter();
+                Vec3 center = front.add(forward.scale(localCenter.x))
+                    .add(up.scale(localCenter.y)).add(right.scale(localCenter.z));
+                double x = halfExtent(box, forward.x, up.x, right.x);
+                double y = halfExtent(box, forward.y, up.y, right.y);
+                double z = halfExtent(box, forward.z, up.z, right.z);
                 spaces.add(new AABB(center.x - x, center.y - y, center.z - z,
                     center.x + x, center.y + y, center.z + z));
             }
         }
 
-        private static double halfExtent(double forward, double up, double right) {
-            return 0.499 * (Math.abs(forward) + Math.abs(up) + Math.abs(right));
+        private static double halfExtent(AABB box, double forward, double up, double right) {
+            return 0.5 * (box.getXsize() * Math.abs(forward) + box.getYsize() * Math.abs(up)
+                + box.getZsize() * Math.abs(right));
         }
     }
 
@@ -102,9 +105,10 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
         return new TravellingPoint(edge.node1, edge.node2, edge, fraction * edge.getLength(), false);
     }
 
-    record FormationLayout(List<Integer> offsets, List<Integer> spacing, int min, int max) {}
+    record FormationLayout(List<Integer> offsets, List<Integer> spacing, List<List<AABB>> collisionBoxes,
+                           int min, int max) {}
 
-    static FormationLayout layout(List<TrainTemplate> formation) {
+    static FormationLayout layout(ServerLevel level, List<TrainTemplate> formation) {
         var offsets = new ArrayList<Integer>();
         var spacing = new ArrayList<Integer>();
         int rear = 0;
@@ -123,7 +127,11 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
             min = Math.min(min, offset + template.minTrackOffset());
             max = Math.max(max, offset + template.maxTrackOffset());
         }
-        return new FormationLayout(offsets, spacing, min, max);
+        var byTemplate = new IdentityHashMap<TrainTemplate, List<AABB>>();
+        var collisionBoxes = formation.stream()
+            .map(template -> byTemplate.computeIfAbsent(template, part -> TemplateContraptions.collisionBoxes(part, level)))
+            .toList();
+        return new FormationLayout(offsets, spacing, collisionBoxes, min, max);
     }
 
     static TrainPlacement resolve(ServerLevel level, TrackGraph graph, TravellingPoint source,
@@ -171,7 +179,7 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
             }
             var unit = new Unit(template, List.copyOf(wheels));
             units.add(unit);
-            unit.addSpaces(graph, spaces);
+            unit.addSpaces(graph, layout.collisionBoxes().get(index), spaces);
         }
         if (layout.min() < offset && !walk(graph, scout, layout.min() - offset, route)) {
             return null;

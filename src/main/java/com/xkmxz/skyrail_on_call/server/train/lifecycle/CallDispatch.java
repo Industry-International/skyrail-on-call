@@ -183,7 +183,7 @@ final class CallDispatch {
             this.stop = stop;
             this.axis = anchor.forward();
             this.graph = anchor.graph();
-            this.layout = TrainPlacement.layout(formation);
+            this.layout = TrainPlacement.layout(level, formation);
             this.formation = formation;
             this.series = series;
             this.candidates = new ArrayDeque<>(candidates);

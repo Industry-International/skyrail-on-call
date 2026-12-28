@@ -20,19 +20,8 @@ import net.minecraft.world.phys.AABB;
 
 final class TemplateContraptions {
     static CarriageContraption create(TrainTemplate template, ServerLevel level, Direction forward) {
-        var schematic = new SchematicLevel(BlockPos.ZERO, level);
-        var rotation = template.rotation().getRotated(TrainTemplate.rotation(forward));
-        var settings = new StructurePlaceSettings().setRotation(rotation).setIgnoreEntities(true)
-            .setKnownShape(true).addProcessor(SchematicProcessor.INSTANCE);
-        // 保留蓝图的连接形状，避免相邻方块尚未放置时触发拆除，并为车底预留高度。
-        BlockPos anchor = new BlockPos(0, level.getMinBuildHeight() + 2, 0);
-        BlockPos origin = anchor.subtract(template.anchor().rotate(rotation));
-        if (!template.structure().placeInWorld(schematic, origin, origin, settings, schematic.getRandom(), 2)) {
-            throw new IllegalStateException("Could not place carriage " + template.name());
-        }
-        var transform = new StructureTransform(BlockPos.ZERO, Direction.Axis.Y, rotation, Mirror.NONE);
-        schematic.getBlockEntities().forEach(transform::apply);
-
+        BlockPos anchor = schematicAnchor(level);
+        var schematic = placeBlueprint(template, level, forward, anchor);
         var carriage = new TemplateContraption(forward);
         try {
             if (!carriage.assemble(schematic, anchor) || carriage.getBlocks().size() != template.blocks().size() + 2) {
@@ -43,6 +32,41 @@ final class TemplateContraptions {
         }
         carriage.expandBoundsAroundAxis(Direction.Axis.Y);
         return carriage;
+    }
+
+    static List<AABB> collisionBoxes(TrainTemplate template, ServerLevel level) {
+        BlockPos anchor = schematicAnchor(level);
+        var schematic = placeBlueprint(template, level, Direction.EAST, anchor);
+        var boxes = new java.util.ArrayList<AABB>();
+        for (BlockPos offset : template.blocks()) {
+            BlockPos pos = anchor.offset(offset);
+            for (AABB shape : schematic.getBlockState(pos).getCollisionShape(schematic, pos).toAabbs()) {
+                // The track point is horizontally centered on the bogey block and at its base.
+                boxes.add(shape.move(offset.getX() - 0.5, offset.getY(), offset.getZ() - 0.5));
+            }
+        }
+        return List.copyOf(boxes);
+    }
+
+    private static BlockPos schematicAnchor(ServerLevel level) {
+        return new BlockPos(0, level.getMinBuildHeight() + 2, 0);
+    }
+
+    private static SchematicLevel placeBlueprint(TrainTemplate template, ServerLevel level, Direction forward,
+                                                  BlockPos anchor) {
+        var schematic = new SchematicLevel(BlockPos.ZERO, level);
+        var rotation = template.rotation().getRotated(TrainTemplate.rotation(forward));
+        var settings = new StructurePlaceSettings().setRotation(rotation).setIgnoreEntities(true)
+            .setKnownShape(true).addProcessor(SchematicProcessor.INSTANCE);
+        // 保留蓝图的连接形状，避免相邻方块尚未放置时触发拆除，并为车底预留高度。
+        BlockPos origin = anchor.subtract(template.anchor().rotate(rotation));
+        if (!template.structure().placeInWorld(schematic, origin, origin, settings, schematic.getRandom(), 2)) {
+            throw new IllegalStateException("Could not place carriage " + template.name());
+        }
+        var transform = new StructureTransform(BlockPos.ZERO, Direction.Axis.Y, rotation, Mirror.NONE);
+        schematic.getBlockEntities().forEach(transform::apply);
+
+        return schematic;
     }
 
     // Create normally serializes actors after startMoving. Keep their ordered positions

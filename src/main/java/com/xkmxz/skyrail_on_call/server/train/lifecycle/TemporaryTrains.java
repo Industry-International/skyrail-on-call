@@ -127,8 +127,8 @@ public final class TemporaryTrains {
             return "invalid_template";
         }
         var formation = series.sample();
-        var layout = TrainPlacement.layout(formation);
-        boolean obstructed = false;
+        var layout = TrainPlacement.layout(level, formation);
+        int obstructed = 0;
         for (SpawnPoint candidate : points) {
             var reverse = TrainPlacement.reverse(candidate.graph(), candidate.point());
             for (TravellingPoint point : new TravellingPoint[] {candidate.point(), reverse}) {
@@ -138,6 +138,10 @@ public final class TemporaryTrains {
                 TrainPlacement placement = TrainPlacement.resolve(level, candidate.graph(), point, formation, layout);
                 String result = placement == null ? "invalid_track" : checkPlacement(level, placement, probe(player, placement));
                 if ("called".equals(result)) {
+                    if (obstructed > 0) {
+                        LOGGER.info("Skipped {} obstructed spawn placements for {} in {}; trying {}",
+                            obstructed, series.id(), level.dimension().location(), placement.route().getFirst());
+                    }
                     return TrainPreparation.queue(level, player, () -> level.getServer().getPlayerList().getPlayer(player.getUUID()) == player
                         && player.serverLevel() == level, formation,
                         () -> TrainPlacement.resolve(level, candidate.graph(), point, formation, layout),
@@ -146,14 +150,17 @@ public final class TemporaryTrains {
                 }
                 switch (result) {
                     case "invalid_track" -> { }
-                    case "obstructed" -> obstructed = true;
+                    case "obstructed" -> obstructed++;
                     default -> {
                         return result;
                     }
                 }
             }
         }
-        return obstructed ? "obstructed" : "command.no_track";
+        if (obstructed == 0) return "command.no_track";
+        LOGGER.info("Skipped {} obstructed spawn placements for {} in {} near {}",
+            obstructed, series.id(), level.dimension().location(), player.blockPosition());
+        return "obstructed";
     }
 
     private static void addNearbyCurves(ServerLevel level, Vec3 center, int radius, List<SpawnPoint> points) {
@@ -222,6 +229,8 @@ public final class TemporaryTrains {
 
     static String checkPlacement(ServerLevel level, TrainPlacement placement, Train train) {
         if (!hasClearSpace(level, placement)) {
+            LOGGER.debug("Skipping train placement in {} from {} to {}: route or carriage space is blocked or unloaded",
+                level.dimension().location(), placement.route().getFirst(), placement.route().getLast());
             return "obstructed";
         }
         if (train.carriages.stream().anyMatch(Carriage::isOnIncompatibleTrack)) {
@@ -230,6 +239,8 @@ public final class TemporaryTrains {
         List<Vec3> route = placement.route();
         for (int index = 1; index < route.size(); index++) {
             if (train.findCollidingTrain(level, route.get(index - 1), route.get(index), level.dimension()) != null) {
+                LOGGER.debug("Skipping train placement in {}: another train crosses {} to {}",
+                    level.dimension().location(), route.get(index - 1), route.get(index));
                 return "obstructed";
             }
         }
