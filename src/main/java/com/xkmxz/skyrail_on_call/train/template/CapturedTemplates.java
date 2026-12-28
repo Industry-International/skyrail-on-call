@@ -5,23 +5,27 @@ import com.google.gson.JsonObject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo;
 
 public final class CapturedTemplates {
     public record Part(CompoundTag blueprint, Direction front) {}
 
-    public static Part capture(Collection<StructureBlockInfo> body, Direction front, boolean head, boolean multi) {
+    public static Part capture(Collection<StructureBlockInfo> body, ListTag entities, Direction front, boolean head) {
         if (body.size() > 64 * 64 * 64) throw new TemplateValidationException("palette");
         BlockPos min = new BlockPos(Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE);
         BlockPos max = new BlockPos(Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE);
@@ -42,33 +46,31 @@ public final class CapturedTemplates {
             var entry = new CompoundTag();
             entry.put("pos", coordinates(block.pos().subtract(min)));
             entry.putInt("state", state);
+            if (block.nbt() != null) entry.put("nbt", block.nbt().copy());
             blocks.add(entry);
         }
         root.put("size", coordinates(max.subtract(min).offset(1, 1, 1)));
         root.put("palette", palette);
         root.put("blocks", blocks);
-        BlueprintTemplate.read("capture", root, front, head, multi);
-        root.putString("SkyrailFront", front.getName());
-        return new Part(root, front);
+        root.put("entities", entities);
+        BlueprintTemplate.read("capture", root, front, head, true);
+        var structure = new StructureTemplate();
+        structure.load(BuiltInRegistries.BLOCK.asLookup(), root);
+        return new Part(structure.save(new CompoundTag()), front);
     }
 
-    public static void save(String id, String name, List<Part> parts) throws IOException {
-        if (parts.size() == 1) {
-            Files.createDirectories(TrainTemplates.importedDirectory());
-            var stage = Files.createTempFile(TrainTemplates.importedDirectory(), "capture-", ".tmp");
-            try {
-                Part part = parts.getFirst();
-                NbtIo.writeCompressed(part.blueprint(), stage);
-                TrainTemplates.importNewBlueprint(stage, id, part.front());
-            } finally {
-                Files.deleteIfExists(stage);
-            }
-            return;
-        }
-
-        var draft = StylePackDraft.create(id);
-        if (Files.exists(draft.installedTarget()) || TrainTemplates.seriesIds().stream().anyMatch(key -> key.startsWith(id + ":"))) {
+    public static String save(String id, String name, List<Part> parts, Path archive, String expectedPack) throws IOException {
+        boolean append = archive != null;
+        Path directory = TrainTemplates.importedDirectory().resolve(id);
+        var draft = append ? StylePackDraft.open(archive) : StylePackDraft.create(id);
+        String pack = draft.id();
+        if (append && !pack.equals(expectedPack)) throw new IOException("Style pack ID changed: " + archive);
+        if (!append && (Files.exists(directory, LinkOption.NOFOLLOW_LINKS)
+            || Files.exists(draft.installedTarget(), LinkOption.NOFOLLOW_LINKS) || TrainTemplates.stylePackSources().containsKey(id))) {
             throw new TemplateValidationException("duplicate_pack");
+        }
+        if (draft.series().asList().stream().anyMatch(entry -> id.equals(entry.getAsJsonObject().get("id").getAsString()))) {
+            throw new java.nio.file.FileAlreadyExistsException(pack + ":" + id);
         }
         var series = new JsonObject();
         series.addProperty("id", id);
@@ -76,7 +78,14 @@ public final class CapturedTemplates {
         for (int index = 0; index < parts.size(); index++) {
             Part part = parts.get(index);
             String role = index == 0 ? "head" : index == parts.size() - 1 ? "tail" : "carriages";
-            String blueprintId = "part_" + (char) ('a' + index);
+            String folder = role.equals("carriages") ? role : role + "s";
+            String suffix = "_part_" + (char) ('a' + index);
+            String base = id.substring(0, Math.min(id.length(), 64 - suffix.length() - 1)) + suffix;
+            String blueprintId = base;
+            while (draft.hasBlueprint(folder, blueprintId)) {
+                if (blueprintId.length() < 64) blueprintId += "_";
+                else throw new IOException("No available blueprint ID for " + base);
+            }
             var reference = new JsonObject();
             reference.addProperty("blueprint", blueprintId);
             reference.addProperty("front", part.front().getName());
@@ -89,15 +98,17 @@ public final class CapturedTemplates {
             }
             var bytes = new ByteArrayOutputStream();
             NbtIo.writeCompressed(part.blueprint(), bytes);
-            draft.putBlueprint(role + (role.equals("carriages") ? "" : "s"), blueprintId, bytes.toByteArray());
+            draft.putBlueprint(folder, blueprintId, bytes.toByteArray());
         }
         series.add("carriages", middle);
         draft.series().add(series);
         for (String locale : List.of("en_us", "zh_cn")) {
-            draft.translation(locale, "pack." + id + ".name", name);
-            draft.translation(locale, "series." + id + "." + id, name);
+            if (!append) draft.translation(locale, "pack." + pack + ".name", name);
+            draft.translation(locale, "series." + pack + "." + id, name);
         }
-        draft.write(TrainTemplates.stylePackDirectory().resolve(id + ".zip"), false, true);
+        if (append) draft.write(archive, true, true);
+        else draft.writeDirectory(directory);
+        return pack + ":" + id;
     }
 
     private static ListTag coordinates(BlockPos pos) {

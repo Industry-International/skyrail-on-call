@@ -39,7 +39,7 @@ final class StylePacks {
                    Map<String, StationNameGroup> stationGroups, Map<String, Path> sources,
                    List<StationNameGroup.StationName> stationNames) {}
 
-    static Catalog load(Path directory) {
+    static Catalog load(Path directory, Path imported) {
         Map<String, TrainSeries> series = new LinkedHashMap<>();
         Map<String, Map<String, Map<String, String>>> languages = new LinkedHashMap<>();
         var stationNames = new LinkedHashSet<StationNameGroup.StationName>();
@@ -47,10 +47,16 @@ final class StylePacks {
         var sources = new LinkedHashMap<String, Path>();
         try {
             Files.createDirectories(directory);
-            try (var paths = Files.list(directory)) {
-                for (Path path : paths.filter(file -> file.toString().endsWith(".zip")).sorted().toList()) {
+            Files.createDirectories(imported);
+            try (var archives = Files.list(directory); var folders = Files.list(imported)) {
+                var paths = java.util.stream.Stream.concat(
+                    archives.filter(file -> file.toString().endsWith(".zip")).sorted(),
+                    folders.filter(file -> StylePackDraft.validId(file.getFileName().toString()))
+                        .filter(file -> Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)).sorted());
+                for (Path path : paths.toList()) {
                     try {
-                        Catalog pack = read(path);
+                        Catalog pack = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
+                            ? readDirectory(path) : read(path);
                         if (pack.series().keySet().stream().anyMatch(series::containsKey)
                             || pack.languages().keySet().stream().anyMatch(languages::containsKey)) {
                             throw new IllegalArgumentException("Duplicate pack ID");
@@ -70,6 +76,38 @@ final class StylePacks {
         }
         return new Catalog(Collections.unmodifiableMap(series), Map.copyOf(languages),
             Collections.unmodifiableMap(stationGroups), Map.copyOf(sources), List.copyOf(stationNames));
+    }
+
+    static Catalog readDirectory(Path path) throws IOException {
+        var entries = directoryEntries(path);
+        return read(List.copyOf(entries.keySet()), name -> {
+            byte[] bytes = entries.get(name);
+            if (bytes == null) throw new IOException("Missing pack entry " + name);
+            return bytes;
+        });
+    }
+
+    static Map<String, byte[]> directoryEntries(Path path) throws IOException {
+        if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid pack directory");
+        var entries = new LinkedHashMap<String, byte[]>();
+        long size = 0;
+        try (var paths = Files.walk(path, 3)) {
+            var files = paths.filter(file -> !Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS))
+                .limit(MAX_ENTRIES + 1L).toList();
+            if (files.size() > MAX_ENTRIES) throw new IOException("Too many pack entries");
+            for (Path file : files) {
+                if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid pack entry " + file);
+                try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+                    byte[] bytes = input.readNBytes(MAX_ENTRY_BYTES + 1);
+                    size += bytes.length;
+                    if (bytes.length > MAX_ENTRY_BYTES || size > MAX_ARCHIVE_BYTES) {
+                        throw new IOException("Pack contents exceed size limit");
+                    }
+                    entries.put(path.relativize(file).toString().replace(file.getFileSystem().getSeparator(), "/"), bytes);
+                }
+            }
+        }
+        return entries;
     }
 
     static Catalog read(Path path) throws IOException {

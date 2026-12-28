@@ -10,6 +10,9 @@ import com.xkmxz.skyrail_on_call.train.template.TemplateValidationException;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 import javax.annotation.Nonnull;
@@ -33,6 +36,7 @@ public final class TrainCaptureMenu extends AbstractContainerMenu {
     private final int selected;
     private final int count;
     private final boolean ready;
+    private final List<String> packs;
 
     public static void open(ServerPlayer player, List<Train> trains, int selected) {
         var options = trains.stream().map(train -> TrainCapture.label("candidate", train.name.copy(),
@@ -42,14 +46,19 @@ public final class TrainCaptureMenu extends AbstractContainerMenu {
         var results = parts.stream().map(TrainCapture.Part::result).toList();
         int count = train == null ? 0 : train.carriages.size();
         boolean ready = !parts.isEmpty() && parts.stream().allMatch(part -> part.blueprint() != null);
+        var packs = ready ? TrainTemplates.stylePackSources().entrySet().stream()
+            .filter(entry -> Files.isRegularFile(entry.getValue(), LinkOption.NOFOLLOW_LINKS))
+            .map(Map.Entry::getKey).sorted().toList() : List.<String>of();
         player.openMenu(new SimpleMenuProvider((id, inventory, viewer) ->
-            new TrainCaptureMenu(id, trains, options, parts, results, selected, count, ready),
+            new TrainCaptureMenu(id, trains, options, parts, results, selected, count, ready, packs),
             TrainCapture.label("title")), buffer -> {
                 buffer.writeVarInt(selected);
                 buffer.writeVarInt(count);
                 buffer.writeBoolean(ready);
                 writeComponents(buffer, options);
                 writeComponents(buffer, results);
+                buffer.writeVarInt(packs.size());
+                packs.forEach(value -> buffer.writeUtf(value, 64));
             });
     }
 
@@ -73,12 +82,17 @@ public final class TrainCaptureMenu extends AbstractContainerMenu {
         ready = buffer.readBoolean();
         options = readComponents(buffer, TrainCapture.MAX_CANDIDATES);
         results = readComponents(buffer, StylePackDraft.MAX_CARRIAGES);
+        int packCount = buffer.readVarInt();
+        if (packCount < 0 || packCount > buffer.readableBytes()) throw new IllegalArgumentException("Invalid capture pack count");
+        var packIds = new ArrayList<String>(packCount);
+        for (int index = 0; index < packCount; index++) packIds.add(buffer.readUtf(64));
+        packs = List.copyOf(packIds);
         trains = List.of();
         snapshot = List.of();
     }
 
     private TrainCaptureMenu(int id, List<Train> trains, List<Component> options, List<TrainCapture.Part> snapshot,
-                             List<Component> results, int selected, int count, boolean ready) {
+                             List<Component> results, int selected, int count, boolean ready, List<String> packs) {
         super(ClaimMenuTypes.TRAIN_CAPTURE.get(), id);
         this.trains = trains;
         this.options = options;
@@ -87,6 +101,7 @@ public final class TrainCaptureMenu extends AbstractContainerMenu {
         this.selected = selected;
         this.count = count;
         this.ready = ready;
+        this.packs = packs;
     }
 
     public List<Component> options() { return options; }
@@ -94,6 +109,7 @@ public final class TrainCaptureMenu extends AbstractContainerMenu {
     public int selected() { return selected; }
     public int count() { return count; }
     public boolean ready() { return ready; }
+    public List<String> packs() { return packs; }
 
     void select(ServerPlayer player, int index) {
         if (!stillValid(player) || index < 0 || index >= trains.size()) return;
@@ -102,17 +118,24 @@ public final class TrainCaptureMenu extends AbstractContainerMenu {
         else player.sendSystemMessage(TrainCapture.label("train_gone"));
     }
 
-    void save(ServerPlayer player, String id) {
+    void save(ServerPlayer player, String id, String pack) {
         if (!stillValid(player) || !ready || snapshot.isEmpty()) return;
-        if (!(count == 1 ? TrainTemplates.validId(id) && !TrainTemplates.DEFAULT_ID.equals(id) : StylePackDraft.validId(id))) {
+        if (!StylePackDraft.validId(id)) {
             player.sendSystemMessage(TrainCapture.label("invalid_id"));
+            return;
+        }
+        var archive = pack.isEmpty() ? null : TrainTemplates.stylePackSources().get(pack);
+        if (!pack.isEmpty() && (!packs.contains(pack) || archive == null
+            || !Files.isRegularFile(archive, LinkOption.NOFOLLOW_LINKS))) {
+            player.sendSystemMessage(TrainCapture.label("pack_unavailable", pack));
             return;
         }
         try {
             var train = trains.get(selected);
-            CapturedTemplates.save(id, train.name.getString(), snapshot.stream().map(TrainCapture.Part::blueprint).toList());
+            String saved = CapturedTemplates.save(id, train.name.getString(),
+                snapshot.stream().map(TrainCapture.Part::blueprint).toList(), archive, pack);
             player.closeContainer();
-            player.sendSystemMessage(TrainCapture.label("saved", count == 1 ? id : id + ":" + id));
+            player.sendSystemMessage(TrainCapture.label("saved", saved));
         } catch (FileAlreadyExistsException exists) {
             player.sendSystemMessage(TrainCapture.label("exists", id));
         } catch (TemplateValidationException invalid) {

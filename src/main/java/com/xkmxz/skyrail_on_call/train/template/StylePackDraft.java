@@ -68,6 +68,54 @@ public final class StylePackDraft {
     public String id() { return manifest.get("id").getAsString(); }
     public JsonArray series() { return definitions.getAsJsonArray("series"); }
 
+    static StylePackDraft openDirectory(Path path) throws IOException {
+        var entries = StylePacks.directoryEntries(path);
+        if (!entries.containsKey(MANIFEST) || !entries.containsKey(SERIES)) throw new IOException("Incomplete pack " + path);
+        var draft = new StylePackDraft(json(entries.get(MANIFEST)), json(entries.get(SERIES)));
+        draft.files.putAll(entries);
+        return draft;
+    }
+
+    void writeDirectory(Path target) throws IOException {
+        var entries = entries(definitions);
+        validate(entries);
+        Files.createDirectories(target.getParent());
+        Path stage = Files.createTempDirectory(target.getParent(), ".capture-");
+        try {
+            for (var entry : entries.entrySet()) {
+                Path file = stage.resolve(entry.getKey());
+                Files.createDirectories(file.getParent());
+                Files.write(file, entry.getValue());
+            }
+            Files.move(stage, target);
+            TrainTemplates.reloadStylePacks();
+        } finally {
+            if (Files.isDirectory(stage, LinkOption.NOFOLLOW_LINKS)) {
+                List<Path> staged;
+                try (var paths = Files.walk(stage)) {
+                    staged = paths.sorted(java.util.Comparator.reverseOrder()).toList();
+                }
+                for (Path file : staged) Files.deleteIfExists(file);
+            }
+        }
+    }
+
+    void writeDirectoryStationNames(Path directory) throws IOException {
+        writeDirectoryEntry(directory, STATION_NAMES, files.get(STATION_NAMES));
+        writeDirectoryEntry(directory, MANIFEST, encode(manifest));
+        TrainTemplates.reloadStylePacks();
+    }
+
+    private static void writeDirectoryEntry(Path directory, String name, byte[] contents) throws IOException {
+        Path stage = Files.createTempFile(directory, ".pack-", ".tmp");
+        try {
+            Files.write(stage, contents);
+            Files.move(stage, directory.resolve(name), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(stage);
+        }
+    }
+
     public static List<Path> installed() throws IOException {
         Files.createDirectories(TrainTemplates.stylePackDirectory());
         try (var paths = Files.list(TrainTemplates.stylePackDirectory())) {

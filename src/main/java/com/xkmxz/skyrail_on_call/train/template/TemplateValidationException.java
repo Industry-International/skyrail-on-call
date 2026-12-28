@@ -5,7 +5,7 @@ import net.minecraft.network.chat.Component;
 public final class TemplateValidationException extends IllegalArgumentException {
     private final Component reason;
 
-    TemplateValidationException(String key, Object... args) {
+    public TemplateValidationException(String key, Object... args) {
         super(key);
         reason = Component.translatable("skyrail_on_call.template.error." + key, args);
     }

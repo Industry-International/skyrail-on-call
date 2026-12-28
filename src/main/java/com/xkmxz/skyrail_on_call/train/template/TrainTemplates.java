@@ -112,7 +112,7 @@ public final class TrainTemplates {
 
     private static synchronized StylePacks.Catalog stylePacks() {
         if (stylePacks == null) {
-            stylePacks = StylePacks.load(stylePackDirectory());
+            stylePacks = StylePacks.load(stylePackDirectory(), importedDirectory());
         }
         return stylePacks;
     }
@@ -124,6 +124,10 @@ public final class TrainTemplates {
 
     public static java.util.Set<String> seriesIds() {
         return stylePacks().series().keySet();
+    }
+
+    public static Map<String, Path> stylePackSources() {
+        return stylePacks().sources();
     }
 
     public static List<StationNameGroup.StationName> stationNames() {
@@ -153,12 +157,14 @@ public final class TrainTemplates {
         if (source == null) {
             throw new IOException("The style pack is no longer installed: " + id);
         }
-        var draft = StylePackDraft.open(source);
+        boolean directory = Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS);
+        var draft = directory ? StylePackDraft.openDirectory(source) : StylePackDraft.open(source);
         if (!id.equals(draft.id()) || !expected.equals(draft.stationNames())) {
             throw new IOException("The style pack station names changed on disk: " + id);
         }
         draft.stationNames(group);
-        draft.write(source, true, true);
+        if (directory) draft.writeDirectoryStationNames(source);
+        else draft.write(source, true, true);
     }
 
     public static boolean validStationName(String name) {
@@ -294,7 +300,7 @@ public final class TrainTemplates {
     }
 
     static synchronized void reloadStylePacks() {
-        stylePacks = StylePacks.load(stylePackDirectory());
+        stylePacks = StylePacks.load(stylePackDirectory(), importedDirectory());
     }
 
     public static synchronized Preview previewEditableBlueprint(Path file, String id, @Nullable Direction front) throws IOException {

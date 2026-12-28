@@ -20,13 +20,14 @@ final class TrainCaptureScreen extends AbstractContainerScreen<TrainCaptureMenu>
     private static final int ROWS = 5;
     private int page;
     private boolean choosingAgain;
+    private int destination;
     private EditBox idField;
     private String id = "";
 
     TrainCaptureScreen(TrainCaptureMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         imageWidth = 280;
-        imageHeight = 183;
+        imageHeight = 205;
     }
 
     @Override
@@ -41,24 +42,30 @@ final class TrainCaptureScreen extends AbstractContainerScreen<TrainCaptureMenu>
             int index = i;
             var title = menu.options().get(i);
             button(10, 50 + (i % ROWS) * 16, 260, title,
-                () -> send(index, "")).setTooltip(Tooltip.create(title));
+                () -> send(index, "", "")).setTooltip(Tooltip.create(title));
         }
         if (pages > 1) {
             button(10, 133, 20, Component.literal("‹"), () -> page(page - 1)).active = page > 0;
             button(34, 133, 20, Component.literal("›"), () -> page(page + 1)).active = page + 1 < pages;
         }
-        button(10, 159, 55, label("close"), this::onClose);
-        if (!choosing && menu.options().size() > 1) button(69, 159, 58, label("choose"), () -> {
+        button(10, 181, 55, label("close"), this::onClose);
+        if (!choosing && menu.options().size() > 1) button(69, 181, 58, label("choose"), () -> {
             choosingAgain = true;
             page(0);
         });
         if (!choosing && menu.ready()) {
-            idField = new EditBox(font, leftPos + 131, topPos + 159, 79, 16, label("id"));
+            String pack = destination == 0 ? "" : menu.packs().get(destination - 1);
+            Component target = destination == 0 ? label("new_pack") : TrainCapture.label("append_pack", pack);
+            button(10, 156, 260, target, () -> {
+                destination = (destination + 1) % (menu.packs().size() + 1);
+                rebuildWidgets();
+            }).setTooltip(Tooltip.create(target));
+            idField = new EditBox(font, leftPos + 131, topPos + 181, 79, 16, label("id"));
             idField.setMaxLength(64);
             idField.setSuggestion(id.isEmpty() ? label("id").getString() : null);
             idField.setValue(id);
             addRenderableWidget(idField);
-            var save = button(215, 159, 55, label("save"), () -> send(-1, id));
+            var save = button(215, 181, 55, label("save"), () -> send(-1, id, pack));
             save.color = AMBER;
             save.active = !id.isEmpty();
             idField.setResponder(value -> {
@@ -74,8 +81,8 @@ final class TrainCaptureScreen extends AbstractContainerScreen<TrainCaptureMenu>
         rebuildWidgets();
     }
 
-    private void send(int selected, String id) {
-        PacketDistributor.sendToServer(new TrainCapturePayload(menu.containerId, selected, id));
+    private void send(int selected, String id, String pack) {
+        PacketDistributor.sendToServer(new TrainCapturePayload(menu.containerId, selected, id, pack));
     }
 
     private MetalButton button(int x, int y, int width, Component caption, Runnable action) {
@@ -103,7 +110,6 @@ final class TrainCaptureScreen extends AbstractContainerScreen<TrainCaptureMenu>
             int y = topPos + 53 + (i % ROWS) * 15;
             text(graphics, font, line, leftPos + 10, y, 260, TEXT);
         }
-        text(graphics, font, label(menu.count() == 1 ? "nbt" : "zip"), leftPos + 64, topPos + 136, 205, MUTED);
     }
 
     @Override
