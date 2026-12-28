@@ -11,6 +11,10 @@ group = mod_group_id
 repositories {
     mavenLocal()
     maven {
+        url = uri('https://api.modrinth.com/maven')
+        content { includeGroup 'maven.modrinth' }
+    }
+    maven {
         url = uri('libs/neo-mirror')
         content { includeVersion 'net.neoforged', 'neoforge', neo_version }
     }
@@ -59,6 +63,8 @@ neoForge {
         }
 
         configureEach {
+            // Steam ’n’ Rails 会将 ModDev 的 Windows 日志路径当作 URI 解析。
+            systemProperty 'railways.dev.skipLoggerRestoration', 'true'
             systemProperty 'forge.logging.markers', 'REGISTRIES'
             logLevel = org.slf4j.event.Level.DEBUG
         }
@@ -103,6 +109,11 @@ dependencies {
         extractNestedCompileLibraries.map { new File(it.destinationDir, 'ponder-neoforge-1.0.82+mc1.21.1.jar') },
         extractNestedCompileLibraries.map { new File(it.destinationDir, 'flywheel-neoforge-1.21.1-1.0.6.jar') }
     )
+
+    runtimeOnly 'maven.modrinth:interiors:gBrfZy6S' // 0.6.1
+    runtimeOnly 'maven.modrinth:copycats:zLlVJXf0' // 3.0.11
+    runtimeOnly 'maven.modrinth:create-steam-n-rails:l00Hjetd' // 1.8.2
+    runtimeOnly 'maven.modrinth:blocks-bogies:nC19ZMKK' // 1.0.8
 
     // 云海浮陆与通达铁路世界生成的开发运行依赖。
     runtimeOnly files('libs/sky-cloudgate-1.0.0.jar')
