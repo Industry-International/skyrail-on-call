@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import javax.annotation.Nonnull;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -98,6 +100,7 @@ final class ClaimItemPickerScreen extends Screen {
     }
 
     private void loadTabs() {
+        Minecraft minecraft = Minecraft.getInstance();
         var level = minecraft.level;
         var player = minecraft.player;
         var registries = level == null ? VanillaRegistries.createLookup() : level.registryAccess();
@@ -109,8 +112,10 @@ final class ClaimItemPickerScreen extends Screen {
             for (var tab : CreativeModeTabs.allTabs()) {
                 if (!tab.hasSearchBar()) continue;
                 var stacks = List.copyOf(tab.getDisplayItems());
-                searchTrees.updateCreativeTooltips(registries, stacks, CreativeModeTabSearchRegistry.getNameSearchKey(tab));
-                searchTrees.updateCreativeTags(stacks, CreativeModeTabSearchRegistry.getTagSearchKey(tab));
+                var nameKey = CreativeModeTabSearchRegistry.getNameSearchKey(tab);
+                if (nameKey != null) searchTrees.updateCreativeTooltips(registries, stacks, nameKey);
+                var tagKey = CreativeModeTabSearchRegistry.getTagSearchKey(tab);
+                if (tagKey != null) searchTrees.updateCreativeTags(stacks, tagKey);
             }
         }
         tabs = CreativeModeTabRegistry.getSortedCreativeModeTabs().stream()
@@ -219,7 +224,7 @@ final class ClaimItemPickerScreen extends Screen {
 
     @Override
     public void onClose() {
-        minecraft.setScreen(parent);
+        Minecraft.getInstance().setScreen(parent);
     }
 
     private double designX(double x) { return (x - originX) / scale; }
@@ -251,7 +256,7 @@ final class ClaimItemPickerScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    public void render(@Nonnull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(graphics, mouseX, mouseY, partialTick);
         graphics.pose().pushPose();
         graphics.pose().translate(originX, originY, 0);
@@ -261,7 +266,7 @@ final class ClaimItemPickerScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    public void renderBackground(@Nonnull GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         configFrame(g);
         text(g, font, label("title"), 10, 7, 250, INK);
         text(g, font, label("local_config"), 272, 7, 126, INK);
@@ -325,7 +330,7 @@ final class ClaimItemPickerScreen extends Screen {
         }
 
         @Override
-        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        protected void renderWidget(@Nonnull GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             int x = getX(), y = getY();
             configPanel(g, x, y, 22, 22, ItemStack.isSameItemSameComponents(stack, selection) ? BRONZE : SURFACE, RULE, INK);
             g.renderItem(stack, x + 3, y + 3);

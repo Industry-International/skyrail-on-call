@@ -53,7 +53,7 @@ public final class StylePackDraft {
             for (var entry : zip.stream().filter(entry -> !entry.isDirectory()).toList()) {
                 var name = entry.getName();
                 if (name.startsWith("/") || name.contains("\\") || name.contains(":")
-                    || List.of(name.split("/")).stream().anyMatch(segment -> segment.equals("..") || segment.equals("."))) {
+                    || java.util.Arrays.stream(name.split("/")).anyMatch(segment -> segment.equals("..") || segment.equals("."))) {
                     throw new IOException("Invalid ZIP entry " + name);
                 }
                 byte[] contents = StylePacks.bytes(zip, name);
@@ -96,7 +96,7 @@ public final class StylePackDraft {
     public boolean hasBlueprint(String folder, String id) { return blueprints(folder).contains(id); }
 
     public List<String> references(String folder, String id) {
-        return series().asList().stream().map(element -> element.getAsJsonObject()).filter(entry -> switch (folder) {
+        return series().asList().stream().map(com.google.gson.JsonElement::getAsJsonObject).filter(entry -> switch (folder) {
             case "heads" -> id.equals(blueprint(entry.get("head")));
             case "tails" -> id.equals(blueprint(entry.get("tail")));
             default -> entry.has("carriages") && entry.getAsJsonArray("carriages").asList().stream()
@@ -146,7 +146,7 @@ public final class StylePackDraft {
     public List<String> nameIds() {
         var names = files.get("train_names.json");
         return names == null ? List.of() : json(names).getAsJsonArray("names").asList().stream()
-            .map(element -> element.getAsString()).toList();
+            .map(com.google.gson.JsonElement::getAsString).toList();
     }
 
     public void nameIds(List<String> ids) {

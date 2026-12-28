@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import javax.annotation.Nonnull;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -100,6 +102,7 @@ public final class ModConfigScreen extends Screen {
     }
 
     boolean editable() {
+        Minecraft minecraft = game();
         return Config.isLoaded() && (minecraft.level == null || minecraft.hasSingleplayerServer());
     }
 
@@ -119,12 +122,12 @@ public final class ModConfigScreen extends Screen {
             message(label(suggestion == null ? "file_picker_failed" : "file_save_picker_failed"));
             return;
         }
-        if (minecraft.screen == this && editable()) onSelected.accept(selected);
+        if (game().screen == this && editable()) onSelected.accept(selected);
     }
 
     @Override
     public void onClose() {
-        minecraft.setScreen(parent);
+        game().setScreen(parent);
     }
 
     void redraw() {
@@ -175,7 +178,8 @@ public final class ModConfigScreen extends Screen {
     int right() { return right; }
     int body() { return body; }
     int footer() { return 254; }
-    net.minecraft.client.Minecraft game() { return minecraft; }
+    @Nonnull
+    Minecraft game() { return Minecraft.getInstance(); }
 
     void message(Component message) {
         feedback = message;
@@ -196,12 +200,7 @@ public final class ModConfigScreen extends Screen {
 
     EditBox field(int x, int y, int width, Component label, String value, int maxLength,
                   java.util.function.Consumer<String> responder) {
-        return field(x, y, width, 16, label, value, maxLength, responder);
-    }
-
-    EditBox field(int x, int y, int width, int height, Component label, String value, int maxLength,
-                  java.util.function.Consumer<String> responder) {
-        var box = new EditBox(font, x, y, width, height, label);
+        var box = new EditBox(font, x, y, width, 16, label);
         box.setMaxLength(maxLength);
         box.setValue(value);
         box.setResponder(responder);
@@ -297,7 +296,7 @@ public final class ModConfigScreen extends Screen {
         var id = ResourceLocation.tryParse(value);
         var selected = id == null ? ItemStack.EMPTY : BuiltInRegistries.ITEM.get(id).getDefaultInstance();
         var choice = button(x, y, width, selected.isEmpty() ? label("pick_item") : selected.getHoverName(),
-            BRONZE, () -> minecraft.setScreen(new ClaimItemPickerScreen(this, id, page.key, picked -> {
+            BRONZE, () -> game().setScreen(new ClaimItemPickerScreen(this, id, page.key, picked -> {
                 change.accept(picked.toString());
                 feedback = Component.empty();
             })));
@@ -337,6 +336,7 @@ public final class ModConfigScreen extends Screen {
                 return;
             }
             var next = new Config.Settings(empty, max, dwell, cap, resource, count, generationDraft());
+            Minecraft minecraft = game();
             var server = minecraft.getSingleplayerServer();
             if (server != null) {
                 server.execute(() -> {
@@ -553,6 +553,7 @@ public final class ModConfigScreen extends Screen {
     }
 
     private void keys() {
+        Minecraft minecraft = game();
         heading(label("keys"), label("keys_hint"));
         int line = 75;
         for (String key : List.of("cruise", "station")) {
@@ -575,12 +576,12 @@ public final class ModConfigScreen extends Screen {
     }
 
     @Override
-    public void onFilesDrop(List<java.nio.file.Path> files) {
+    public void onFilesDrop(@Nonnull List<java.nio.file.Path> files) {
         if (page == Page.ASSETS && editable()) assets.drop(files);
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    public void render(@Nonnull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(graphics, mouseX, mouseY, partialTick);
         graphics.pose().pushPose();
         graphics.pose().translate(originX, originY, 0);
@@ -590,7 +591,7 @@ public final class ModConfigScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    public void renderBackground(@Nonnull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         configFrame(graphics);
         for (var box : panels) graphics.fill(box.x, box.y, box.x + box.width, box.y + box.height, box.color);
         for (var line : captions) text(graphics, font, line.text, line.x, line.y, line.width, line.color);
@@ -648,7 +649,7 @@ public final class ModConfigScreen extends Screen {
         }
 
         @Override
-        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        protected void renderWidget(@Nonnull GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             int x = getX(), y = getY();
             boolean light = active && (color == AMBER || color == METAL);
             if (drawLabel) {

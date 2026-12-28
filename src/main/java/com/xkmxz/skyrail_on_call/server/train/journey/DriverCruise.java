@@ -99,7 +99,7 @@ public final class DriverCruise {
                 && supportsDirection(train, StationStops.reverses(train))) {
                 CRUISES.put(train, new Cruise(session.direction, START_GEAR, session.claimant));
             } else {
-                session.unavailableUntil = player.getServer().getTickCount() + 40;
+                session.unavailableUntil = player.serverLevel().getServer().getTickCount() + 40;
             }
         } else if (cruise != null) {
             CRUISES.put(train, new Cruise(cruise.cabForward(), Math.clamp(cruise.gear() + gearChange, 1, GEARS),
@@ -174,8 +174,7 @@ public final class DriverCruise {
         server.getPlayerList().getPlayers().forEach(player -> {
             Train train = TemporaryTrains.playerTrain(player);
             if (train != null && !isDriving(player, train) && now % 10 == 0) {
-                Component status = StationStops.status(train, player.serverLevel().getGameTime(),
-                    player.clientInformation().language());
+                Component status = StationStops.status(train, player.serverLevel().getGameTime());
                 if (status != null) {
                     player.displayClientMessage(status, true);
                 }
@@ -210,7 +209,7 @@ public final class DriverCruise {
 
     static boolean allowsPassengerInput(ServerPlayer player, Train train) {
         Session session = SESSIONS.get(train);
-        return session == null || !session.isDriver(player.getServer().getPlayerList().getPlayer(session.driver))
+        return session == null || !session.isDriver(player.serverLevel().getServer().getPlayerList().getPlayer(session.driver))
             || session.isDriver(player);
     }
 
@@ -248,7 +247,7 @@ public final class DriverCruise {
             message.append(" · ").append(Component.translatable(MESSAGE + session.reason.name().toLowerCase(Locale.ROOT)));
         }
         Component station = gear > 0 ? StationStops.status(session.entity.getCarriage().train,
-            driver.serverLevel().getGameTime(), driver.clientInformation().language()) : null;
+            driver.serverLevel().getGameTime()) : null;
         if (station != null) {
             message.append(" ? ").append(station);
         }

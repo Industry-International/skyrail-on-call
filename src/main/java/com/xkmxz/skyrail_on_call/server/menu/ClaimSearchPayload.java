@@ -9,6 +9,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
+import javax.annotation.Nonnull;
+
 public record ClaimSearchPayload(int menuId, String query) implements CustomPacketPayload {
     public static final int MAX_LENGTH = 128;
     public static final Type<ClaimSearchPayload> TYPE =
@@ -28,6 +30,7 @@ public record ClaimSearchPayload(int menuId, String query) implements CustomPack
     }
 
     @Override
+    @Nonnull
     public Type<ClaimSearchPayload> type() {
         return TYPE;
     }

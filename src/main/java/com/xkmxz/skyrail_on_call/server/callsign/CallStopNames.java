@@ -83,7 +83,8 @@ public final class CallStopNames extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag root, HolderLookup.Provider registries) {
+    @javax.annotation.Nonnull
+    public CompoundTag save(@javax.annotation.Nonnull CompoundTag root, @javax.annotation.Nonnull HolderLookup.Provider registries) {
         var stations = new ListTag();
         names.forEach((track, name) -> {
             var station = new CompoundTag();

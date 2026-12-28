@@ -10,6 +10,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
+import javax.annotation.Nonnull;
+
 public record TrainSettingsPayload(int menuId, int seconds, boolean skip, boolean reverse) implements CustomPacketPayload {
     private static final Type<TrainSettingsPayload> TYPE =
         new Type<>(ResourceLocation.fromNamespaceAndPath(Skyrail_on_call.ID, "train_settings"));
@@ -31,6 +33,7 @@ public record TrainSettingsPayload(int menuId, int seconds, boolean skip, boolea
     }
 
     @Override
+    @Nonnull
     public Type<TrainSettingsPayload> type() {
         return TYPE;
     }

@@ -10,6 +10,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
+import javax.annotation.Nonnull;
+
 public record StationInputPayload(int entityId, boolean settings) implements CustomPacketPayload {
     private static final Type<StationInputPayload> TYPE =
         new Type<>(ResourceLocation.fromNamespaceAndPath(Skyrail_on_call.ID, "station_input"));
@@ -34,6 +36,7 @@ public record StationInputPayload(int entityId, boolean settings) implements Cus
     }
 
     @Override
+    @Nonnull
     public Type<StationInputPayload> type() {
         return TYPE;
     }

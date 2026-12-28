@@ -10,6 +10,7 @@ import com.xkmxz.skyrail_on_call.train.state.ClaimCost;
 import com.xkmxz.skyrail_on_call.train.template.BlueprintClaimCosts;
 import com.xkmxz.skyrail_on_call.train.template.StylePackDraft;
 import com.xkmxz.skyrail_on_call.train.template.TemplateValidationException;
+import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -160,9 +161,7 @@ final class ConfigTemplateEditor {
     }
 
     private final class BlueprintEditor {
-        private List<String> ids = List.of();
         private String id, target = "", search = "";
-        private List<String> visibleIds = List.of();
         private int offset;
         private Path source;
         private Direction front;
@@ -170,10 +169,10 @@ final class ConfigTemplateEditor {
         void layout() {
             panel(96, 73); panel(174, 113); panel(292, 125);
             caption("blueprints", 100, 62, 65);
-            ids = TrainTemplates.choices().keySet().stream().filter(key -> !key.contains(":")).toList();
+            var ids = TrainTemplates.choices().keySet().stream().filter(key -> !key.contains(":")).toList();
             screen.field(100, 75, 65, label("editor_search"), search, 64, value -> search = value)
                 .setHint(label("editor_search"));
-            visibleIds = ids.stream().filter(key -> key.contains(search.strip().toLowerCase(java.util.Locale.ROOT))).toList();
+            var visibleIds = ids.stream().filter(key -> key.contains(search.strip().toLowerCase(java.util.Locale.ROOT))).toList();
             int start = Math.clamp(offset, 0, Math.max(0, visibleIds.size() - 6));
             for (int i = start; i < Math.min(start + 6, visibleIds.size()); i++) {
                 String candidate = visibleIds.get(i);
@@ -273,7 +272,7 @@ final class ConfigTemplateEditor {
     private void arrows(int x, int y, int start, int count, int rows, java.util.function.IntConsumer change) {
         screen.button(x, y, 19, Component.literal("‹"), BRONZE, () -> change.accept(Math.max(0, start - rows))).active = start > 0;
         screen.button(x + 22, y, 19, Component.literal("›"), BRONZE,
-            () -> change.accept(Math.min(Math.max(0, count - rows), start + rows))).active = start + rows < count;
+            () -> change.accept(Math.clamp(start + rows, 0, Math.max(0, count - rows)))).active = start + rows < count;
     }
 
     private final class PackEditor {
@@ -378,50 +377,54 @@ final class ConfigTemplateEditor {
             });
         }
 
+        @javax.annotation.Nullable
         private JsonObject current() {
-            return selected < draft.series().size() ? draft.series().get(selected).getAsJsonObject() : null;
+            return selected >= 0 && selected < draft.series().size() ? draft.series().get(selected).getAsJsonObject() : null;
         }
 
-        private JsonArray carriages() {
-            var current = current();
+        private JsonArray carriages(JsonObject current) {
             if (!current.has("carriages")) current.add("carriages", new JsonArray());
             return current.getAsJsonArray("carriages");
         }
 
         private void formation() {
-            if (current() == null) {
+            var current = current();
+            if (current == null) {
                 caption("editor_no_series", 179, 65, 104);
                 return;
             }
             caption("editor_order", 179, 62, 104);
             button(179, 76, 51, "editor_names", BRONZE, () -> editMetadata("series"));
-            button(232, 76, 50, "remove", BRONZE, () -> confirm(label("editor_delete_series", seriesId()), () -> {
+            button(232, 76, 50, "remove", BRONZE, () -> confirm(label("editor_delete_series", seriesId(current)), () -> {
                 draft.series().remove(selected);
-                selected = Math.max(0, Math.min(selected, draft.series().size() - 1));
+                selected = Math.clamp(selected, 0, Math.max(0, draft.series().size() - 1));
                 partsOffset = 0;
                 loadFee();
                 go("");
             }));
-            int count = carriages().size();
+            var parts = carriages(current);
+            int count = parts.size();
             partsOffset = Math.clamp(partsOffset, 0, Math.max(0, count - 2));
-            partRow("heads", 0, current().get("head"), 96);
+            partRow(parts, "heads", 0, current.get("head"), 96);
             for (int i = partsOffset; i < Math.min(partsOffset + 2, count); i++) {
-                partRow("carriages", i, carriages().get(i), 118 + (i - partsOffset) * 35);
+                partRow(parts, "carriages", i, parts.get(i), 118 + (i - partsOffset) * 35);
             }
-            partRow("tails", 0, current().get("tail"), 190);
+            partRow(parts, "tails", 0, current.get("tail"), 190);
             arrows(179, 214, partsOffset, count, 2, value -> { partsOffset = value; screen.redraw(); });
             button(222, 214, 60, "editor_add_car", AMBER, () -> editPart("carriages", count, null));
             packFee.layout(297, 174, 115, this::update);
         }
 
-        private void partRow(String group, int index, JsonElement part, int y) {
+        private void partRow(JsonArray parts, String group, int index, JsonElement part, int y) {
             String key = group.equals("heads") ? "formation_head" : group.equals("tails") ? "formation_tail" : "formation_middle";
             String name = StylePackDraft.blueprint(part);
             var title = Component.empty().append(label(key)).append(" · ").append(name.isBlank() ? "—" : name);
             screen.button(179, y, 103, title, BRONZE, () -> editPart(group, index, part)).describe(title);
             if (group.equals("tails") && part != null) {
                 screen.button(266, y + 16, 16, Component.literal("×"), BRONZE, () -> {
-                    current().remove("tail");
+                    var current = current();
+                    if (current == null) return;
+                    current.remove("tail");
                     screen.redraw();
                 }).describe(label("remove"));
             }
@@ -429,19 +432,23 @@ final class ConfigTemplateEditor {
             screen.caption(Component.literal(range(part)), 180, y + 19, 47, MUTED);
             screen.button(228, y + 16, 16, Component.literal("↑"), BRONZE, () -> move(index, -1)).active = index > 0;
             screen.button(246, y + 16, 16, Component.literal("↓"), BRONZE,
-                () -> move(index, 1)).active = index + 1 < carriages().size();
+                () -> move(index, 1)).active = index + 1 < parts.size();
             screen.button(264, y + 16, 18, Component.literal("×"), BRONZE, () -> {
-                carriages().remove(index);
+                var current = current();
+                if (current == null) return;
+                carriages(current).remove(index);
                 screen.redraw();
             }).describe(label("remove"));
         }
 
         private void move(int index, int delta) {
-            var parts = carriages();
+            var current = current();
+            if (current == null) return;
+            var parts = carriages(current);
             var item = parts.get(index);
             parts.set(index, parts.get(index + delta));
             parts.set(index + delta, item);
-            partsOffset = Math.min(index + delta, Math.max(0, parts.size() - 2));
+            partsOffset = Math.clamp(index + delta, 0, Math.max(0, parts.size() - 2));
             screen.redraw();
         }
 
@@ -483,6 +490,8 @@ final class ConfigTemplateEditor {
         }
 
         private void savePart() {
+            var current = current();
+            if (current == null) { go(""); return; }
             if (!draft.hasBlueprint(folder, blueprintId)) { screen.message(label("editor_choose_blueprint")); return; }
             var part = new JsonObject();
             part.addProperty("blueprint", blueprintId);
@@ -493,25 +502,28 @@ final class ConfigTemplateEditor {
                     if (low < 0 || high < low || high > StylePackDraft.MAX_CARRIAGES) throw new NumberFormatException();
                     part.addProperty("min", low);
                     part.addProperty("max", high);
-                    if (partIndex == carriages().size()) carriages().add(part);
-                    else carriages().set(partIndex, part);
-                    partsOffset = Math.min(partIndex, Math.max(0, carriages().size() - 2));
+                    var parts = carriages(current);
+                    if (partIndex == parts.size()) parts.add(part);
+                    else parts.set(partIndex, part);
+                    partsOffset = Math.clamp(partIndex, 0, Math.max(0, parts.size() - 2));
                 } catch (NumberFormatException failure) {
                     screen.message(label("editor_invalid_range", StylePackDraft.MAX_CARRIAGES));
                     return;
                 }
-            } else current().add(folder.equals("heads") ? "head" : "tail", part);
+            } else current.add(folder.equals("heads") ? "head" : "tail", part);
             go("");
         }
 
         private String metadataType = "";
 
         private void editMetadata(String type) {
+            var current = current();
+            if (current == null && (type.equals("series") || type.equals("copy"))) return;
             metadataType = type;
             targetId = "";
             translationId = "";
             String key = type.equals("pack") ? "pack." + draft.id() + ".name"
-                : type.equals("series") ? "series." + draft.id() + "." + seriesId() : "";
+                : type.equals("series") ? "series." + draft.id() + "." + seriesId(current) : "";
             english = key.isEmpty() ? "" : draft.translation("en_us", key);
             chinese = key.isEmpty() ? "" : draft.translation("zh_cn", key);
             nameIds = String.join(",", draft.nameIds());
@@ -559,14 +571,21 @@ final class ConfigTemplateEditor {
                 draft.nameIds(ids);
                 key = nameKey();
             } else {
-                String id = metadataType.equals("series") ? seriesId() : targetId.strip();
-                if (!metadataType.equals("series")) {
+                var current = current();
+                String id;
+                if (metadataType.equals("series")) {
+                    if (current == null) { go(""); return; }
+                    id = seriesId(current);
+                } else {
+                    boolean copying = metadataType.equals("copy");
+                    if (copying && current == null) { go(""); return; }
+                    id = targetId.strip();
                     if (!StylePackDraft.validId(id) || draft.series().asList().stream()
                         .anyMatch(entry -> id.equals(entry.getAsJsonObject().get("id").getAsString()))) {
                         screen.message(label("editor_invalid_id"));
                         return;
                     }
-                    var entry = metadataType.equals("copy") ? current().deepCopy() : new JsonObject();
+                    var entry = copying ? current.deepCopy() : new JsonObject();
                     entry.addProperty("id", id);
                     draft.series().add(entry);
                     selected = draft.series().size() - 1;
@@ -628,10 +647,11 @@ final class ConfigTemplateEditor {
             });
         }
 
-        private String seriesId() { return current().get("id").getAsString(); }
+        private String seriesId(JsonObject series) { return series.get("id").getAsString(); }
 
         private void loadFee() {
-            var value = current() == null ? null : current().getAsJsonObject("claimCost");
+            var current = current();
+            var value = current == null ? null : current.getAsJsonObject("claimCost");
             if (value == null) packFee.load(null);
             else {
                 packFee.custom = true;
@@ -640,9 +660,9 @@ final class ConfigTemplateEditor {
             }
         }
 
-        private JsonObject seriesWithFee() {
-            var entry = current().deepCopy();
-            var cost = packFee.definition(seriesId());
+        private JsonObject seriesWithFee(JsonObject series) {
+            var entry = series.deepCopy();
+            var cost = packFee.definition(seriesId(series));
             if (cost == null) entry.remove("claimCost");
             else entry.add("claimCost", cost);
             return entry;
@@ -651,14 +671,15 @@ final class ConfigTemplateEditor {
         private void update() {
             formationPreview = List.of();
             try {
-                if (current() == null) return;
-                var entry = seriesWithFee();
+                var current = current();
+                if (current == null) return;
+                var entry = seriesWithFee(current);
                 draft.series().set(selected, entry);
                 var result = draft.preview(entry);
                 var lines = new java.util.ArrayList<Component>();
                 lines.add(label("editor_live"));
-                lines.add(label("editor_total", result.formation().stream().mapToInt(part -> part.min()).sum(),
-                    result.formation().stream().mapToInt(part -> part.max()).sum()));
+                lines.add(label("editor_total", result.formation().stream().mapToInt(TrainSeries.CarriageRange::min).sum(),
+                    result.formation().stream().mapToInt(TrainSeries.CarriageRange::max).sum()));
                 var formation = result.formation();
                 int first = Math.min(partsOffset + 1, formation.size());
                 var quantities = new java.util.ArrayList<String>();
@@ -704,7 +725,8 @@ final class ConfigTemplateEditor {
             boolean exists = Files.exists(path, LinkOption.NOFOLLOW_LINKS);
             Runnable save = () -> {
                 try {
-                    if (current() != null) draft.series().set(selected, seriesWithFee());
+                    var current = current();
+                    if (current != null) draft.series().set(selected, seriesWithFee(current));
                     if (installedSource != null && Files.isRegularFile(installedSource, LinkOption.NOFOLLOW_LINKS)) {
                         draft.refreshStationNames(installedSource);
                     }

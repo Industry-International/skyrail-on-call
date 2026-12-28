@@ -70,7 +70,7 @@ final class BlueprintTemplate {
             if (state.isAir() || state.is(Blocks.STRUCTURE_VOID)) {
                 continue;
             }
-            if (state.getBlock() instanceof AbstractBogeyBlock bogey) {
+            if (state.getBlock() instanceof AbstractBogeyBlock<?> bogey) {
                 if (!AllBlocks.SMALL_BOGEY.has(state) || bogey.isUpsideDown(state)) {
                     throw invalid("bogey_type", pos.toShortString());
                 }

@@ -57,7 +57,8 @@ final class ConfigStationNames {
     }
 
     private RegistryAccess registries() {
-        return screen.game().level == null ? RegistryAccess.EMPTY : screen.game().level.registryAccess();
+        var level = screen.game().level;
+        return level == null ? RegistryAccess.EMPTY : level.registryAccess();
     }
 
     void refresh() {
@@ -227,8 +228,11 @@ final class ConfigStationNames {
             screen.button(positions[i], screen.body(), widths[i], label(tabs[i]), i == mode ? AMBER : METAL,
                 () -> switchMode(index));
         }
-        screen.caption(label(tabs[mode]), screen.left() + 2, 95, screen.right() - screen.left(), MUTED);
-        screen.field(screen.left(), 106, screen.right() - screen.left() - 5, label(tabs[mode]), draft, 8192, value -> {
+        int contentWidth = screen.right() - screen.left();
+        int fieldWidth = contentWidth - 5;
+        int previewWidth = contentWidth - 14;
+        screen.caption(label(tabs[mode]), screen.left() + 2, 95, contentWidth, MUTED);
+        screen.field(screen.left(), 106, fieldWidth, label(tabs[mode]), draft, 8192, value -> {
             draft = value;
             updatePreview();
         });
@@ -249,12 +253,12 @@ final class ConfigStationNames {
                 updatePreview();
                 screen.redraw();
             });
-            screen.caption(label("color_hint"), screen.left(), 161, screen.right() - screen.left(), MUTED);
+            screen.caption(label("color_hint"), screen.left(), 161, contentWidth, MUTED);
         }
-        screen.row(screen.left(), 180, screen.right() - screen.left() - 5, 41, 0xFF322B20);
+        screen.row(screen.left(), 180, fieldWidth, 41, 0xFF322B20);
         screen.row(screen.left(), 180, 2, 41, AMBER);
-        screen.caption(label("preview"), screen.left() + 7, 186, screen.right() - screen.left() - 14, AMBER);
-        screen.caption(preview, screen.left() + 7, 201, screen.right() - screen.left() - 14,
+        screen.caption(label("preview"), screen.left() + 7, 186, previewWidth, AMBER);
+        screen.caption(preview, screen.left() + 7, 201, previewWidth,
             draftName == null ? MUTED : TEXT);
         screen.button(326, screen.footer(), 46, label("cancel"), METAL, () -> {
             editing = false;

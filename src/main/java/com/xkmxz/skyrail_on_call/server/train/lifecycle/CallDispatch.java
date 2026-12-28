@@ -236,14 +236,15 @@ final class CallDispatch {
                 }
                 candidates.removeFirst();
                 var journey = new JourneyState(stop, axis, 1, now, candidate.arrivalSide());
-                String result = TemporaryTrains.spawn(level, player, station, placement, journey, series);
-                if ("called".equals(result)) {
-                    var train = TemporaryTrains.find(level, station.pos());
+                var spawn = TemporaryTrains.spawn(level, player, station, placement, journey, series);
+                var train = spawn.train();
+                if (train != null) {
                     APPROACHING.put(train.id, tickets);
                     tickets = new Tickets(level);
                     notifyCaller("approaching");
                     return true;
                 }
+                String result = spawn.status();
                 if ("spawn_failed".equals(result)) {
                     notifyCaller(result);
                     return true;

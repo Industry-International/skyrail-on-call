@@ -308,7 +308,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
         UUID owner = TemporaryTrains.data(train).skyrail$claimant();
         if (owner == null) return "";
         var cache = player.serverLevel().getServer().getProfileCache();
-        return cache == null ? owner.toString() : cache.get(owner).map(profile -> profile.getName()).orElse(owner.toString());
+        return cache == null ? owner.toString() : cache.get(owner).map(com.mojang.authlib.GameProfile::getName).orElse(owner.toString());
     }
 
     private static Component quota(ServerPlayer player) {

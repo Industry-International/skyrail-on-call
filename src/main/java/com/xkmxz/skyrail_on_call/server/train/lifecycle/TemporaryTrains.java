@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.AddTrainPacket;
+import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.RemoveTrainPacket;
 import com.simibubi.create.content.trains.entity.Train;
@@ -16,7 +17,6 @@ import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
-import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -26,6 +26,7 @@ import java.util.function.Supplier;
 import net.createmod.catnip.platform.CatnipServices;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.network.chat.Component;
@@ -92,7 +93,7 @@ public final class TemporaryTrains {
         List<BlockPos> tracks = new ArrayList<>();
         for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
             if (Vec3.atCenterOf(pos).distanceToSqr(center) <= (double) radius * radius
-                && level.hasChunkAt(pos) && level.getBlockState(pos).getBlock() instanceof ITrackBlock) {
+                && hasLoadedChunk(level, pos) && level.getBlockState(pos).getBlock() instanceof ITrackBlock) {
                 tracks.add(pos.immutable());
             }
         }
@@ -137,7 +138,7 @@ public final class TemporaryTrains {
                     continue;
                 }
                 TrainPlacement placement = TrainPlacement.resolve(level, candidate.graph(), point, formation, layout);
-                String result = placement == null ? "invalid_track" : spawn(level, player, null, placement, null, series);
+                String result = placement == null ? "invalid_track" : spawn(level, player, null, placement, null, series).status();
                 switch (result) {
                     case "invalid_track" -> { }
                     case "obstructed" -> obstructed = true;
@@ -166,7 +167,7 @@ public final class TemporaryTrains {
                         var point = TrainPlacement.onEdge(edge, edge.getTurn().getSegmentT(segment));
                         Vec3 position = point.getPosition(graph);
                         double distance = position.distanceToSqr(center);
-                        if (distance <= radius * radius && level.hasChunkAt(BlockPos.containing(position))) {
+                        if (distance <= radius * radius && hasLoadedChunk(level, BlockPos.containing(position))) {
                             points.add(new SpawnPoint(graph, point, distance));
                         }
                     }
@@ -176,33 +177,54 @@ public final class TemporaryTrains {
     }
 
     private static boolean hasClearSpace(ServerLevel level, TrainPlacement placement) {
-        return placement.route().stream().allMatch(pos -> level.hasChunkAt(BlockPos.containing(pos)))
+        return placement.route().stream().allMatch(pos -> hasLoadedChunk(level, BlockPos.containing(pos)))
             && placement.spaces().stream().allMatch(space -> hasClearSpace(level, space));
     }
 
+    private static boolean hasLoadedChunk(ServerLevel level, BlockPos pos) {
+        return level.hasChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()));
+    }
+
+    private static boolean hasLoadedChunks(ServerLevel level, AABB space) {
+        BlockPos min = BlockPos.containing(space.minX, space.minY, space.minZ);
+        BlockPos max = BlockPos.containing(space.maxX - 0.001, space.maxY, space.maxZ - 0.001);
+        if (max.getY() < level.getMinBuildHeight() || min.getY() >= level.getMaxBuildHeight()) {
+            return false;
+        }
+        int maxChunkX = SectionPos.blockToSectionCoord(max.getX());
+        int maxChunkZ = SectionPos.blockToSectionCoord(max.getZ());
+        for (int x = SectionPos.blockToSectionCoord(min.getX()); x <= maxChunkX; x++) {
+            for (int z = SectionPos.blockToSectionCoord(min.getZ()); z <= maxChunkZ; z++) {
+                if (!level.hasChunk(x, z)) return false;
+            }
+        }
+        return true;
+    }
+
     private static boolean hasClearSpace(ServerLevel level, AABB space) {
-        return level.hasChunksAt(BlockPos.containing(space.minX, space.minY, space.minZ),
-                BlockPos.containing(space.maxX - 0.001, space.maxY, space.maxZ - 0.001))
+        return hasLoadedChunks(level, space)
             && level.getWorldBorder().isWithinBounds(space) && level.noCollision(space)
             && level.getEntities((net.minecraft.world.entity.Entity) null, space, entity -> !entity.isSpectator()).isEmpty();
     }
 
-    static String spawn(ServerLevel level, ServerPlayer caller, GlobalPos station,
-                                TrainPlacement placement, JourneyState journey, TrainSeries series) {
+    record SpawnResult(String status, @javax.annotation.Nullable Train train) {}
+
+    static SpawnResult spawn(ServerLevel level, ServerPlayer caller, GlobalPos station,
+                             TrainPlacement placement, JourneyState journey, TrainSeries series) {
         if (!hasClearSpace(level, placement)) {
-            return "obstructed";
+            return new SpawnResult("obstructed", null);
         }
 
         var carriages = placement.units().stream().map(TrainPlacement.Unit::carriage).toList();
         var train = new Train(UUID.randomUUID(), caller.getUUID(), placement.graph(), carriages,
             placement.carriageSpacing(), true, 0);
-        if (carriages.stream().anyMatch(carriage -> carriage.isOnIncompatibleTrack())) {
-            return "invalid_track";
+        if (carriages.stream().anyMatch(Carriage::isOnIncompatibleTrack)) {
+            return new SpawnResult("invalid_track", null);
         }
         List<Vec3> route = placement.route();
         for (int index = 1; index < route.size(); index++) {
             if (train.findCollidingTrain(level, route.get(index - 1), route.get(index), level.dimension()) != null) {
-                return "obstructed";
+                return new SpawnResult("obstructed", null);
             }
         }
 
@@ -232,13 +254,13 @@ public final class TemporaryTrains {
             Create.RAILWAYS.addTrain(train);
             Create.RAILWAYS.markTracksDirty();
             CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
-            return "called";
+            return new SpawnResult("called", train);
         } catch (RuntimeException error) {
             if (Create.RAILWAYS.trains.get(train.id) == train) {
                 remove(train);
             }
             LOGGER.error("Could not spawn train on track near {}", placement.route().getFirst(), error);
-            return "spawn_failed";
+            return new SpawnResult("spawn_failed", null);
         }
     }
 

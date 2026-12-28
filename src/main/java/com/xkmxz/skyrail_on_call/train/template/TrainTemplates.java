@@ -188,8 +188,8 @@ public final class TrainTemplates {
         return importBlueprint(file, id, front, true);
     }
 
-    public static Preview importNewBlueprint(Path file, String id, @Nullable Direction front) throws IOException {
-        return importBlueprint(file, id, front, false);
+    public static void importNewBlueprint(Path file, String id, @Nullable Direction front) throws IOException {
+        importBlueprint(file, id, front, false);
     }
 
     private static Preview importBlueprint(Path file, String id, @Nullable Direction front, boolean replace) throws IOException {

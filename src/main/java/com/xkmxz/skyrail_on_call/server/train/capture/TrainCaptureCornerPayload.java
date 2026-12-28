@@ -12,6 +12,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
+import javax.annotation.Nonnull;
+
 public record TrainCaptureCornerPayload(boolean offhand) implements CustomPacketPayload {
     private static final Type<TrainCaptureCornerPayload> TYPE =
         new Type<>(ResourceLocation.fromNamespaceAndPath(Skyrail_on_call.ID, "train_capture_corner"));
@@ -32,6 +34,7 @@ public record TrainCaptureCornerPayload(boolean offhand) implements CustomPacket
     }
 
     @Override
+    @Nonnull
     public Type<TrainCaptureCornerPayload> type() {
         return TYPE;
     }

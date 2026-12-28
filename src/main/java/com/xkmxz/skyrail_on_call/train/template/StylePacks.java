@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import javax.annotation.Nullable;
 import net.minecraft.core.Direction;
@@ -76,10 +77,10 @@ final class StylePacks {
             throw new IOException("Invalid ZIP file or size");
         }
         try (ZipFile zip = new ZipFile(path.toFile())) {
-            if (zip.size() > MAX_ENTRIES || zip.stream().map(entry -> entry.getName()).distinct().count() != zip.size()) {
+            if (zip.size() > MAX_ENTRIES || zip.stream().map(ZipEntry::getName).distinct().count() != zip.size()) {
                 throw new IOException("Too many ZIP entries or duplicate paths");
             }
-            return read(zip.stream().map(entry -> entry.getName()).toList(), pathName -> bytes(zip, pathName));
+            return read(zip.stream().map(ZipEntry::getName).toList(), pathName -> bytes(zip, pathName));
         }
     }
 

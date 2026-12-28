@@ -9,6 +9,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
+import javax.annotation.Nonnull;
+
 public record TrainCapturePayload(int menuId, int selected, String id) implements CustomPacketPayload {
     private static final Type<TrainCapturePayload> TYPE =
         new Type<>(ResourceLocation.fromNamespaceAndPath(Skyrail_on_call.ID, "train_capture"));
@@ -29,6 +31,7 @@ public record TrainCapturePayload(int menuId, int selected, String id) implement
     }
 
     @Override
+    @Nonnull
     public Type<TrainCapturePayload> type() {
         return TYPE;
     }

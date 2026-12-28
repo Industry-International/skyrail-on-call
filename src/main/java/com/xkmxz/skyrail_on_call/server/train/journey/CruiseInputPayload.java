@@ -9,6 +9,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
+import javax.annotation.Nonnull;
+
 public record CruiseInputPayload(int entityId, int gearChange) implements CustomPacketPayload {
     public static final Type<CruiseInputPayload> TYPE =
         new Type<>(ResourceLocation.fromNamespaceAndPath(Skyrail_on_call.ID, "cruise_input"));
@@ -26,6 +28,7 @@ public record CruiseInputPayload(int entityId, int gearChange) implements Custom
     }
 
     @Override
+    @Nonnull
     public Type<CruiseInputPayload> type() {
         return TYPE;
     }

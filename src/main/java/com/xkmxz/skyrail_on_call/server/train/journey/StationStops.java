@@ -220,7 +220,7 @@ public final class StationStops {
         }
     }
 
-    static Component status(Train train, long now, String locale) {
+    static Component status(Train train, long now) {
         var state = STATES.get(train);
         if (state == null || !state.running) {
             return null;

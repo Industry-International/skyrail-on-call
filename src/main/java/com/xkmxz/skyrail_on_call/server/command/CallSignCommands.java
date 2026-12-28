@@ -132,7 +132,7 @@ public final class CallSignCommands {
         ServerLevel level = source.getLevel();
         BlockPos signPos = BlockPosArgument.getBlockPos(context, "sign");
         BlockPos track = BlockPosArgument.getBlockPos(context, "track");
-        if (!level.hasChunkAt(signPos) || !(level.getBlockEntity(signPos) instanceof CallSignEntity sign)) {
+        if (!level.hasChunk(SectionPos.blockToSectionCoord(signPos.getX()), SectionPos.blockToSectionCoord(signPos.getZ())) || !(level.getBlockEntity(signPos) instanceof CallSignEntity sign)) {
             source.sendFailure(Component.translatable("skyrail_on_call.no_sign"));
             return 0;
         }
