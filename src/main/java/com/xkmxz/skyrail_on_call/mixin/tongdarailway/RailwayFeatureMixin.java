@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.mixin.tongdarailway;
 
 import com.hxzhitang.tongdarailway.railway.CloudLines.Station;
 import com.hxzhitang.tongdarailway.worldgen.RailwayFeature;
+import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.worldgen.StationCallSigns;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
@@ -14,6 +15,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class RailwayFeatureMixin {
     @Inject(method = "station", at = @At("RETURN"))
     private static void skyrail$placeCallSign(WorldGenLevel level, ChunkPos chunk, Station station, CallbackInfo ci) {
-        StationCallSigns.place(level, chunk, station);
+        Config.StationMode mode = Config.stationMode();
+        if (mode == Config.StationMode.AUTO || mode == Config.StationMode.SKYEXPLORER) {
+            StationCallSigns.place(level, chunk, station);
+        }
     }
 }

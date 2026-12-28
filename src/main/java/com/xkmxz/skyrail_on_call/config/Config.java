@@ -10,6 +10,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 public final class Config {
     private static final ModConfigSpec SPEC;
+    private static final ModConfigSpec.EnumValue<StationMode> STATION_MODE;
     private static final ModConfigSpec.IntValue EMPTY_TIMEOUT_SECONDS;
     private static final ModConfigSpec.DoubleValue MAX_CRUISE_SPEED;
     public static final int MAX_STATION_STOP_SECONDS = 600;
@@ -20,8 +21,11 @@ public final class Config {
     private static final ModConfigSpec.ConfigValue<List<? extends String>> PACK_WEIGHTS;
     private static final ModConfigSpec.ConfigValue<List<? extends String>> ENABLED_GROUPS;
 
+    public enum StationMode { AUTO, OFFICIAL, SKYEXPLORER, DISABLED }
+
     public record Settings(int emptySeconds, double maxSpeed, int stopSeconds,
-                           int claimLimit, ResourceLocation costItem, int costCount, TrainGeneration generation) {}
+                           int claimLimit, ResourceLocation costItem, int costCount, TrainGeneration generation,
+                           StationMode stationMode) {}
 
     static {
         var builder = new ModConfigSpec.Builder();
@@ -50,6 +54,10 @@ public final class Config {
         CLAIM_COST_COUNT = builder.translation("skyrail_on_call.configuration.claimCostCount")
             .defineInRange("costCount", 16, 1, Integer.MAX_VALUE);
         builder.pop();
+        builder.push("stationGeneration");
+        STATION_MODE = builder.comment("自动挂牌模式。AUTO 按已安装的通达铁路版本选择。指定版本不匹配时跳过挂牌。")
+            .defineEnum("mode", StationMode.AUTO);
+        builder.pop();
         SPEC = builder.build();
     }
 
@@ -70,7 +78,11 @@ public final class Config {
 
     public static Settings settings() {
         return new Settings(EMPTY_TIMEOUT_SECONDS.get(), MAX_CRUISE_SPEED.get(), STATION_STOP_SECONDS.get(),
-            CLAIM_LIMIT.get(), claimCostItem(), CLAIM_COST_COUNT.get(), generation());
+            CLAIM_LIMIT.get(), claimCostItem(), CLAIM_COST_COUNT.get(), generation(), stationMode());
+    }
+
+    public static StationMode stationMode() {
+        return STATION_MODE.get();
     }
 
     public static boolean isLoaded() {
@@ -84,6 +96,7 @@ public final class Config {
         CLAIM_LIMIT.set(settings.claimLimit());
         CLAIM_COST_ITEM.set(settings.costItem().toString());
         CLAIM_COST_COUNT.set(settings.costCount());
+        STATION_MODE.set(settings.stationMode());
         PACK_WEIGHTS.set(TrainGeneration.encode(settings.generation().packs()));
         ENABLED_GROUPS.set(TrainGeneration.encode(settings.generation().groups()));
         SPEC.save();

@@ -72,6 +72,7 @@ public final class ModConfigScreen extends Screen {
     private float scale, originX, originY;
     private final int left = 96, right = 417, body = 73;
     private String timeout, speed, stop, limit, item, cost;
+    private Config.StationMode stationMode = Config.StationMode.AUTO;
     private Component feedback = Component.empty();
 
     public ModConfigScreen(Screen parent) {
@@ -94,6 +95,7 @@ public final class ModConfigScreen extends Screen {
                 limit = Integer.toString(saved.claimLimit());
                 item = saved.costItem().toString();
                 cost = Integer.toString(saved.costCount());
+                stationMode = saved.stationMode();
                 packs.putAll(saved.generation().packs());
                 groups.putAll(saved.generation().groups());
             }
@@ -263,8 +265,15 @@ public final class ModConfigScreen extends Screen {
         setting(0, "timeout", "seconds", timeout, value -> timeout = value);
         setting(1, "speed", "blocks_per_second", speed, value -> speed = value);
         setting(2, "stop", "seconds", stop, value -> stop = value);
-        if (editable()) notice(201, label("individual_stop"), label("station_hint"));
-        else notice(201, label("unavailable_values"), label("server_hint"));
+        if (editable()) {
+            row(left, 201, right - left, 31, CARD);
+            caption(label("station_mode"), left + 7, 212, 160, TEXT);
+            button(260, 208, 150, label("station_mode_" + stationMode.name()), METAL, () -> {
+                var modes = Config.StationMode.values();
+                stationMode = modes[(stationMode.ordinal() + 1) % modes.length];
+                redraw();
+            });
+        } else notice(201, label("unavailable_values"), label("server_hint"));
         commonActions();
     }
 
@@ -335,7 +344,7 @@ public final class ModConfigScreen extends Screen {
                 message(label("invalid_values"));
                 return;
             }
-            var next = new Config.Settings(empty, max, dwell, cap, resource, count, generationDraft());
+            var next = new Config.Settings(empty, max, dwell, cap, resource, count, generationDraft(), stationMode);
             Minecraft minecraft = game();
             var server = minecraft.getSingleplayerServer();
             if (server != null) {

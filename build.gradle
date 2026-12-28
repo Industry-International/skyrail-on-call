@@ -101,7 +101,8 @@ def extractNestedCompileLibraries = tasks.register('extractNestedCompileLibrarie
 }
 
 dependencies {
-    implementation files('libs/tongdarailway-1.1.6-mc21.1-skyexplorer.7.jar')
+    compileOnly files('libs/tongdarailway-1.1.6-mc21.1.jar', 'libs/tongdarailway-1.1.6-mc21.1-skyexplorer.7.jar')
+    runtimeOnly files(providers.gradleProperty('tongdaJar').orElse('libs/tongdarailway-1.1.6-mc21.1.jar'))
     implementation files('libs/[机械动力] create-1.21.1-6.0.10.jar')
     add('nestedCompileDistributions', files('libs/[机械动力] create-1.21.1-6.0.10.jar'))
     compileOnly files(

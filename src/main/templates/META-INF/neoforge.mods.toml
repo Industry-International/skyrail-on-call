@@ -30,13 +30,13 @@ side = "BOTH"
 [[dependencies.${mod_id}]]
 modId = "create"
 type = "required"
-versionRange = "[6.0.10]"
+versionRange = "[6.0.10,]"
 ordering = "AFTER"
 side = "BOTH"
 
 [[dependencies.${mod_id}]]
 modId = "tongdarailway"
 type = "required"
-versionRange = "[1.1.6+mc21.1.skyexplorer.7]"
+versionRange = "[1.1.6,]"
 ordering = "AFTER"
 side = "BOTH"
