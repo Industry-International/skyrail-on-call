@@ -221,7 +221,8 @@ final class StylePacks {
             for (var entry : json(zip, path).entrySet()) {
                 String key = entry.getKey();
                 if (key.equals("pack." + pack + ".name") || key.startsWith("series." + pack + ".")
-                    || key.startsWith("train_name." + pack + ".")) {
+                    || key.startsWith("train_name." + pack + ".")
+                    || key.startsWith("station_name." + pack + ".")) {
                     values.put(KEYS + key, string(entry.getValue()).replace("%", "%%"));
                 }
             }

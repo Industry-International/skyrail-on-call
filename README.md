@@ -155,12 +155,12 @@ coastal_rail.zip
 - `use_station_names` 决定是否将本包的站名加入服务端共用池。即使整个包都未启用生成，也可以提供站名。
 - `use_train_names` 决定是否使用本包的列车名。关闭后，本包新生成的列车从全局 `config/skyrail_on_call/train_names.json` 抽名。已有列车保留存档里的名称。
 
-`station_names.json` 放在 ZIP 根目录，可以省略。条目可使用纯文本，或 Minecraft 文本组件 JSON，例如 `{"translate":"skyrail_on_call.station.name.fish_dock"}`、`{"text":"鱼干码头","color":"gold","bold":true}`。文本显示长度须为 1 至 64 个字符，且不能包含控制字符。
+`station_names.json` 放在 ZIP 根目录，可以省略。条目可使用纯文本，或 Minecraft 文本组件 JSON，例如 `{"translate":"skyrail_on_call.style_pack.coastal_rail.station_name.fish_dock"}`、`{"text":"鱼干码头","color":"gold","bold":true}`。风格包可在 `lang/en_us.json` 和 `lang/zh_cn.json` 中分别提供 `station_name.<包ID>.<名称ID>` 的译文。文本显示长度须为 1 至 64 个字符，且不能包含控制字符。
 
 ```json
 {
   "names": [
-    {"translate": "skyrail_on_call.station.name.cat_paw_square"},
+    {"translate": "skyrail_on_call.style_pack.coastal_rail.station_name.cat_paw_square"},
     {"text": "鱼干码头", "color": "gold"},
     "月影台"
   ]
@@ -177,7 +177,7 @@ coastal_rail.zip
 {
   "enabled": true,
   "names": [
-    {"translate": "skyrail_on_call.station.name.north_loop_junction"},
+    {"translate": "skyrail_on_call.style_pack.cloud_shuttle.station_name.north_loop_junction"},
     "河湾站"
   ]
 }
