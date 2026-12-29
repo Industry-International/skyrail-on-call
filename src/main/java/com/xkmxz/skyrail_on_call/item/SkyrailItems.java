@@ -13,7 +13,7 @@ public final class SkyrailItems {
     public static final DeferredItem<CallSignItem> CALL_SIGN = ITEMS.register("call_sign",
         () -> new CallSignItem(CallSigns.CALL_SIGN.get(), new Item.Properties()));
     public static final DeferredItem<net.minecraft.world.item.BlockItem> TRAIN_EDITOR = ITEMS.register("train_editor",
-        () -> new net.minecraft.world.item.BlockItem(CallSigns.TRAIN_EDITOR.get(), new Item.Properties()));
+        () -> new TrainEditorItem(CallSigns.TRAIN_EDITOR.get(), new Item.Properties()));
     public static final DeferredItem<TrainRegistryItem> TRAIN_REGISTER = ITEMS.register("train_register",
         () -> new TrainRegistryItem(new Item.Properties().stacksTo(1), false));
     public static final DeferredItem<TrainRegistryItem> TRAIN_REGISTRY_MANAGER = ITEMS.register("train_registry_manager",
