@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import com.simibubi.create.Create;
+import com.mojang.logging.LogUtils;
 import com.simibubi.create.api.contraption.BlockMovementChecks;
 import com.simibubi.create.content.contraptions.AssemblyException;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
@@ -13,6 +14,7 @@ import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.track.ITrackBlock;
 import com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity;
 import com.xkmxz.skyrail_on_call.mixin.create.OrientedContraptionAccess;
+import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -23,6 +25,7 @@ import net.createmod.catnip.platform.CatnipServices;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
@@ -30,7 +33,9 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -42,14 +47,22 @@ public final class TrainEditing {
     private static final int LIFT = 3;
     private static final int RANGE = 8;
     private static final int MAX_EDIT_VOLUME = 64 * 64 * 64;
+    // 拆装在同一刻完成，保留票据供区块管理器在后续刻处理。
+    private static final TicketType<UUID> EDIT_TICKET = TicketType.create("skyrail_train_edit", UUID::compareTo, 2);
+    private static final int EDIT_TICKET_DISTANCE = 2;
 
     public static void use(ServerLevel level, ServerPlayer player, TrainEditorEntity editor) {
+        boolean reassembling = editor.active();
+        String action = reassembling ? "reassembly_failed" : "disassembly_failed";
         try {
-            if (editor.active()) assemble(level, player, editor);
+            if (reassembling) assemble(level, player, editor);
             else disassemble(level, player, editor);
         } catch (EditException failure) {
-            player.sendSystemMessage(failure.message);
+            player.sendSystemMessage(message(action, failure.message));
             if (failure.position != null) markBlocked(level, player, failure.position);
+        } catch (RuntimeException failure) {
+            LogUtils.getLogger().error("Train editing failed at {}", editor.getBlockPos(), failure);
+            player.sendSystemMessage(message(action, message("unexpected", failure.getClass().getSimpleName())));
         }
     }
 
@@ -119,25 +132,37 @@ public final class TrainEditing {
             .filter(candidate -> distance(level, candidate, center) <= RANGE * RANGE)
             .min(java.util.Comparator.comparingDouble(candidate -> distance(level, candidate, center)))
             .orElseThrow(() -> error("no_train"));
-        require(TemporaryTrains.isSummoned(train), "no_train");
-        checkPermission(player, TemporaryTrains.data(train).skyrail$claimant());
-        require(train.graph != null && !train.derailed && Math.abs(train.speed) < 1e-5
-            && Math.abs(train.targetSpeed) < 1e-5 && train.navigation.destination == null
-            && TemporaryTrains.data(train).skyrail$journey() == null
-            && !TemporaryTrains.hasPassengers(train) && train.canDisassemble(), "not_ready");
+        require(TemporaryTrains.isSummoned(train), "not_summoned", train.name);
+        var data = TemporaryTrains.data(train);
+        checkPermission(player, data.skyrail$claimant());
+        var journey = data.skyrail$journey();
+        checkTrainTrack(train);
+        require(Math.abs(train.speed) < 1e-5, "moving");
+        require(Math.abs(train.targetSpeed) < 1e-5, "target_speed");
+        require(train.navigation.destination == null, "navigating");
+        if (journey != null && journey.phase() != Phase.WAITING) {
+            throw error("journey", message("phase." + journey.phase().name().toLowerCase(java.util.Locale.ROOT)));
+        }
+        require(!TemporaryTrains.hasPassengers(train), "passengers");
 
         List<Vec3> wheels = wheels(level, train);
         var areas = new ArrayList<Area>();
         var destinations = new HashSet<BlockPos>();
-        for (var carriage : train.carriages) {
+        for (int i = 0; i < train.carriages.size(); i++) {
+            var carriage = train.carriages.get(i);
             var entity = carriage.anyAvailableEntity();
-            require(entity != null && entity.level() == level
-                && entity.getContraption() instanceof CarriageContraption, "not_ready");
+            require(!carriage.presentInMultipleDimensions(), "carriage_cross_dimension", i + 1);
+            require(entity != null, "carriage_unloaded", i + 1);
+            require(entity.level() == level, "carriage_wrong_dimension", i + 1);
+            require(entity.getContraption() instanceof CarriageContraption, "carriage_structure", i + 1);
+            require(net.minecraft.util.Mth.equal(entity.pitch, 0)
+                && net.minecraft.util.Mth.equal((entity.yaw % 90 + 360) % 90, 0), "carriage_angle", i + 1);
             var body = (CarriageContraption) entity.getContraption();
             var transform = ((OrientedContraptionAccess) entity).skyrail$makeStructureTransform();
             transform.offset = transform.offset.above(LIFT);
             List<BlockPos> blocks = body.getBlocks().keySet().stream().map(transform::apply).toList();
-            var box = BoundingBox.encapsulatingPositions(blocks).orElseThrow(() -> error("not_ready"));
+            require(!blocks.isEmpty(), "carriage_empty", i + 1);
+            var box = BoundingBox.encapsulatingPositions(blocks).orElseThrow();
             var bogeys = new CompoundTag();
             body.getBlocks().forEach((pos, info) -> {
                 if (info.state().getBlock() instanceof AbstractBogeyBlock<?>) {
@@ -146,16 +171,17 @@ public final class TrainEditing {
                 }
             });
             var area = new Area(box, transform.offset, transform.rotateFacing(body.getAssemblyDirection()), bogeys, blocks);
-            require(bogeys.contains(Long.toString(area.anchor.asLong())), "bogeys");
+            require(bogeys.contains(Long.toString(area.anchor.asLong())), "bogey_anchor", i + 1, area.anchor.toShortString());
             for (BlockPos pos : blocks) {
                 checkPosition(level, pos);
                 if (!destinations.add(pos)) throw blocked("overlap", pos);
-                if (!level.getBlockState(pos).isAir() || !level.getFluidState(pos).isEmpty()
-                    || !level.getEntities((Entity) null, new AABB(pos), e -> !e.isSpectator()
+                if (!level.getBlockState(pos).isAir()) throw blockObstruction(level, pos);
+                if (!level.getFluidState(pos).isEmpty()) throw blocked("fluid_obstruction", pos);
+                if (!level.getEntities((Entity) null, new AABB(pos), e -> !e.isSpectator()
                         && !(e instanceof SuperGlueEntity)
                         && !(e instanceof CarriageContraptionEntity carriageEntity
                             && carriageEntity.getCarriage() != null
-                            && carriageEntity.getCarriage().train == train)).isEmpty()) throw blocked("blocked", pos);
+                            && carriageEntity.getCarriage().train == train)).isEmpty()) throw blocked("entity_obstruction", pos);
             }
             areas.add(area);
         }
@@ -178,17 +204,18 @@ public final class TrainEditing {
         session.put("Wheels", savedWheels);
         session.putUUID("Editor", player.getUUID());
         session.putUUID("BlockOwnership", UUID.randomUUID());
-        editor.session(session);
 
-        for (int i = 0; i < train.carriages.size(); i++) {
-            var carriage = train.carriages.get(i);
-            var entity = carriage.anyAvailableEntity();
-            var body = (CarriageContraption) entity.getContraption();
-            body.returnStorageForDisassembly(carriage.storage);
-            entity.setPos(entity.position().add(0, LIFT, 0));
-            entity.disassemble();
-        }
-        TemporaryTrains.remove(train);
+        withEditChunks(level, editor.getBlockPos(), wheels, destinations, () -> {
+            editor.session(session);
+            for (var carriage : train.carriages) {
+                var entity = carriage.anyAvailableEntity();
+                var body = (CarriageContraption) entity.getContraption();
+                body.returnStorageForDisassembly(carriage.storage);
+                entity.setPos(entity.position().add(0, LIFT, 0));
+                entity.disassemble();
+            }
+            TemporaryTrains.remove(train);
+        });
         player.sendSystemMessage(message("lifted", train.name));
     }
 
@@ -196,32 +223,37 @@ public final class TrainEditing {
         CompoundTag session = editor.session();
         checkPermission(player, session.getUUID("Editor"));
         Train train;
-        List<Vec3> wheels;
         try {
             train = Train.read(session.getCompound("Train"), level.registryAccess(),
                 Create.RAILWAYS.trackNetworks, DimensionPalette.read(session));
-            require(train.graph != null && !train.derailed && !Create.RAILWAYS.trains.containsKey(train.id), "track");
-            wheels = wheels(level, train);
         } catch (RuntimeException failure) {
-            throw error("track");
+            LogUtils.getLogger().warn("Could not read saved train at {}", editor.getBlockPos(), failure);
+            throw error("saved_train_invalid");
         }
+        checkTrainTrack(train);
+        require(!Create.RAILWAYS.trains.containsKey(train.id), "train_already_exists");
+        List<Vec3> wheels = wheels(level, train);
 
         var savedWheels = session.getList("Wheels", Tag.TAG_COMPOUND);
-        require(savedWheels.size() == wheels.size(), "track");
+        require(savedWheels.size() == wheels.size(), "wheel_count", savedWheels.size(), wheels.size());
         for (int i = 0; i < wheels.size(); i++) {
             var point = savedWheels.getCompound(i);
             require(wheels.get(i).distanceToSqr(new Vec3(point.getDouble("X"), point.getDouble("Y"),
-                point.getDouble("Z"))) < 1e-6, "track");
-            if (i > 0) require(train.findCollidingTrain(level, wheels.get(i - 1), wheels.get(i),
-                level.dimension()) == null, "occupied");
+                point.getDouble("Z"))) < 1e-6, "wheel_moved", i + 1, BlockPos.containing(wheels.get(i)).toShortString());
+            if (i > 0) {
+                var collision = train.findCollidingTrain(level, wheels.get(i - 1), wheels.get(i), level.dimension());
+                if (collision != null) {
+                    var pos = BlockPos.containing(collision.getSecond());
+                    throw new EditException(message("train_obstruction", collision.getFirst().name, pos.toShortString()), pos);
+                }
+            }
         }
 
         var areas = session.getList("Areas", Tag.TAG_COMPOUND);
-        require(areas.size() == train.carriages.size(), "not_ready");
+        require(areas.size() == train.carriages.size(), "carriage_count", areas.size(), train.carriages.size());
         var editAreas = areas.stream().map(tag -> Area.read((CompoundTag) tag)).toList();
         var captured = new HashSet<BlockPos>();
         var carriageBlocks = new ArrayList<List<BlockPos>>();
-        var bodies = new ArrayList<CarriageContraption>();
         for (Area area : editAreas) {
             if (area.blocks == null) checkArea(level, area);
             var positions = new ArrayList<BlockPos>();
@@ -231,59 +263,91 @@ public final class TrainEditing {
                 BlockState state = level.getBlockState(pos);
                 String key = Long.toString(pos.asLong());
                 if (area.bogeys.contains(key)) {
-                    require(NbtUtils.writeBlockState(state).equals(area.bogeys.getCompound(key)), "bogeys");
+                    if (!NbtUtils.writeBlockState(state).equals(area.bogeys.getCompound(key))) {
+                        throw blocked("bogey_changed", pos);
+                    }
                 } else {
-                    require(!(state.getBlock() instanceof AbstractBogeyBlock<?>), "bogeys");
+                    if (state.getBlock() instanceof AbstractBogeyBlock<?>) throw blocked("bogey_added", pos);
                 }
                 if (state.isAir()) continue;
-                require(canCapture(level, pos, state), "invalid_block", pos.toShortString());
+                require(canCapture(level, pos, state), "invalid_block_type", blockId(state), pos.toShortString());
                 if (!captured.add(pos)) throw blocked("overlap", pos);
-                if (occupied(level, new AABB(pos))) throw blocked("blocked", pos);
+                if (occupied(level, new AABB(pos))) throw blocked("entity_obstruction", pos);
                 positions.add(pos);
             }
             carriageBlocks.add(positions);
         }
-        for (int i = 0; i < editAreas.size(); i++) {
-            Area area = editAreas.get(i);
-            var positions = carriageBlocks.get(i);
-            for (BlockPos pos : positions) {
-                var state = level.getBlockState(pos);
-                for (AABB shape : state.getCollisionShape(level, pos).toAabbs()) {
-                    AABB atTrack = shape.move(pos.getX(), pos.getY() - LIFT, pos.getZ());
-                    BlockPos obstruction = obstructionAfterAssembly(level, atTrack, captured);
-                    if (obstruction != null) throw blocked("blocked", obstruction);
-                    if (occupied(level, atTrack)) throw blocked("blocked", pos.below(LIFT));
-                }
-            }
-            try {
-                bodies.add(TemplateContraptions.captureEdit(level, area.anchor, area.direction, positions));
-            } catch (AssemblyException | IllegalStateException failure) {
-                throw error("invalid_body");
+        for (BlockPos pos : captured) {
+            var state = level.getBlockState(pos);
+            for (AABB shape : state.getCollisionShape(level, pos).toAabbs()) {
+                AABB atTrack = shape.move(pos.getX(), pos.getY() - LIFT, pos.getZ());
+                BlockPos obstruction = obstructionAfterAssembly(level, atTrack, captured);
+                if (obstruction != null) throw blockObstruction(level, obstruction);
+                if (occupied(level, atTrack)) throw blocked("entity_obstruction", pos.below(LIFT));
             }
         }
 
-        train.speed = 0;
-        train.targetSpeed = 0;
-        train.speedBeforeStall = null;
-        train.currentStation = null;
-        train.occupiedSignalBlocks.clear();
-        train.reservedSignalBlocks.clear();
-        train.occupiedObservers.clear();
-        train.navigation.cancelNavigation();
-        var data = TemporaryTrains.data(train);
-        data.skyrail$journey(null);
-        data.skyrail$emptySince(level.getServer().overworld().getGameTime());
-        for (int i = 0; i < bodies.size(); i++) {
-            var body = bodies.get(i);
-            body.removeBlocksFromWorld(level, BlockPos.ZERO);
-            train.carriages.get(i).setContraption(level, body);
-        }
-        train.collectInitiallyOccupiedSignalBlocks();
-        Create.RAILWAYS.addTrain(train);
-        Create.RAILWAYS.markTracksDirty();
-        editor.session(null);
-        CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
+        withEditChunks(level, editor.getBlockPos(), wheels, captured, () -> {
+            var bodies = new ArrayList<CarriageContraption>();
+            for (int i = 0; i < editAreas.size(); i++) {
+                Area area = editAreas.get(i);
+                try {
+                    bodies.add(TemplateContraptions.captureEdit(level, area.anchor, area.direction, carriageBlocks.get(i)));
+                } catch (AssemblyException failure) {
+                    throw new EditException(message("carriage_capture", i + 1, failure.component),
+                        failure.hasPosition() ? failure.getPosition() : null);
+                } catch (IllegalStateException failure) {
+                    throw error("carriage_capture", i + 1, failure.getMessage());
+                }
+            }
+
+            train.speed = 0;
+            train.targetSpeed = 0;
+            train.speedBeforeStall = null;
+            train.currentStation = null;
+            train.occupiedSignalBlocks.clear();
+            train.reservedSignalBlocks.clear();
+            train.occupiedObservers.clear();
+            train.navigation.cancelNavigation();
+            var data = TemporaryTrains.data(train);
+            data.skyrail$journey(null);
+            data.skyrail$emptySince(level.getServer().overworld().getGameTime());
+            for (int i = 0; i < bodies.size(); i++) {
+                var body = bodies.get(i);
+                body.removeBlocksFromWorld(level, BlockPos.ZERO);
+                train.carriages.get(i).setContraption(level, body);
+            }
+            train.collectInitiallyOccupiedSignalBlocks();
+            Create.RAILWAYS.addTrain(train);
+            Create.RAILWAYS.markTracksDirty();
+            editor.session(null);
+            CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
+        });
         player.sendSystemMessage(message("assembled", train.name));
+    }
+
+    private static void withEditChunks(ServerLevel level, BlockPos editor, List<Vec3> wheels,
+                                       Set<BlockPos> blocks, Runnable operation) {
+        var chunks = new HashSet<ChunkPos>();
+        chunks.add(new ChunkPos(editor));
+        for (Vec3 wheel : wheels) chunks.add(new ChunkPos(BlockPos.containing(wheel)));
+        for (BlockPos block : blocks) chunks.add(new ChunkPos(block));
+
+        var source = level.getChunkSource();
+        UUID ticketId = UUID.randomUUID();
+        var acquired = new ArrayList<ChunkPos>(chunks.size());
+        try {
+            for (ChunkPos chunk : chunks) {
+                source.addRegionTicket(EDIT_TICKET, chunk, EDIT_TICKET_DISTANCE, ticketId);
+                acquired.add(chunk);
+            }
+            operation.run();
+        } catch (RuntimeException | Error failure) {
+            for (ChunkPos chunk : acquired) {
+                source.removeRegionTicket(EDIT_TICKET, chunk, EDIT_TICKET_DISTANCE, ticketId);
+            }
+            throw failure;
+        }
     }
 
     private static double distance(ServerLevel level, Train train, Vec3 center) {
@@ -297,7 +361,7 @@ public final class TrainEditing {
         for (BlockPos pos : BlockPos.betweenClosed(BlockPos.containing(target.minX, target.minY, target.minZ).offset(-1, -1, -1),
             BlockPos.containing(target.maxX, target.maxY, target.maxZ).offset(1, 1, 1))) {
             if (captured.contains(pos)) continue;
-            if (!level.hasChunkAt(pos)) return pos.immutable();
+            if (!level.hasChunkAt(pos)) throw blocked("chunk_unloaded", pos.immutable());
             var shape = level.getBlockState(pos).getCollisionShape(level, pos).move(pos.getX(), pos.getY(), pos.getZ());
             if (Shapes.joinIsNotEmpty(shape, targetShape, BooleanOp.AND)) return pos.immutable();
         }
@@ -315,8 +379,10 @@ public final class TrainEditing {
     }
 
     private static void checkPosition(ServerLevel level, BlockPos pos) {
-        require(level.hasChunkAt(pos) && level.getWorldBorder().isWithinBounds(pos)
-            && !level.isOutsideBuildHeight(pos) && !level.isOutsideBuildHeight(pos.below(LIFT)), "not_ready");
+        if (!level.hasChunkAt(pos)) throw blocked("chunk_unloaded", pos);
+        if (!level.getWorldBorder().isWithinBounds(pos)) throw blocked("world_border", pos);
+        if (level.isOutsideBuildHeight(pos)) throw blocked("build_height", pos);
+        if (level.isOutsideBuildHeight(pos.below(LIFT))) throw blocked("build_height", pos.below(LIFT));
     }
 
     private static void markBlocked(ServerLevel level, ServerPlayer player, BlockPos pos) {
@@ -339,32 +405,50 @@ public final class TrainEditing {
     private static List<Vec3> wheels(ServerLevel level, Train train) {
         var points = new ArrayList<Vec3>();
         train.forEachTravellingPoint(point -> {
-            require(point.edge != null && !point.edge.isTurn() && !point.edge.isInterDimensional()
-                && point.node1.getLocation().dimension.equals(level.dimension()), "track");
+            int wheel = points.size() + 1;
+            require(point.edge != null, "wheel_disconnected", wheel);
+            require(!point.edge.isInterDimensional()
+                && point.node1.getLocation().dimension.equals(level.dimension()), "wheel_dimension", wheel);
             Vec3 pos = point.getPosition(train.graph);
             var track = BlockPos.containing(pos.subtract(0, 0.01, 0));
-            require(level.hasChunkAt(track) && level.getBlockState(track).getBlock() instanceof ITrackBlock, "track");
+            require(!point.edge.isTurn(), "wheel_curve", wheel, track.toShortString());
+            if (!level.hasChunkAt(track)) throw blocked("chunk_unloaded", track);
+            if (!(level.getBlockState(track).getBlock() instanceof ITrackBlock)) throw blocked("track_missing", track);
             points.add(pos);
         });
-        require(!points.isEmpty(), "track");
+        require(!points.isEmpty(), "no_wheels");
         return points;
     }
 
     private static void checkArea(ServerLevel level, Area area) {
         var box = area.box;
-        require((long) box.getXSpan() * box.getYSpan() * box.getZSpan() <= MAX_EDIT_VOLUME
-            && level.getWorldBorder().isWithinBounds(area.aabb())
-            && !level.isOutsideBuildHeight(box.minY() - LIFT)
-            && !level.isOutsideBuildHeight(box.maxY()), "not_ready");
+        require((long) box.getXSpan() * box.getYSpan() * box.getZSpan() <= MAX_EDIT_VOLUME,
+            "edit_volume", area.anchor.toShortString());
+        require(level.getWorldBorder().isWithinBounds(area.aabb()), "world_border", area.anchor.toShortString());
+        require(!level.isOutsideBuildHeight(box.minY() - LIFT) && !level.isOutsideBuildHeight(box.maxY()),
+            "build_height", area.anchor.toShortString());
         for (int x = box.minX() >> 4; x <= box.maxX() >> 4; x++) {
             for (int z = box.minZ() >> 4; z <= box.maxZ() >> 4; z++) {
-                require(level.hasChunk(x, z), "not_ready");
+                if (!level.hasChunk(x, z)) throw blocked("chunk_unloaded", new BlockPos(x << 4, box.minY(), z << 4));
             }
         }
     }
 
     private static void checkPermission(ServerPlayer player, java.util.UUID owner) {
         require(player.hasPermissions(2) || player.getUUID().equals(owner), "permission");
+    }
+
+    private static void checkTrainTrack(Train train) {
+        require(!train.derailed, "derailed");
+        require(train.graph != null, "track_graph_missing");
+    }
+
+    private static String blockId(BlockState state) {
+        return BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+    }
+
+    private static EditException blockObstruction(ServerLevel level, BlockPos pos) {
+        return new EditException(message("block_obstruction", blockId(level.getBlockState(pos)), pos.toShortString()), pos);
     }
 
     private static Component message(String key, Object... args) {
