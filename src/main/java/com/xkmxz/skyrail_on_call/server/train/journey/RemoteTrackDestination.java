@@ -18,6 +18,7 @@ import net.minecraft.world.phys.Vec3;
 public final class RemoteTrackDestination extends GlobalStation {
     private static final ThreadLocal<Train> STARTING_AUTOMATIC = new ThreadLocal<>();
     private boolean automatic;
+    private boolean remoteCall;
     private boolean reached;
     final TrackGraph graph;
     final TrackEdge edge;
@@ -119,8 +120,12 @@ public final class RemoteTrackDestination extends GlobalStation {
             || train.navigation.destination instanceof RemoteTrackDestination remote && remote.automatic;
     }
 
+    void trackRemoteCall() {
+        remoteCall = true;
+    }
+
     public void finishArrival(Train train) {
-        reached = automatic;
+        reached = automatic || remoteCall;
         train.currentStation = null;
         train.reservedSignalBlocks.clear();
         cancelReservation(train);

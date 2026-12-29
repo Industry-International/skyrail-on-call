@@ -207,6 +207,13 @@ public final class NavigationTrips {
         return TRIPS.get(player.getUUID());
     }
 
+    static void recordRemoteCall(ServerPlayer player, Train train, GlobalPos target, Plan plan) {
+        var name = Component.literal(target.pos().toShortString());
+        var trip = new Trip(null, target, name, train.id, plan == null ? "arrived" : "travel", Long.MAX_VALUE);
+        trip.plan = plan;
+        TRIPS.put(player.getUUID(), trip);
+    }
+
     public static boolean reserves(Train train) {
         return TRIPS.values().stream().anyMatch(trip -> trip.active() && train.id.equals(trip.train));
     }

@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
@@ -31,7 +32,7 @@ public final class RegistryTrainControls {
             return TrainClaims.message("remote_unavailable");
         }
         if (TemporaryTrains.hasPassengers(train) || CallJourney.hasDriver(train)
-            || train.navigation.destination != null) {
+            || train.navigation.destination != null || NavigationTrips.busy(player, train.id)) {
             return TrainClaims.message("remote_busy");
         }
         Vec3 position = player.position();
@@ -47,10 +48,17 @@ public final class RegistryTrainControls {
                 }
 
                 BlockPos pos = BlockPos.containing(target.location);
+                GlobalPos destination = GlobalPos.of(dimension, pos);
                 if (Math.abs(path.distance) <= ALREADY_THERE && Math.abs(train.speed) <= POSITION_EPSILON) {
+                    NavigationTrips.recordRemoteCall(player, train, destination, null);
                     return TrainClaims.message("remote_already_here", train.name, pos.getX(), pos.getY(), pos.getZ());
                 }
                 if (train.navigation.startNavigation(path) >= 0) {
+                    int arrivalEnd = path.distance < 0 ? -1 : 1;
+                    var geometry = NavigationTrips.route(target, path, CallJourney.front(train, arrivalEnd));
+                    target.trackRemoteCall();
+                    NavigationTrips.recordRemoteCall(player, train, destination,
+                        new NavigationTrips.Plan(target, path, geometry, target, arrivalEnd));
                     DriverCruise.end(train);
                     Create.RAILWAYS.markTracksDirty();
                     dispatched = true;
