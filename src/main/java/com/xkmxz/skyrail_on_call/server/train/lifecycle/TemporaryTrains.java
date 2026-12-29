@@ -65,7 +65,7 @@ public final class TemporaryTrains {
     }
 
     public record NavigationCall(NavigationTrips.Plan plan, List<TrainTemplate> formation,
-                                 TrainSeries series, int arrivalSide) {}
+                                 TrainSeries series, int arrivalSide, long[] previewGeometry) {}
 
     public static boolean navigationPending(GlobalPos station, UUID caller) {
         return CallDispatch.pending(station, caller);
@@ -93,8 +93,19 @@ public final class TemporaryTrains {
             if (start == null) continue;
             var placement = TrainPlacement.resolve(level, anchor.graph(), start, formation, layout);
             if (placement == null) continue;
-            var plan = NavigationTrips.plan(player.getServer(), probe(player, placement), target, true);
-            if (plan != null && Math.abs(plan.path().distance) > 0.05) return new NavigationCall(plan, formation, series, direction);
+            var train = probe(player, placement);
+            var plan = NavigationTrips.plan(player.getServer(), train, target, true);
+            if (plan == null || Math.abs(plan.path().distance) <= 0.05) continue;
+            var geometry = plan.geometry();
+            if (geometry.length > 0) {
+                boolean backwards = plan.path().distance < 0;
+                var wheel = backwards ? train.carriages.getLast().getTrailingPoint()
+                    : train.carriages.getFirst().getLeadingPoint();
+                var boarding = placement.boardingGeometry(start, wheel, backwards);
+                geometry = java.util.Arrays.copyOf(boarding, boarding.length + geometry.length);
+                System.arraycopy(plan.geometry(), 0, geometry, boarding.length, plan.geometry().length);
+            }
+            return new NavigationCall(plan, formation, series, direction, geometry);
         }
         return null;
     }

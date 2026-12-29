@@ -131,6 +131,10 @@ final class NavigationMapCache {
         var next = new View(cx, cz, scale, width, height, revision);
         if (next.equals(view)) return textureId;
         if (tiles.values().stream().noneMatch(tile -> tile.pixels != null)) return null;
+        if (texture != null && (texture.getPixels().getWidth() != width || texture.getPixels().getHeight() != height)) {
+            minecraft.getTextureManager().release(textureId);
+            texture = null;
+        }
         if (texture == null) {
             texture = new DynamicTexture(new NativeImage(width, height, false));
             textureId = minecraft.getTextureManager().register("skyrail_navigation_map", texture);

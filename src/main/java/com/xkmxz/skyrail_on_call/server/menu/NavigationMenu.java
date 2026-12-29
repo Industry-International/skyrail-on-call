@@ -272,7 +272,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             next.putBoolean("Ready", !showTrip);
             next.putLong("Parking", BlockPos.containing(plan.end()).asLong());
             next.putDouble("Distance", Math.abs(plan.path().distance));
-            next.putLongArray("Route", NavigationTrips.route(plan));
+            next.putLongArray("RouteCurves", !showTrip && callPlan != null ? callPlan.previewGeometry() : plan.geometry());
         }
         if (!next.equals(snapshot)) {
             snapshot = next;

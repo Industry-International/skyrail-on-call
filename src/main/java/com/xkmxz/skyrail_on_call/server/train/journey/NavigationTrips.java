@@ -2,14 +2,18 @@ package com.xkmxz.skyrail_on_call.server.train.journey;
 
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
+import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.DiscoveredPath;
+import com.simibubi.create.content.trains.graph.TrackEdge;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainPlacement;
 import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations;
 import net.createmod.catnip.data.Couple;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
+import com.xkmxz.skyrail_on_call.train.TrackGeometry;
 import java.util.HashMap;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.List;
 import java.util.UUID;
@@ -63,24 +67,44 @@ public final class NavigationTrips {
         }
     }
 
-    public record Plan(RemoteTrackDestination destination, DiscoveredPath path, Vec3 start) {
+    public record Plan(RemoteTrackDestination destination, DiscoveredPath path, long[] geometry) {
         public Vec3 end() { return destination.location; }
     }
 
-    public static long[] route(Plan plan) {
-        var points = new ArrayList<BlockPos>();
-        points.add(BlockPos.containing(plan.start));
-        for (var pair : plan.path.path) {
-            var edge = plan.destination.graph.getConnection(pair);
-            if (edge == null) continue;
-            int segments = edge.isTurn() ? 8 : 1;
-            for (int i = 0; i <= segments && points.size() < 4095; i++) {
-                BlockPos pos = BlockPos.containing(edge.getPosition(plan.destination.graph, (double) i / segments));
-                if (!pos.equals(points.getLast())) points.add(pos);
+    static long[] route(RemoteTrackDestination destination, DiscoveredPath path, TravellingPoint front) {
+        var graph = destination.graph;
+        boolean backwards = path.distance < 0;
+        TrackEdge edge = backwards ? graph.getConnectionsFrom(front.node2).get(front.node1) : front.edge;
+        if (edge == null || edge.getLength() <= 0) return new long[0];
+        double from = backwards ? edge.getLength() - front.position : front.position;
+        int branch = 0;
+        var visited = new HashSet<TrackEdge>();
+        var curves = new ArrayList<TrackGeometry>();
+        while (edge != null && !edge.isInterDimensional() && edge.getLength() > 0 && visited.add(edge)) {
+            double length = edge.getLength();
+            boolean last = edge == destination.edge && branch == path.path.size()
+                && destination.getLocationOn(edge) >= from - 1e-6;
+            double to = last ? destination.getLocationOn(edge) : length;
+            curves.add(TrackGeometry.of(graph, edge, Math.clamp(from / length, 0, 1), Math.clamp(to / length, 0, 1)));
+            if (curves.size() > 8192) return new long[0];
+            if (last) return TrackGeometry.encode(curves);
+            // Create only records the selected edge at junctions with multiple continuations.
+            TrackEdge next = null;
+            TrackEdge selected = branch < path.path.size() ? graph.getConnection(path.path.get(branch)) : null;
+            int options = 0;
+            for (var candidate : graph.getConnectionsFrom(edge.node2).values()) {
+                if (candidate.node2 == edge.node1 || !edge.canTravelTo(candidate)) continue;
+                options++;
+                if (next == null || candidate == selected) next = candidate;
             }
+            if (options > 1) {
+                if (next != selected) return new long[0];
+                branch++;
+            }
+            edge = next;
+            from = 0;
         }
-        points.add(BlockPos.containing(plan.end()));
-        return points.stream().mapToLong(BlockPos::asLong).toArray();
+        return new long[0];
     }
 
     public static Plan plan(MinecraftServer server, Train train, GlobalPos target, boolean exact) {
@@ -111,7 +135,8 @@ public final class NavigationTrips {
             if (path != null && (train.doubleEnded || path.distance >= 0)
                 && path.path.stream().allMatch(edge -> target.dimension().equals(edge.getFirst().getLocation().getDimension())
                     && target.dimension().equals(edge.getSecond().getLocation().getDimension()))) {
-                var plan = new Plan(candidate, path, CallJourney.front(train, path.distance < 0 ? -1 : 1).getPosition(train.graph));
+                if (bound && best != null && Math.abs(path.distance) >= Math.abs(best.path.distance)) continue;
+                var plan = new Plan(candidate, path, route(candidate, path, CallJourney.front(train, path.distance < 0 ? -1 : 1)));
                 if (!bound) return plan;
                 if (best == null || Math.abs(path.distance) < Math.abs(best.path.distance)) best = plan;
             }

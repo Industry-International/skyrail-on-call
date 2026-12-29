@@ -9,8 +9,10 @@ import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.graph.TrackGraphHelper;
 import com.simibubi.create.content.trains.track.ITrackBlock;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
+import com.xkmxz.skyrail_on_call.train.TrackGeometry;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -189,6 +191,38 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
         }
         return new TrainPlacement(graph, List.copyOf(units), List.copyOf(layout.spacing()),
             List.copyOf(route), List.copyOf(spaces));
+    }
+
+    long[] boardingGeometry(TravellingPoint anchor, TravellingPoint wheel, boolean backwards) {
+        var start = backwards ? reverse(graph, anchor) : anchor;
+        var end = backwards ? reverse(graph, wheel) : wheel;
+        if (start == null || end == null) return new long[0];
+
+        var curves = new ArrayList<TrackGeometry>();
+        var visited = new HashSet<TrackEdge>();
+        TrackEdge edge = start.edge;
+        double from = start.position;
+        while (edge != null && !edge.isInterDimensional() && visited.add(edge) && curves.size() < 8192) {
+            double length = edge.getLength();
+            if (length <= 0) break;
+            boolean last = edge == end.edge && end.position >= from - 1e-6;
+            double to = last ? end.position : length;
+            if (to > from) {
+                curves.add(TrackGeometry.of(graph, edge, Math.clamp(from / length, 0, 1), Math.clamp(to / length, 0, 1)));
+            }
+            if (last) return TrackGeometry.encode(curves);
+
+            // Placement only advances through a single valid continuation.
+            TrackEdge next = null;
+            for (var candidate : graph.getConnectionsFrom(edge.node2).values()) {
+                if (candidate.node2 == edge.node1 || !edge.canTravelTo(candidate)) continue;
+                if (next != null) return new long[0];
+                next = candidate;
+            }
+            edge = next;
+            from = 0;
+        }
+        return new long[0];
     }
 
     private static boolean walk(TrackGraph graph, TravellingPoint scout, double distance, List<Vec3> route) {

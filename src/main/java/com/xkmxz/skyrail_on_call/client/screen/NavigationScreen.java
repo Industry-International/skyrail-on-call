@@ -3,12 +3,15 @@ package com.xkmxz.skyrail_on_call.client.screen;
 import static com.xkmxz.skyrail_on_call.client.screen.ClaimGui.*;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.simibubi.create.CreateClient;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationMenu;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationMenu.Action;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationPayload;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
+import com.xkmxz.skyrail_on_call.train.TrackGeometry;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -16,11 +19,13 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
@@ -31,9 +36,12 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         ResourceLocation.fromNamespaceAndPath("skyrail_on_call", "textures/gui/navigation_background.png");
     private static final int GOLD = 0xFFF1C46D;
     private static final int MAP_INK = 0xFF303A30;
-    private List<TrackLine> tracks = List.of();
-
-    private record TrackLine(double ax, double az, double bx, double bz) {}
+    private List<TrackGeometry> tracks = List.of();
+    private List<List<Vec3>> sampledTracks = List.of();
+    private List<List<Vec3>> sampledRoute = List.of();
+    private long[] routeCurves = new long[0];
+    private double trackTolerance;
+    private double routeTolerance;
 
     private final EditBox[] axes = new EditBox[3];
     private final List<CompoundTag> stations = new ArrayList<>();
@@ -336,7 +344,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         if (coordinates ? state.contains("Revision") && state.getInt("Revision") == coordinateRevision
             : state.contains("Selected")) return state;
         var visible = state.copy();
-        for (String key : List.of("Target", "Selected", "Ready", "Parking", "Distance", "Route", "Feedback")) visible.remove(key);
+        for (String key : List.of("Target", "Selected", "Ready", "Parking", "Distance", "RouteCurves", "Feedback")) visible.remove(key);
         return visible;
     }
 
@@ -352,7 +360,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         if (previous != state) {
             stations(state);
             if (!fitted && state.contains("Center")
-                || previous != null && !java.util.Arrays.equals(previous.getLongArray("Route"), state.getLongArray("Route"))) {
+                || previous != null && !Arrays.equals(previous.getLongArray("RouteCurves"), state.getLongArray("RouteCurves"))) {
                 fit(state);
             }
             previous = state;
@@ -365,23 +373,20 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private void updateMap(CompoundTag state) {
         var level = minecraft.level;
         if (level == null || !level.dimension().location().toString().equals(state.getString("Dimension"))) return;
-        var lines = new ArrayList<TrackLine>();
+        var curves = new ArrayList<TrackGeometry>();
         for (var graph : CreateClient.RAILWAYS.trackNetworks.values()) {
             for (var location : graph.getNodes()) {
                 if (!level.dimension().equals(location.getDimension())) continue;
                 for (var edge : graph.getConnectionsFrom(graph.locateNode(location)).values()) {
                     if (edge.isInterDimensional() || edge.node1.getNetId() >= edge.node2.getNetId()) continue;
-                    int steps = edge.isTurn() ? 12 : 1;
-                    var from = edge.getPosition(graph, 0);
-                    for (int i = 1; i <= steps; i++) {
-                        var to = edge.getPosition(graph, (double) i / steps);
-                        lines.add(new TrackLine(from.x, from.z, to.x, to.z));
-                        from = to;
-                    }
+                    curves.add(TrackGeometry.of(graph, edge, 0, 1));
                 }
             }
         }
-        tracks = lines;
+        if (!tracks.equals(curves)) {
+            tracks = curves;
+            trackTolerance = 0;
+        }
     }
 
     private int mapX() { return 20; }
@@ -393,16 +398,17 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private void fit(CompoundTag state) {
         if (!state.contains("Center")) return;
         var center = BlockPos.of(state.getLong("Center"));
-        int minX = center.getX(), maxX = minX, minZ = center.getZ(), maxZ = minZ;
-        long[] route = state.getLongArray("Route");
-        for (var value : route) {
-            var point = BlockPos.of(value);
-            minX = Math.min(minX, point.getX());
-            maxX = Math.max(maxX, point.getX());
-            minZ = Math.min(minZ, point.getZ());
-            maxZ = Math.max(maxZ, point.getZ());
+        double minX = center.getX(), maxX = minX, minZ = center.getZ(), maxZ = minZ;
+        var route = TrackGeometry.decode(state.getLongArray("RouteCurves"));
+        for (var curve : route) {
+            for (var point : List.of(curve.start(), curve.control1(), curve.control2(), curve.end())) {
+                minX = Math.min(minX, point.x);
+                maxX = Math.max(maxX, point.x);
+                minZ = Math.min(minZ, point.z);
+                maxZ = Math.max(maxZ, point.z);
+            }
         }
-        if (route.length == 0) {
+        if (route.isEmpty()) {
             for (var station : stations) {
                 var point = BlockPos.of(station.getLong("Track"));
                 minX = Math.min(minX, point.getX());
@@ -564,10 +570,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                 g.blit(terrain, x, y, 0, 0, mapWidth(), MAP_HEIGHT, mapWidth(), MAP_HEIGHT);
                 RenderSystem.disableBlend();
             }
-            for (var track : tracks) line(g, px(track.ax), py(track.az), px(track.bx), py(track.bz), 5, 0xFF848675);
         }
-        long[] route = state.getLongArray("Route");
-        drawRoute(g, route, state);
+        drawTracks(g, state, localDimension);
         var origin = state.getCompound("Origin");
         var selected = state.getCompound("Selected");
         for (var station : stations) {
@@ -626,53 +630,99 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         return total <= 0 ? 0 : Math.clamp(1 - state.getDouble("Remaining") / total, 0, 1);
     }
 
-    private void drawRoute(GuiGraphics g, long[] route, CompoundTag state) {
-        if (route.length < 2) return;
+    private void drawTracks(GuiGraphics g, CompoundTag state, boolean localDimension) {
+        // Subdivide by framebuffer pixels, including the game GUI scale.
+        double tolerance = .15 / (scale * guiScale * minecraft.getWindow().getGuiScale());
+        if (localDimension && trackTolerance != tolerance) {
+            sampledTracks = sample(tracks, tolerance);
+            trackTolerance = tolerance;
+        }
+        var geometry = state.getLongArray("RouteCurves");
+        if (routeTolerance != tolerance || !Arrays.equals(routeCurves, geometry)) {
+            routeCurves = geometry;
+            sampledRoute = sample(TrackGeometry.decode(geometry), tolerance);
+            routeTolerance = tolerance;
+        }
+        g.flush();
+        var type = RenderType.gui();
+        var buffer = g.bufferSource().getBuffer(type);
+        if (localDimension) drawPaths(g, buffer, sampledTracks, 2.5, 0xFF848675);
+        drawPaths(g, buffer, sampledRoute, 5, 0xFF5E4B2F);
+        drawPaths(g, buffer, sampledRoute, 2.5, GOLD);
+        double fraction = state.getString("Phase").equals("arrived") ? 1
+            : state.contains("Remaining") ? progress(state) : 0;
+        if (fraction > 0) drawCompleted(g, buffer, fraction);
+        g.flush();
+    }
+
+    private static List<List<Vec3>> sample(List<TrackGeometry> curves, double tolerance) {
+        var paths = new ArrayList<List<Vec3>>(curves.size());
+        for (var curve : curves) {
+            var points = new ArrayList<Vec3>();
+            curve.sample(tolerance, points::add);
+            paths.add(points);
+        }
+        return paths;
+    }
+
+    private void drawPaths(GuiGraphics g, VertexConsumer buffer, List<List<Vec3>> paths, double radius, int color) {
+        for (var path : paths) stroke(g, buffer, path, radius, color, Double.POSITIVE_INFINITY);
+    }
+
+    private void drawCompleted(GuiGraphics g, VertexConsumer buffer, double fraction) {
         double total = 0;
-        for (int i = 1; i < route.length; i++) total += Math.sqrt(BlockPos.of(route[i]).distSqr(BlockPos.of(route[i - 1])));
-        double completed = state.getString("Phase").equals("arrived") ? total
-            : state.contains("Remaining") ? progress(state) * total : 0;
-        for (int i = 1; i < route.length; i++) {
-            var a = BlockPos.of(route[i - 1]);
-            var b = BlockPos.of(route[i]);
-            double length = Math.sqrt(a.distSqr(b));
-            int ax = px(a.getX()), ay = py(a.getZ()), bx = px(b.getX()), by = py(b.getZ());
-            line(g, ax, ay, bx, by, 10, 0xFF5E4B2F);
-            line(g, ax, ay, bx, by, 5, GOLD);
-            if (completed > 0 && length > 0) {
-                double fraction = Math.min(1, completed / length);
-                line(g, ax, ay, (int) Math.round(ax + (bx - ax) * fraction),
-                    (int) Math.round(ay + (by - ay) * fraction), 5, 0xFFA5BF80);
-            }
-            completed -= length;
+        for (var path : sampledRoute) total += pathLength(path);
+        double remaining = total * fraction;
+        for (var path : sampledRoute) {
+            if (remaining <= 0) break;
+            stroke(g, buffer, path, 2.5, 0xFFA5BF80, remaining);
+            remaining -= pathLength(path);
         }
     }
 
-    private void line(GuiGraphics g, int ax, int ay, int bx, int by, int size, int color) {
-        if (Math.max(ax, bx) < mapX() || Math.min(ax, bx) > mapX() + mapWidth()
-            || Math.max(ay, by) < mapY() || Math.min(ay, by) > mapY() + MAP_HEIGHT) return;
-        int steps = Math.max(Math.abs(bx - ax), Math.abs(by - ay));
-        if (steps > 1200) {
-            double dx = (double) bx - ax, dy = (double) by - ay;
-            double from = 0, to = 1;
-            if (dx != 0) {
-                double a = (mapX() - 4d - ax) / dx, b = (mapX() + mapWidth() + 4d - ax) / dx;
-                from = Math.max(from, Math.min(a, b)); to = Math.min(to, Math.max(a, b));
+    private static double pathLength(List<Vec3> path) {
+        double length = 0;
+        for (int i = 1; i < path.size(); i++) length += path.get(i - 1).distanceTo(path.get(i));
+        return length;
+    }
+
+    private void stroke(GuiGraphics g, VertexConsumer buffer, List<Vec3> points, double radius, int color, double remaining) {
+        Vec3 join = normal(points.get(0), points.get(1)).scale(radius);
+        for (int i = 1; i < points.size() && remaining > 0; i++) {
+            var from = points.get(i - 1);
+            var to = points.get(i);
+            double length = from.distanceTo(to);
+            if (length == 0) continue;
+            var normal = normal(from, to);
+            boolean clipped = remaining < length;
+            if (clipped) to = from.lerp(to, remaining / length);
+            var endJoin = normal.scale(radius);
+            if (!clipped && i + 1 < points.size()) {
+                var bisector = normal.add(normal(to, points.get(i + 1))).normalize();
+                double projection = bisector.dot(normal);
+                if (projection > .5) endJoin = bisector.scale(radius / projection);
             }
-            if (dy != 0) {
-                double a = (mapY() - 4d - ay) / dy, b = (mapY() + MAP_HEIGHT + 4d - ay) / dy;
-                from = Math.max(from, Math.min(a, b)); to = Math.min(to, Math.max(a, b));
+
+            double ax = mapX() + mapWidth() / 2d + (from.x - centerX) * scale;
+            double ay = mapY() + MAP_HEIGHT / 2d + (from.z - centerZ) * scale;
+            double bx = mapX() + mapWidth() / 2d + (to.x - centerX) * scale;
+            double by = mapY() + MAP_HEIGHT / 2d + (to.z - centerZ) * scale;
+            double margin = radius * 2;
+            if (Math.max(ax, bx) + margin >= mapX() && Math.min(ax, bx) - margin <= mapX() + mapWidth()
+                && Math.max(ay, by) + margin >= mapY() && Math.min(ay, by) - margin <= mapY() + MAP_HEIGHT) {
+                var pose = g.pose().last().pose();
+                buffer.addVertex(pose, (float) (ax + join.x), (float) (ay + join.z), 0).setColor(color);
+                buffer.addVertex(pose, (float) (bx + endJoin.x), (float) (by + endJoin.z), 0).setColor(color);
+                buffer.addVertex(pose, (float) (bx - endJoin.x), (float) (by - endJoin.z), 0).setColor(color);
+                buffer.addVertex(pose, (float) (ax - join.x), (float) (ay - join.z), 0).setColor(color);
             }
-            if (from > to) return;
-            bx = (int) Math.round(ax + dx * to); by = (int) Math.round(ay + dy * to);
-            ax = (int) Math.round(ax + dx * from); ay = (int) Math.round(ay + dy * from);
-            steps = Math.max(Math.abs(bx - ax), Math.abs(by - ay));
+            join = endJoin;
+            remaining -= length;
         }
-        for (int i = 0; i <= steps; i++) {
-            double t = steps == 0 ? 0 : (double) i / steps;
-            int x = (int) Math.round(ax + (bx - ax) * t), y = (int) Math.round(ay + (by - ay) * t);
-            g.fill(x - size / 2, y - size / 2, x + (size + 1) / 2, y + (size + 1) / 2, color);
-        }
+    }
+
+    private static Vec3 normal(Vec3 from, Vec3 to) {
+        return new Vec3(from.z - to.z, 0, to.x - from.x).normalize();
     }
 
     private static boolean same(CompoundTag a, CompoundTag b) {
