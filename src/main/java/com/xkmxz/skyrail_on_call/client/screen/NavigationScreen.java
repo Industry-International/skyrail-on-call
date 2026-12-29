@@ -183,6 +183,10 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     }
 
     private void returnToOverview() {
+        if (menu.opensJourney()) {
+            send(Action.BACK);
+            return;
+        }
         if (pendingMapRequest != 0) return;
         if (selecting() && mapDirty && !confirmDiscard) {
             confirmDiscard = true;
@@ -216,6 +220,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     NavigationScreen(NavigationMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
+        if (menu.opensJourney()) view = View.JOURNEY;
     }
 
     private boolean dispatchLayout() {
@@ -713,7 +718,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             stations(state);
             if (!fitted && state.contains("Center")
                 || !mapDetail() && previous != null && !Arrays.equals(previous.getLongArray("RouteCurves"), state.getLongArray("RouteCurves"))) {
-                fit(state);
+                if (menu.opensJourney()) fitDetail();
+                else fit(state);
             }
             previous = state;
         }

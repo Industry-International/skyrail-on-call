@@ -35,6 +35,10 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private enum Source { CLAIMED, EXISTING, NEW }
 
     public final Mode mode;
+    private final boolean opensJourney;
+    private final NavigationTrips.Trip remoteJourney;
+    private final String returnSearch;
+    private final int returnPage;
     private final GlobalPos origin;
     private UUID trainId;
     private Source trainSource = Source.CLAIMED;
@@ -58,25 +62,44 @@ public final class NavigationMenu extends AbstractContainerMenu {
 
     public static boolean open(ServerPlayer player, Mode mode, GlobalPos origin, Train train) {
         return player.openMenu(new SimpleMenuProvider((id, inventory, who) ->
-            new NavigationMenu(id, mode, origin, train == null ? null : train.id, player),
-            NavigationTrips.text("title")), buffer -> buffer.writeEnum(mode)).isPresent();
+            new NavigationMenu(id, mode, origin, train == null ? null : train.id, player, false, null, "", 0),
+            NavigationTrips.text("title")), buffer -> {
+                buffer.writeEnum(mode);
+                buffer.writeBoolean(false);
+            }).isPresent();
+    }
+
+    static boolean openRemoteJourney(ServerPlayer player, boolean admin, NavigationTrips.Trip trip, String search, int page) {
+        var mode = admin ? Mode.ADMIN : Mode.PERSONAL;
+        return player.openMenu(new SimpleMenuProvider((id, inventory, who) ->
+            new NavigationMenu(id, mode, null, trip.train, player, true, trip, search, page),
+            NavigationTrips.text("journey")), buffer -> {
+                buffer.writeEnum(mode);
+                buffer.writeBoolean(true);
+            }).isPresent();
     }
 
     public NavigationMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
-        this(id, buffer.readEnum(Mode.class), null, null, null);
+        this(id, buffer.readEnum(Mode.class), null, null, null, buffer.readBoolean(), null, "", 0);
     }
 
-    private NavigationMenu(int id, Mode mode, GlobalPos origin, UUID trainId, ServerPlayer viewer) {
+    private NavigationMenu(int id, Mode mode, GlobalPos origin, UUID trainId, ServerPlayer viewer,
+                           boolean opensJourney, NavigationTrips.Trip remoteJourney, String returnSearch, int returnPage) {
         super(ClaimMenuTypes.NAVIGATION.get(), id);
         this.mode = mode;
         this.origin = origin;
         this.trainId = trainId;
         this.viewer = viewer;
+        this.opensJourney = opensJourney;
+        this.remoteJourney = remoteJourney;
+        this.returnSearch = returnSearch;
+        this.returnPage = returnPage;
     }
 
     private boolean registry() { return mode == Mode.PERSONAL || mode == Mode.ADMIN; }
 
     public boolean coordinatesAllowed() { return mode == Mode.PERSONAL || mode == Mode.ADMIN; }
+    public boolean opensJourney() { return opensJourney; }
     public CompoundTag snapshot() { return snapshot; }
     void receive(CompoundTag data) { snapshot = data; }
 
@@ -97,6 +120,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
 
     void act(ServerPlayer player, NavigationPayload.Request request) {
         if (!stillValid(player)) return;
+        if (opensJourney && request.action() != Action.CANCEL && request.action() != Action.BACK) return;
         var stations = NavigationStations.get(player);
         var source = origin == null ? null : stations.get(player, origin);
         var train = mode == Mode.SIGN || trainSource == Source.NEW ? null : Create.RAILWAYS.trains.get(trainId);
@@ -242,7 +266,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 }
             }
             case BACK -> {
-                if (coordinatesAllowed()) ClaimMenu.open(player, mode == Mode.ADMIN, "");
+                if (remoteJourney != null) ClaimMenu.open(player, mode == Mode.ADMIN, returnSearch, remoteJourney.train, returnPage);
+                else if (coordinatesAllowed()) ClaimMenu.open(player, mode == Mode.ADMIN, "");
                 else if (mode == Mode.ONBOARD) TrainSettingsMenu.open(player, train);
                 return;
             }
@@ -251,6 +276,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
     }
 
     private NavigationTrips.Trip trip(ServerPlayer player) {
+        if (remoteJourney != null) return remoteJourney;
         return registry() ? NavigationTrips.registryTrip(player) : NavigationTrips.get(player, origin, trainId);
     }
 
@@ -463,8 +489,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 refreshRegistryPreview(player, null);
             }
         }
-        var dimension = navigationDimension(player, train);
-        if (registry()) {
+        var dimension = remoteJourney == null ? navigationDimension(player, train) : remoteJourney.target.dimension();
+        if (registry() && remoteJourney == null) {
             if (mode == Mode.PERSONAL) {
                 next.putBoolean("PersonalTrainSelected", personalTrainSelected);
                 next.putBoolean("HasPersonalTrains", personalTrainSelected
@@ -529,6 +555,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             next.putBoolean("Active", trip.active());
             next.putString("Destination", encode(trip.name, player));
             next.putLong("Target", trip.target.pos().asLong());
+            if (!next.contains("Center")) next.putLong("Center", trip.target.pos().asLong());
             if ((trip.phase.equals("travel") || trip.phase.equals("pickup")) && train != null) {
                 next.putDouble("Remaining", Math.abs(train.navigation.distanceToDestination));
             }

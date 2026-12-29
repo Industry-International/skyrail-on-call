@@ -58,6 +58,7 @@ public final class NavigationTrips {
         private boolean administrator;
         private UUID claimant;
         private boolean wasPaused;
+        private boolean remoteCall;
 
         private Trip(GlobalPos origin, GlobalPos target, Component name, UUID train, String phase, long deadline) {
             this.origin = origin;
@@ -207,10 +208,16 @@ public final class NavigationTrips {
         return TRIPS.get(player.getUUID());
     }
 
+    public static Trip remoteCallTrip(ServerPlayer player, UUID train) {
+        var trip = registryTrip(player);
+        return trip != null && trip.remoteCall && trip.train.equals(train) ? trip : null;
+    }
+
     static void recordRemoteCall(ServerPlayer player, Train train, GlobalPos target, Plan plan) {
         var name = Component.literal(target.pos().toShortString());
         var trip = new Trip(null, target, name, train.id, plan == null ? "arrived" : "travel", Long.MAX_VALUE);
         trip.plan = plan;
+        trip.remoteCall = true;
         TRIPS.put(player.getUUID(), trip);
     }
 

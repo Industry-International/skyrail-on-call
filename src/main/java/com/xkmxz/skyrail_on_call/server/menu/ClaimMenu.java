@@ -5,6 +5,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.TrainNames;
 import com.xkmxz.skyrail_on_call.server.train.claim.TrainClaims;
+import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.journey.RegistryTrainControls;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import java.util.ArrayList;
@@ -34,7 +35,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
     public static final int LIST = 5, NEARBY = 6, PREVIOUS = 7, NEXT = 8, BACK = 9,
         ADMIN = 10, PAY = 11, CHOOSE_OWNER = 12, RELEASE = 13, DELETE = 14,
         CONFIRM_RELEASE = 15, CONFIRM_DELETE = 16, ASSIGN = 17, REMOTE_CALL = 18, EMERGENCY_STOP = 19,
-        NAVIGATION = 20;
+        NAVIGATION = 20, VIEW_JOURNEY = 21;
     public enum View { LIST, NEARBY, RELEASE, DELETE, RECIPIENTS }
     private static final int DETAIL = PAGE_SIZE;
     private static final int FOOTER = PAGE_SIZE + 1;
@@ -55,12 +56,18 @@ public final class ClaimMenu extends AbstractContainerMenu {
     private int lastPage;
 
     public static int open(ServerPlayer player, boolean admin, String search) {
+        return open(player, admin, search, null, 0);
+    }
+
+    static int open(ServerPlayer player, boolean admin, String search, UUID selected, int page) {
         boolean authorized = player.hasPermissions(2);
         if (admin && !authorized) {
             return 0;
         }
         return player.openMenu(new SimpleMenuProvider((id, inventory, viewer) -> {
             var menu = new ClaimMenu(id, admin, authorized, search);
+            menu.selected = selected;
+            menu.page = page;
             menu.refresh(player);
             return menu;
         }, TrainClaims.message(admin ? "admin_title" : "personal_title")), buffer -> {
@@ -100,6 +107,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
     public int selectedRow() { return rowSelection.get() - 1; }
     public boolean hasPrevious() { return (pageFlags.get() & 1) != 0; }
     public boolean hasNext() { return (pageFlags.get() & 2) != 0; }
+    public boolean hasRemoteJourney() { return (pageFlags.get() & 8) != 0; }
     public ItemStack row(int index) { return display.getItem(index); }
     public ItemStack detail() { return display.getItem(DETAIL); }
     public List<Component> footer() { return display.getItem(FOOTER).getOrDefault(DataComponents.LORE, ItemLore.EMPTY).lines(); }
@@ -182,6 +190,11 @@ public final class ClaimMenu extends AbstractContainerMenu {
                 return NavigationMenu.open(player, admin ? NavigationMenu.Mode.ADMIN : NavigationMenu.Mode.PERSONAL,
                     null, view() == View.LIST && canPreview(player, train) && !train.invalid ? train : null);
             }
+            case VIEW_JOURNEY -> {
+                if (view() != View.LIST || !canPreview(player, train) || train.invalid) return false;
+                var trip = NavigationTrips.remoteCallTrip(player, train.id);
+                return trip != null && NavigationMenu.openRemoteJourney(player, admin, trip, search, page);
+            }
             case REMOTE_CALL, EMERGENCY_STOP -> {
                 if (view() != View.LIST || !canPreview(player, train) || train.invalid) return false;
                 trainActionFeedback = action == REMOTE_CALL
@@ -247,7 +260,10 @@ public final class ClaimMenu extends AbstractContainerMenu {
         } else {
             renderList(player);
         }
-        pageFlags.set((page > 0 ? 1 : 0) | (page < lastPage ? 2 : 0) | (recipient != null ? 4 : 0));
+        boolean hasRemoteJourney = view() == View.LIST && train != null && !train.invalid
+            && NavigationTrips.remoteCallTrip(player, train.id) != null;
+        pageFlags.set((page > 0 ? 1 : 0) | (page < lastPage ? 2 : 0) | (recipient != null ? 4 : 0)
+            | (hasRemoteJourney ? 8 : 0));
         var price = TrainClaims.costFor(selected == null ? null : Create.RAILWAYS.trains.get(selected));
         List<Component> footer = new ArrayList<>(List.of(quota(player),
             TrainClaims.message("page", page + 1, lastPage + 1),

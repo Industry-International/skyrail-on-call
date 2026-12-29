@@ -345,6 +345,7 @@
   "item.skyrail_on_call.train_registry_manager": "Train Registry Manager",
   "skyrail_on_call.claim.admin_required": "Only administrators can use the Train Registry Manager.",
   "skyrail_on_call.claim.remote_call": "Call Train",
+  "skyrail_on_call.claim.view_journey": "View Trip",
   "skyrail_on_call.claim.emergency_stop": "Emergency Stop",
   "skyrail_on_call.claim.remote_unavailable": "The train is in another dimension or cannot navigate.",
   "skyrail_on_call.claim.remote_busy": "The train has passengers, a driver, or an active destination.",
