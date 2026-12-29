@@ -1,0 +1,269 @@
+package com.xkmxz.skyrail_on_call.client.screen;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.logging.LogUtils;
+import com.xkmxz.skyrail_on_call.config.CacheDirectories;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.storage.LevelResource;
+
+final class NavigationMapCache {
+    static final int BACKGROUND = 0xFFE3E1CF;
+    private static final int FORMAT = 0x534B0001;
+    private static final int SIDE = XaeroTerrain.SIDE;
+    private static final int REGION_SHIFT = XaeroTerrain.REGION_SHIFT;
+    private static final int SAMPLE_SHIFT = XaeroTerrain.SAMPLE_SHIFT;
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor(task -> {
+        var thread = new Thread(task, "Skyrail map cache");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private static final NavigationMapCache INSTANCE = new NavigationMapCache();
+
+    private record Scope(Path source, Path disk) {}
+    private record Region(int x, int z) {}
+    private record Tile(int[] pixels, long sourceTime, long checkedAt) {}
+    private record View(double x, double z, double scale, int width, int height, int revision) {}
+
+    private final Map<Region, Tile> tiles = lru(160);
+    private final Map<Region, CompletableFuture<Tile>> pending = new LinkedHashMap<>();
+    private final Map<Long, int[]> live = lru(4096);
+    private ClientLevel level;
+    private Scope scope;
+    private int revision;
+    private View view;
+    private DynamicTexture texture;
+    private ResourceLocation textureId;
+
+    static NavigationMapCache get() { return INSTANCE; }
+
+    private static <K, V> Map<K, V> lru(int limit) {
+        return new LinkedHashMap<>(16, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
+                return size() > limit;
+            }
+        };
+    }
+
+    void update(Minecraft minecraft) {
+        var current = minecraft.level;
+        var source = current == null ? null : XaeroTerrain.directory(current);
+        Scope next = null;
+        if (current != null) {
+            String world = minecraft.getSingleplayerServer() != null
+                ? minecraft.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().toString()
+                : minecraft.getCurrentServer() == null ? null : minecraft.getCurrentServer().ip;
+            String key = (source != null ? source.toString() : world) + "\n" + current.dimension().location();
+            Path disk = source == null ? null : CacheDirectories.map()
+                .resolve(UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString());
+            next = new Scope(source, disk);
+        }
+        if (level != current || !java.util.Objects.equals(scope, next)) {
+            pending.values().forEach(task -> task.cancel(false));
+            pending.clear();
+            tiles.clear();
+            if (level != current) live.clear();
+            level = current;
+            scope = next;
+            revision++;
+        }
+        if (current == null || minecraft.player == null) return;
+        if (scope.source != null) {
+            var done = pending.entrySet().iterator();
+            while (done.hasNext()) {
+                var entry = done.next();
+                if (!entry.getValue().isDone()) continue;
+                var tile = entry.getValue().getNow(null);
+                if (tile != null) {
+                    var previous = tiles.put(entry.getKey(), tile);
+                    if (previous == null ? tile.pixels != null : previous.pixels != tile.pixels) revision++;
+                }
+                done.remove();
+            }
+        }
+        sampleLoaded(minecraft);
+    }
+
+    private void sampleLoaded(Minecraft minecraft) {
+        var player = minecraft.player.chunkPosition();
+        int radius = Math.min(16, minecraft.options.getEffectiveRenderDistance());
+        var pos = new BlockPos.MutableBlockPos();
+        int budget = 48;
+        for (int ring = 0; ring <= radius && budget > 0; ring++) {
+            for (int dz = -ring; dz <= ring && budget > 0; dz++) {
+                for (int dx = -ring; dx <= ring && budget > 0; dx++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) continue;
+                    int x = player.x + dx, z = player.z + dz;
+                    long key = ChunkPos.asLong(x, z);
+                    if (live.containsKey(key)) continue;
+                    var chunk = level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
+                    if (chunk == null) continue;
+                    int[] pixels = new int[16];
+                    for (int i = 0; i < pixels.length; i++) {
+                        int bx = (i % 4) * 4 + 2;
+                        int bz = (i / 4) * 4 + 2;
+                        var color = chunk.getBlockState(pos.set(x * 16 + bx,
+                            chunk.getHeight(Heightmap.Types.WORLD_SURFACE, bx, bz), z * 16 + bz)).getMapColor(level, pos);
+                        pixels[i] = color == MapColor.NONE ? 0 : fade(color.col);
+                    }
+                    live.put(key, pixels);
+                    revision++;
+                    budget--;
+                }
+            }
+        }
+    }
+
+    ResourceLocation texture(Minecraft minecraft, double cx, double cz, double scale,
+                             int width, int height) {
+        if (level != minecraft.level) update(minecraft);
+        if (scope != null && scope.source != null) requestVisible(cx, cz, scale, width, height);
+        var next = new View(cx, cz, scale, width, height, revision);
+        if (next.equals(view)) return textureId;
+        if (texture == null) {
+            texture = new DynamicTexture(new NativeImage(width, height, false));
+            textureId = minecraft.getTextureManager().register("skyrail_navigation_map", texture);
+        }
+        var image = texture.getPixels();
+        for (int y = 0; y < height; y += 2) {
+            int bz = (int) Math.floor(cz + (y + 1 - height / 2d) / scale);
+            for (int x = 0; x < width; x += 2) {
+                int bx = (int) Math.floor(cx + (x + 1 - width / 2d) / scale);
+                int color = color(bx, bz);
+                for (int sy = y; sy < Math.min(y + 2, height); sy++) {
+                    for (int sx = x; sx < Math.min(x + 2, width); sx++) {
+                        int pixel = (sx % 16 == 0 || sy % 16 == 0) ? lighten(color) : color;
+                        image.setPixelRGBA(sx, sy, 0xFF000000 | (pixel & 255) << 16 | pixel & 0xFF00 | (pixel >> 16 & 255));
+                    }
+                }
+            }
+        }
+        texture.upload();
+        view = next;
+        return textureId;
+    }
+
+    private void requestVisible(double x, double z, double scale, int width, int height) {
+        int rx = (int) Math.floor(x) >> REGION_SHIFT, rz = (int) Math.floor(z) >> REGION_SHIFT;
+        int minX = (int) Math.floor(x - width / (2 * scale)) >> REGION_SHIFT;
+        int maxX = (int) Math.floor(x + width / (2 * scale)) >> REGION_SHIFT;
+        int minZ = (int) Math.floor(z - height / (2 * scale)) >> REGION_SHIFT;
+        int maxZ = (int) Math.floor(z + height / (2 * scale)) >> REGION_SHIFT;
+        long now = System.currentTimeMillis();
+        Scope requested = scope;
+        for (int ring = 0; ring <= 5 && pending.size() < 8; ring++) {
+            for (int X = Math.max(minX, rx - ring); X <= Math.min(maxX, rx + ring) && pending.size() < 8; X++) {
+                for (int Z = Math.max(minZ, rz - ring); Z <= Math.min(maxZ, rz + ring) && pending.size() < 8; Z++) {
+                    if (Math.max(Math.abs(X - rx), Math.abs(Z - rz)) != ring) continue;
+                    var key = new Region(X, Z);
+                    var previous = tiles.get(key);
+                    if (pending.containsKey(key) || previous != null && now - previous.checkedAt < 30_000) continue;
+                    pending.put(key, CompletableFuture.supplyAsync(() -> load(requested, key, previous), IO));
+                }
+            }
+        }
+    }
+
+    private int color(int x, int z) {
+        int[] chunk = live.get(ChunkPos.asLong(x >> 4, z >> 4));
+        if (chunk != null) {
+            int color = chunk[(z & 15) / 4 * 4 + (x & 15) / 4];
+            if (color != 0) return color;
+        }
+        var tile = tiles.get(new Region(x >> REGION_SHIFT, z >> REGION_SHIFT));
+        if (tile != null && tile.pixels != null) {
+            int value = tile.pixels[((z >> SAMPLE_SHIFT) & (SIDE - 1)) * SIDE + ((x >> SAMPLE_SHIFT) & (SIDE - 1))];
+            if (value != 0) return value;
+        }
+        return BACKGROUND;
+    }
+
+    private static Tile load(Scope scope, Region region, Tile previous) {
+        String name = region.x + "_" + region.z;
+        Path source = scope.source.resolve(name + ".xwmc");
+        Path disk = scope.disk.resolve(name + ".bin");
+        if (!Files.isRegularFile(source)) {
+            String cacheVersion = scope.source.getFileName().toString().substring("cache_".length());
+            source = scope.source.getParent().resolve("cache").resolve(cacheVersion).resolve(name + ".xwmc");
+        }
+        long now = System.currentTimeMillis();
+        try {
+            long stamp = Files.isRegularFile(source) ? Files.getLastModifiedTime(source).toMillis() : 0;
+            if (previous != null && previous.sourceTime == stamp) return new Tile(previous.pixels, stamp, now);
+            if (Files.isRegularFile(disk)) {
+                try (var input = new DataInputStream(new java.io.BufferedInputStream(Files.newInputStream(disk)))) {
+                    if (input.readInt() == FORMAT) {
+                        long saved = input.readLong();
+                        if (stamp == 0 || stamp == saved) {
+                            int[] pixels = new int[SIDE * SIDE];
+                            for (int i = 0; i < pixels.length; i++) pixels[i] = input.readInt();
+                            return new Tile(pixels, stamp, now);
+                        }
+                    }
+                } catch (IOException ignored) {
+                    // A partial cache can be regenerated from Xaero.
+                }
+            }
+            if (stamp != 0) {
+                int[] pixels = XaeroTerrain.read(source);
+                if (pixels != null) {
+                    try {
+                        save(disk, stamp, pixels);
+                    } catch (IOException failure) {
+                        LogUtils.getLogger().debug("Could not persist navigation terrain {}", disk, failure);
+                    }
+                    return new Tile(pixels, stamp, now);
+                }
+            }
+        } catch (IOException | RuntimeException error) {
+            LogUtils.getLogger().debug("Could not import Xaero terrain {}", source, error);
+        }
+        return new Tile(previous == null ? null : previous.pixels, previous == null ? 0 : previous.sourceTime, now);
+    }
+
+    private static void save(Path disk, long stamp, int[] pixels) throws IOException {
+        Files.createDirectories(disk.getParent());
+        Path temp = Files.createTempFile(disk.getParent(), "terrain-", ".tmp");
+        try {
+            try (var out = new DataOutputStream(new java.io.BufferedOutputStream(Files.newOutputStream(temp)))) {
+                out.writeInt(FORMAT);
+                out.writeLong(stamp);
+                for (int pixel : pixels) out.writeInt(pixel);
+            }
+            Files.move(temp, disk, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+
+    static int fade(int color) {
+        int r = ((BACKGROUND >> 16 & 255) * 3 + (color >> 16 & 255)) / 4;
+        int g = ((BACKGROUND >> 8 & 255) * 3 + (color >> 8 & 255)) / 4;
+        int b = ((BACKGROUND & 255) * 3 + (color & 255)) / 4;
+        return 0xFF000000 | r << 16 | g << 8 | b;
+    }
+
+    private static int lighten(int color) {
+        return 0xFF000000 | (((color & 0x00F0F0F0) >> 4) * 15 + 0x000F0F0F);
+    }
+}

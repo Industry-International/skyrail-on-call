@@ -17,10 +17,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.chunk.status.ChunkStatus;
-import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.world.level.material.MapColor;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
@@ -28,15 +24,6 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private static final int MAP_HEIGHT = 198;
     private static final int GOLD = 0xFFF1C46D;
     private static final int MAP_INK = 0xFF303A30;
-    private static final int MAP_BACKGROUND = 0xFFE3E1CF;
-    private static final int SAMPLE = 4;
-
-    private final java.util.Map<Long, int[]> terrain = new java.util.LinkedHashMap<>(256, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(java.util.Map.Entry<Long, int[]> eldest) {
-            return size() > 2048;
-        }
-    };
     private List<TrackLine> tracks = List.of();
 
     private record TrackLine(double ax, double az, double bx, double bz) {}
@@ -233,6 +220,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             }
             previous = state;
         }
+        if (mapTicks % 5 == 0) NavigationMapCache.get().update(minecraft);
         if (mapTicks++ % 20 == 0) updateMap(state);
         updateControls();
     }
@@ -240,30 +228,6 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private void updateMap(CompoundTag state) {
         var level = minecraft.level;
         if (level == null || !level.dimension().location().toString().equals(state.getString("Dimension"))) return;
-        var playerChunk = minecraft.player.chunkPosition();
-        int radius = Math.min(32, minecraft.options.getEffectiveRenderDistance());
-        var pos = new BlockPos.MutableBlockPos();
-        int budget = 32;
-        for (int dz = -radius; dz <= radius && budget > 0; dz++) {
-            for (int dx = -radius; dx <= radius && budget > 0; dx++) {
-                int x = playerChunk.x + dx, z = playerChunk.z + dz;
-                var chunk = level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
-                long key = ChunkPos.asLong(x, z);
-                if (chunk == null || terrain.containsKey(key)) continue;
-                int[] colors = new int[16];
-                for (int i = 0; i < colors.length; i++) {
-                    int bx = x * 16 + (i % 4) * SAMPLE + 2;
-                    int bz = z * 16 + (i / 4) * SAMPLE + 2;
-                    int y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, bx & 15, bz & 15);
-                    pos.set(bx, y, bz);
-                    var color = chunk.getBlockState(pos).getMapColor(level, pos);
-                    colors[i] = color == MapColor.NONE ? MAP_BACKGROUND : blendTerrain(color.col);
-                }
-                terrain.put(key, colors);
-                budget--;
-            }
-        }
-
         var lines = new ArrayList<TrackLine>();
         for (var graph : CreateClient.RAILWAYS.trackNetworks.values()) {
             for (var location : graph.getNodes()) {
@@ -281,13 +245,6 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             }
         }
         tracks = lines;
-    }
-
-    private static int blendTerrain(int color) {
-        int r = ((MAP_BACKGROUND >> 16 & 255) * 3 + (color >> 16 & 255)) / 4;
-        int g = ((MAP_BACKGROUND >> 8 & 255) * 3 + (color >> 8 & 255)) / 4;
-        int b = ((MAP_BACKGROUND & 255) * 3 + (color & 255)) / 4;
-        return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
     private int mapX() { return leftPos + 9; }
@@ -385,23 +342,16 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     private void renderMap(GuiGraphics g, CompoundTag state) {
         int x = mapX(), y = mapY();
-        g.fill(x, y, x + MAP_WIDTH, y + MAP_HEIGHT, 0xFFE3E1CF);
         g.enableScissor((int) (guiX + x * guiScale), (int) (guiY + y * guiScale),
             (int) (guiX + (x + MAP_WIDTH) * guiScale), (int) (guiY + (y + MAP_HEIGHT) * guiScale));
         boolean localDimension = minecraft.level != null
             && minecraft.level.dimension().location().toString().equals(state.getString("Dimension"));
-        for (int row = 0; row < MAP_HEIGHT; row += 4) {
-            int bz = (int) Math.floor(centerZ + (row + 2 - MAP_HEIGHT / 2d) / scale);
-            for (int col = 0; col < MAP_WIDTH; col += 4) {
-                int bx = (int) Math.floor(centerX + (col + 2 - MAP_WIDTH / 2d) / scale);
-                int[] tile = localDimension ? terrain.get(ChunkPos.asLong(bx >> 4, bz >> 4)) : null;
-                if (tile != null) {
-                    g.fill(x + col, y + row, x + col + 4, y + row + 4, tile[(bz & 15) / SAMPLE * 4 + (bx & 15) / SAMPLE]);
-                }
-            }
+        if (localDimension) {
+            var background = NavigationMapCache.get().texture(minecraft, centerX, centerZ, scale, MAP_WIDTH, MAP_HEIGHT);
+            g.blit(background, x, y, 0, 0, MAP_WIDTH, MAP_HEIGHT, MAP_WIDTH, MAP_HEIGHT);
+        } else {
+            g.fill(x, y, x + MAP_WIDTH, y + MAP_HEIGHT, NavigationMapCache.BACKGROUND);
         }
-        for (int col = 0; col < MAP_WIDTH; col += 16) g.fill(x + col, y, x + col + 1, y + MAP_HEIGHT, 0x10FFFFFF);
-        for (int row = 0; row < MAP_HEIGHT; row += 16) g.fill(x, y + row, x + MAP_WIDTH, y + row + 1, 0x10FFFFFF);
         if (localDimension) {
             for (var track : tracks) line(g, px(track.ax), py(track.az), px(track.bx), py(track.bz), 1, 0xFFA2A296);
         }

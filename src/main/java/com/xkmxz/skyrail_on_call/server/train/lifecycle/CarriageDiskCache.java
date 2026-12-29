@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.config.CacheDirectories;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -65,15 +66,24 @@ final class CarriageDiskCache {
                 NbtIo.write(input, output);
             }
             String hash = HexFormat.of().formatHex(digest.digest());
-            var directory = directory();
+            var directory = CacheDirectories.trains();
             Files.createDirectories(directory);
             file = directory.resolve(hash + ".nbt");
-            if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && Files.size(file) <= MAX_FILE_BYTES) {
-                var tag = NbtIo.readCompressed(file, NbtAccounter.create(MAX_NBT_BYTES));
+            Path legacy = legacyDirectory().resolve(file.getFileName());
+            Path source = file;
+            if (!Files.exists(file) && Files.isRegularFile(legacy, LinkOption.NOFOLLOW_LINKS)) {
+                try {
+                    Files.move(legacy, file);
+                } catch (IOException ignored) {
+                    if (!Files.exists(file)) source = legacy;
+                }
+            }
+            if (Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS) && Files.size(source) <= MAX_FILE_BYTES) {
+                var tag = NbtIo.readCompressed(source, NbtAccounter.create(MAX_NBT_BYTES));
                 if (hash.equals(tag.getString("Key")) && tag.contains("Carriage", Tag.TAG_COMPOUND)
                     && tag.contains("Actors", Tag.TAG_LONG_ARRAY)) {
                     var actors = Arrays.stream(tag.getLongArray("Actors")).mapToObj(BlockPos::of).toList();
-                    touch(file);
+                    touch(source);
                     LOGGER.debug("Loaded carriage cache {}", file);
                     return new Lookup(file, new TemplateContraptions.Snapshot(tag.getCompound("Carriage"), actors));
                 }
@@ -106,7 +116,7 @@ final class CarriageDiskCache {
         }
     }
 
-    private static Path directory() {
+    private static Path legacyDirectory() {
         return FMLPaths.CONFIGDIR.get().resolve(Skyrail_on_call.ID).resolve("cache").resolve("carriages");
     }
 
