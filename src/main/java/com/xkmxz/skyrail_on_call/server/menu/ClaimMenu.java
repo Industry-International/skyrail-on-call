@@ -178,9 +178,9 @@ public final class ClaimMenu extends AbstractContainerMenu {
                 if (TrainClaims.delete(player, train, admin)) reset(View.LIST);
             }
             case NAVIGATION -> {
-                return view() == View.LIST && (admin || canPreview(player, train) && !train.invalid)
-                    && NavigationMenu.open(player, admin ? NavigationMenu.Mode.ADMIN : NavigationMenu.Mode.PERSONAL,
-                        null, train);
+                if (view() != View.LIST && (admin || view() != View.NEARBY)) return false;
+                return NavigationMenu.open(player, admin ? NavigationMenu.Mode.ADMIN : NavigationMenu.Mode.PERSONAL,
+                    null, view() == View.LIST && canPreview(player, train) && !train.invalid ? train : null);
             }
             case REMOTE_CALL, EMERGENCY_STOP -> {
                 if (view() != View.LIST || !canPreview(player, train) || train.invalid) return false;

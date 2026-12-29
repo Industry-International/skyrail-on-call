@@ -82,15 +82,9 @@ public final class NavigationMenu extends AbstractContainerMenu {
             && server.canInteractWithBlock(origin.pos(), 0) && origin.pos().closerToCenterThan(server.getEyePosition(), 6)
             && server.serverLevel().getBlockEntity(origin.pos()) instanceof CallSignEntity;
         if (mode == Mode.ADMIN) return server.hasPermissions(2);
+        if (mode == Mode.PERSONAL) return server.isAlive();
         Train train = Create.RAILWAYS.trains.get(trainId);
-        if (train == null || train.invalid) return false;
-        UUID owner = TemporaryTrains.data(train).skyrail$claimant();
-        return switch (mode) {
-            case ADMIN -> false;
-            case PERSONAL -> server.getUUID().equals(owner);
-            case ONBOARD -> StationStops.canConfigure(server, train);
-            case SIGN -> false;
-        };
+        return train != null && !train.invalid && StationStops.canConfigure(server, train);
     }
 
     @Override
@@ -130,12 +124,12 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 refreshRegistryPreview(player, Create.RAILWAYS.trains.get(trainId));
             }
             case CYCLE_TRAIN -> {
-                if (mode != Mode.ADMIN || trainSource == Source.NEW) return;
+                if (!registry() || trainSource == Source.NEW) return;
                 var candidates = candidates(player);
                 if (candidates.isEmpty()) return;
                 int step = request.data().getBoolean("Previous") ? -1 : 1;
                 int index = candidates.indexOf(train);
-                trainId = candidates.get(index < 0 ? 0 : Math.floorMod(index + step, candidates.size())).id;
+                trainId = candidates.get(index < 0 ? (step < 0 ? candidates.size() - 1 : 0) : Math.floorMod(index + step, candidates.size())).id;
                 refreshRegistryPreview(player, Create.RAILWAYS.trains.get(trainId));
             }
             case CALL -> {
@@ -365,8 +359,21 @@ public final class NavigationMenu extends AbstractContainerMenu {
         var trip = trip(player);
         boolean showTrip = trip != null && (trip.active() || trip == displayedTrip || target == null && feedback == null && displayedTrip == null);
         var train = Create.RAILWAYS.trains.get(showTrip ? trip.train : trainId);
+        boolean personalTrainSelected = mode == Mode.PERSONAL && eligible(player, Create.RAILWAYS.trains.get(trainId));
+        if (mode == Mode.PERSONAL && !showTrip && !personalTrainSelected) {
+            train = null;
+            if (trainId != null) {
+                trainId = null;
+                refreshRegistryPreview(player, null);
+            }
+        }
         var dimension = navigationDimension(player, train);
         if (registry()) {
+            if (mode == Mode.PERSONAL) {
+                next.putBoolean("PersonalTrainSelected", personalTrainSelected);
+                next.putBoolean("HasPersonalTrains", personalTrainSelected
+                    || Create.RAILWAYS.trains.values().stream().anyMatch(candidate -> eligible(player, candidate)));
+            }
             next.putInt("TrainSource", trainSource.ordinal());
             next.putInt("PreviewVersion", previewVersion);
             if (pickup != null) {
@@ -426,7 +433,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         }
         var plan = showTrip ? trip.plan : preview;
         if (plan != null) {
-            next.putBoolean("Ready", !showTrip);
+            next.putBoolean("Ready", !showTrip && (mode != Mode.PERSONAL || personalTrainSelected));
             next.putLong("Parking", BlockPos.containing(plan.end()).asLong());
             next.putDouble("Distance", Math.abs(plan.path().distance));
             next.putLongArray("RouteCurves", !showTrip && callPlan != null ? callPlan.previewGeometry() : plan.geometry());

@@ -1,4 +1,7 @@
 {
+  "skyrail_on_call.nav.choose_train": "请选择列车",
+  "skyrail_on_call.nav.previous_train": "上一列",
+  "skyrail_on_call.nav.next_train": "下一列",
   "skyrail_on_call.claim.detail_heading": "列车详情",
   "skyrail_on_call.claim.detail_owner": "认领人",
   "skyrail_on_call.claim.detail_dimension": "维度",

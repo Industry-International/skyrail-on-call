@@ -76,6 +76,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private CompoundTag pickupCandidate;
     private CompoundTag appliedRoute;
     private NavigationButton openPickup;
+    private NavigationButton previousTrain;
+    private NavigationButton nextTrain;
     private int generationVersion;
 
     private boolean selecting() { return view == View.SELECT || view == View.PICKUP; }
@@ -193,9 +195,9 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                 button(34, 207, 112, 29, "claimed_train", METAL, () -> selectSource(0));
                 button(151, 207, 112, 29, "existing_train", METAL, () -> selectSource(1));
                 button(268, 207, 128, 29, "new_train", METAL, () -> selectSource(2));
-                button(34, 250, 40, 28, "−", METAL, () -> cycleTrain(true));
-                button(80, 250, 40, 28, "+", METAL, () -> cycleTrain(false));
             }
+            previousTrain = button(34, 250, 70, 28, "previous_train", METAL, () -> cycleTrain(true));
+            nextTrain = button(112, 250, 70, 28, "next_train", METAL, () -> cycleTrain(false));
             openJourney = button(248, 156, 140, 32, "journey", METAL, () -> show(View.JOURNEY));
             dispatchTrain = button(632, 456, 178, 38, "personal_dispatch", AMBER, this::dispatchAppliedRoute);
             button(752, 27, 74, 29, "back", METAL, () -> send(Action.BACK));
@@ -398,12 +400,16 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         boolean sign = menu.mode == NavigationMenu.Mode.SIGN;
         if (overview()) {
             if (active) appliedRoute = null;
-            openMap.active = !active;
-            openPickup.active = !active;
+            boolean personal = menu.mode == NavigationMenu.Mode.PERSONAL;
+            boolean canPlan = !active && (!personal || state.getBoolean("PersonalTrainSelected"));
+            openMap.active = canPlan;
+            openPickup.active = canPlan;
+            previousTrain.visible = nextTrain.visible = state.getInt("TrainSource") != 2;
+            previousTrain.active = nextTrain.active = !active && (!personal || state.getBoolean("HasPersonalTrains"));
             dispatchTrain.setMessage(caption(state.getInt("TrainSource") == 2 ? "generation_preview"
                 : menu.mode == NavigationMenu.Mode.ADMIN ? "dispatch_confirm" : "personal_dispatch"));
             openJourney.visible = state.contains("Phase");
-            dispatchTrain.active = !active && samePreview(appliedRoute, state);
+            dispatchTrain.active = canPlan && samePreview(appliedRoute, state);
             return;
         }
         if (renamePage) {
@@ -616,7 +622,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         label(g, caption(menu.mode == NavigationMenu.Mode.PERSONAL ? "claimed_train" : "dispatch_train"),
             34, 95, 18, 342, GOLD);
         label(g, state.getInt("TrainSource") == 2 ? caption("new_train")
-            : state.contains("Train") ? component(state, "Train") : caption("no_train"),
+            : state.contains("Train") ? component(state, "Train")
+            : caption(state.getBoolean("HasPersonalTrains") ? "choose_train" : "no_train"),
             34, 130, 18, 342, 0xFFF2E9D7);
         if (state.contains("Phase")) {
             label(g, feedback(state), 34, 162, 13, 208, 0xFFC0B6A0);

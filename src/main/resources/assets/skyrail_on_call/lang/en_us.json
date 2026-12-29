@@ -1,4 +1,7 @@
 {
+  "skyrail_on_call.nav.choose_train": "Select a train",
+  "skyrail_on_call.nav.previous_train": "Previous train",
+  "skyrail_on_call.nav.next_train": "Next train",
   "skyrail_on_call.claim.detail_heading": "Train details",
   "skyrail_on_call.claim.detail_owner": "Owner",
   "skyrail_on_call.claim.detail_dimension": "Dimension",
