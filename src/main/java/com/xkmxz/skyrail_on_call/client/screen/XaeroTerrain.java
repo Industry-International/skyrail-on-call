@@ -16,8 +16,11 @@ final class XaeroTerrain {
 
     record Session(Path directory, String subworld) {}
 
+    static boolean isInstalled() {
+        return ModList.get().isLoaded("xaeroworldmap");
+    }
+
     static Session session(ClientLevel level, boolean multiplayer) {
-        if (!ModList.get().isLoaded("xaeroworldmap")) return null;
         try {
             Class<?> sessionType = Class.forName("xaero.map.WorldMapSession");
             Object session = sessionType.getMethod("getCurrentSession").invoke(null);

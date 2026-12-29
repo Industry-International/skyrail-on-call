@@ -22,16 +22,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.chunk.status.ChunkStatus;
-import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.storage.LevelResource;
 
 final class NavigationMapCache {
-    static final int BACKGROUND = 0xFFE3E1CF;
+    private static final int BACKGROUND = 0xFFE3E1CF;
     private static final int FORMAT = 0x534B0001;
     private static final int SIDE = XaeroTerrain.SIDE;
     private static final int REGION_SHIFT = XaeroTerrain.REGION_SHIFT;
@@ -50,7 +45,6 @@ final class NavigationMapCache {
 
     private final Map<Region, Tile> tiles = lru(160);
     private final Map<Region, CompletableFuture<Tile>> pending = new LinkedHashMap<>();
-    private final Map<Long, int[]> live = lru(4096);
     private ClientLevel level;
     private Scope scope;
     private int revision;
@@ -68,7 +62,8 @@ final class NavigationMapCache {
         };
     }
 
-    void update(Minecraft minecraft, boolean sample) {
+    void update(Minecraft minecraft) {
+        if (!XaeroTerrain.isInstalled()) return;
         var current = minecraft.level;
         boolean singleplayer = minecraft.getSingleplayerServer() != null;
         Scope next = current == null ? null : resolveScope(worldDirectory(minecraft, current), singleplayer,
@@ -80,7 +75,6 @@ final class NavigationMapCache {
             if (!singleplayer || level != current || scope == null || next == null
                 || !Objects.equals(scope.disk, next.disk)) {
                 tiles.clear();
-                live.clear();
             } else {
                 tiles.replaceAll((region, tile) -> new Tile(tile.pixels, tile.sourceTime, 0));
             }
@@ -100,7 +94,6 @@ final class NavigationMapCache {
             }
             done.remove();
         }
-        if (sample || changed) sampleLoaded(minecraft);
     }
 
     private static Scope resolveScope(Path world, boolean singleplayer, String dimension, XaeroTerrain.Session xaero) {
@@ -130,42 +123,14 @@ final class NavigationMapCache {
         return UUID.nameUUIDFromBytes(value.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
-    private void sampleLoaded(Minecraft minecraft) {
-        var player = minecraft.player.chunkPosition();
-        int radius = Math.min(16, minecraft.options.getEffectiveRenderDistance());
-        var pos = new BlockPos.MutableBlockPos();
-        int budget = 48;
-        for (int ring = 0; ring <= radius && budget > 0; ring++) {
-            for (int dz = -ring; dz <= ring && budget > 0; dz++) {
-                for (int dx = -ring; dx <= ring && budget > 0; dx++) {
-                    if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) continue;
-                    int x = player.x + dx, z = player.z + dz;
-                    long key = ChunkPos.asLong(x, z);
-                    if (live.containsKey(key)) continue;
-                    var chunk = level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
-                    if (chunk == null) continue;
-                    int[] pixels = new int[16];
-                    for (int i = 0; i < pixels.length; i++) {
-                        int bx = (i % 4) * 4 + 2;
-                        int bz = (i / 4) * 4 + 2;
-                        var color = chunk.getBlockState(pos.set(x * 16 + bx,
-                            chunk.getHeight(Heightmap.Types.WORLD_SURFACE, bx, bz), z * 16 + bz)).getMapColor(level, pos);
-                        pixels[i] = color == MapColor.NONE ? 0 : fade(color.col);
-                    }
-                    live.put(key, pixels);
-                    revision++;
-                    budget--;
-                }
-            }
-        }
-    }
-
     ResourceLocation texture(Minecraft minecraft, double cx, double cz, double scale,
                              int width, int height) {
-        if (level != minecraft.level) update(minecraft, true);
-        if (scope != null) requestVisible(cx, cz, scale, width, height);
+        if (level != minecraft.level) update(minecraft);
+        if (scope == null) return null;
+        requestVisible(cx, cz, scale, width, height);
         var next = new View(cx, cz, scale, width, height, revision);
         if (next.equals(view)) return textureId;
+        if (tiles.values().stream().noneMatch(tile -> tile.pixels != null)) return null;
         if (texture == null) {
             texture = new DynamicTexture(new NativeImage(width, height, false));
             textureId = minecraft.getTextureManager().register("skyrail_navigation_map", texture);
@@ -178,8 +143,8 @@ final class NavigationMapCache {
                 int color = color(bx, bz);
                 for (int sy = y; sy < Math.min(y + 2, height); sy++) {
                     for (int sx = x; sx < Math.min(x + 2, width); sx++) {
-                        int pixel = (sx % 16 == 0 || sy % 16 == 0) ? lighten(color) : color;
-                        image.setPixelRGBA(sx, sy, 0xFF000000 | (pixel & 255) << 16 | pixel & 0xFF00 | (pixel >> 16 & 255));
+                        image.setPixelRGBA(sx, sy, color == 0 ? 0
+                            : 0xFF000000 | (color & 255) << 16 | color & 0xFF00 | (color >> 16 & 255));
                     }
                 }
             }
@@ -211,17 +176,11 @@ final class NavigationMapCache {
     }
 
     private int color(int x, int z) {
-        int[] chunk = live.get(ChunkPos.asLong(x >> 4, z >> 4));
-        if (chunk != null) {
-            int color = chunk[(z & 15) / 4 * 4 + (x & 15) / 4];
-            if (color != 0) return color;
-        }
         var tile = tiles.get(new Region(x >> REGION_SHIFT, z >> REGION_SHIFT));
         if (tile != null && tile.pixels != null) {
-            int value = tile.pixels[((z >> SAMPLE_SHIFT) & (SIDE - 1)) * SIDE + ((x >> SAMPLE_SHIFT) & (SIDE - 1))];
-            if (value != 0) return value;
+            return tile.pixels[((z >> SAMPLE_SHIFT) & (SIDE - 1)) * SIDE + ((x >> SAMPLE_SHIFT) & (SIDE - 1))];
         }
-        return BACKGROUND;
+        return 0;
     }
 
     private static Tile load(Scope scope, Region region, Tile previous) {
@@ -302,7 +261,4 @@ final class NavigationMapCache {
         return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
-    private static int lighten(int color) {
-        return 0xFF000000 | (((color & 0x00F0F0F0) >> 4) * 15 + 0x000F0F0F);
-    }
 }

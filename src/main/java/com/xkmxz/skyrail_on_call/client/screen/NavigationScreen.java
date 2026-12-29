@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.client.screen;
 
 import static com.xkmxz.skyrail_on_call.client.screen.ClaimGui.*;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.simibubi.create.CreateClient;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationMenu;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationMenu.Action;
@@ -16,12 +17,15 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private static final int MAP_WIDTH = 282;
     private static final int MAP_HEIGHT = 198;
+    private static final ResourceLocation MAP_BACKGROUND =
+        ResourceLocation.fromNamespaceAndPath("skyrail_on_call", "textures/gui/navigation_background.png");
     private static final int GOLD = 0xFFF1C46D;
     private static final int MAP_INK = 0xFF303A30;
     private List<TrackLine> tracks = List.of();
@@ -62,7 +66,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     @Override
     protected void init() {
-        NavigationMapCache.get().update(minecraft, true);
+        NavigationMapCache.get().update(minecraft);
         super.init();
         guiScale = Math.min(2f, Math.min((width - 12f) / imageWidth, (height - 12f) / imageHeight));
         guiX = (width - guiScale * imageWidth) / 2;
@@ -221,7 +225,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             }
             previous = state;
         }
-        NavigationMapCache.get().update(minecraft, mapTicks % 5 == 0);
+        NavigationMapCache.get().update(minecraft);
         if (mapTicks++ % 20 == 0) updateMap(state);
         updateControls();
     }
@@ -347,13 +351,15 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             (int) (guiX + (x + MAP_WIDTH) * guiScale), (int) (guiY + (y + MAP_HEIGHT) * guiScale));
         boolean localDimension = minecraft.level != null
             && minecraft.level.dimension().location().toString().equals(state.getString("Dimension"));
+        g.blit(MAP_BACKGROUND, x, y, 0, 0, MAP_WIDTH, MAP_HEIGHT, MAP_WIDTH, MAP_HEIGHT);
         if (localDimension) {
-            var background = NavigationMapCache.get().texture(minecraft, centerX, centerZ, scale, MAP_WIDTH, MAP_HEIGHT);
-            g.blit(background, x, y, 0, 0, MAP_WIDTH, MAP_HEIGHT, MAP_WIDTH, MAP_HEIGHT);
-        } else {
-            g.fill(x, y, x + MAP_WIDTH, y + MAP_HEIGHT, NavigationMapCache.BACKGROUND);
-        }
-        if (localDimension) {
+            var terrain = NavigationMapCache.get().texture(minecraft, centerX, centerZ, scale, MAP_WIDTH, MAP_HEIGHT);
+            if (terrain != null) {
+                RenderSystem.enableBlend();
+                RenderSystem.defaultBlendFunc();
+                g.blit(terrain, x, y, 0, 0, MAP_WIDTH, MAP_HEIGHT, MAP_WIDTH, MAP_HEIGHT);
+                RenderSystem.disableBlend();
+            }
             for (var track : tracks) line(g, px(track.ax), py(track.az), px(track.bx), py(track.bz), 1, 0xFFA2A296);
         }
         long[] route = state.getLongArray("Route");
