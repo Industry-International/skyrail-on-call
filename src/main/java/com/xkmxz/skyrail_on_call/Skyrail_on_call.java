@@ -6,6 +6,7 @@ import com.xkmxz.skyrail_on_call.config.TrainNames;
 import com.xkmxz.skyrail_on_call.server.command.CallSignCommands;
 import com.xkmxz.skyrail_on_call.server.menu.ClaimMenuTypes;
 import com.xkmxz.skyrail_on_call.server.menu.ClaimSearchPayload;
+import com.xkmxz.skyrail_on_call.server.menu.NavigationPayload;
 import com.xkmxz.skyrail_on_call.server.menu.TrainSettingsPayload;
 import com.xkmxz.skyrail_on_call.server.menu.TrainCapturePayload;
 import com.xkmxz.skyrail_on_call.server.menu.TrainEditorPayload;
@@ -32,6 +33,7 @@ public final class Skyrail_on_call {
         CallSigns.register(bus);
         ClaimMenuTypes.register(bus);
         bus.addListener(ClaimSearchPayload::register);
+        bus.addListener(NavigationPayload::register);
         bus.addListener(CruiseInputPayload::register);
         bus.addListener(StationInputPayload::register);
         bus.addListener(TrainSettingsPayload::register);

@@ -125,6 +125,11 @@ abstract class TrainMixin implements TemporaryTrain {
         skyrail$emptySince = gameTime;
     }
 
+    @Inject(method = {"hasForwardConductor", "hasBackwardConductor"}, at = @At("HEAD"), cancellable = true)
+    private void skyrail$automaticNavigationConductor(CallbackInfoReturnable<Boolean> callback) {
+        if (RemoteTrackDestination.hasAutomaticConductor((Train) (Object) this)) callback.setReturnValue(true);
+    }
+
     @WrapMethod(method = "tick")
     private void skyrail$tickRemoteDestination(Level level, Operation<Void> original) {
         Train train = (Train) (Object) this;

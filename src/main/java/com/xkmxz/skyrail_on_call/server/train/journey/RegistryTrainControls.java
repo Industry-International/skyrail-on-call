@@ -65,7 +65,7 @@ public final class RegistryTrainControls {
         return TrainClaims.message("remote_no_route");
     }
 
-    private static List<RemoteTrackDestination> nearbyTargets(Train train, ResourceKey<Level> dimension, Vec3 player) {
+    static List<RemoteTrackDestination> nearbyTargets(Train train, ResourceKey<Level> dimension, Vec3 player) {
         TrackGraph graph = train.graph;
         var front = CallJourney.front(train, 1);
         var back = CallJourney.front(train, -1);

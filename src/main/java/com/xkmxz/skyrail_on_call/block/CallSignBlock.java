@@ -59,7 +59,7 @@ final class CallSignBlock extends Block implements EntityBlock {
     protected InteractionResult useWithoutItem(@Nonnull BlockState state, @Nonnull Level level, @Nonnull BlockPos pos,
                                                 @Nonnull Player player, @Nonnull BlockHitResult hit) {
         if (level instanceof ServerLevel server && player instanceof ServerPlayer caller) {
-            CallSignActions.call(server, caller, pos);
+            CallSignActions.open(server, caller, pos);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

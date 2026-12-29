@@ -2,7 +2,10 @@ package com.xkmxz.skyrail_on_call.server.callsign;
 
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.item.CallSignItem;
+import com.xkmxz.skyrail_on_call.server.menu.NavigationMenu;
+import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
@@ -15,6 +18,23 @@ import net.minecraft.world.item.component.CustomData;
 
 public final class CallSignActions {
     public static final int MAX_BIND_DISTANCE = 16;
+
+    public static void open(ServerLevel level, ServerPlayer player, BlockPos pos) {
+        if (!player.canInteractWithBlock(pos, 0) || !pos.closerToCenterThan(player.getEyePosition(), 6)
+            || !(level.getBlockEntity(pos) instanceof CallSignEntity sign)) return;
+        var stations = NavigationStations.get(player);
+        var key = GlobalPos.of(level.dimension(), pos);
+        if (sign.track() != null && stations.get(player, key) == null) {
+            if (!TemporaryTrains.isCallStop(level, sign.track())) {
+                player.displayClientMessage(Component.translatable("skyrail_on_call.invalid_track"), true);
+                return;
+            }
+            var station = stations.discover(player, sign);
+            player.displayClientMessage(NavigationTrips.text("discovered", station.name(player)), true);
+            return;
+        }
+        NavigationMenu.open(player, NavigationMenu.Mode.SIGN, GlobalPos.of(level.dimension(), pos), null);
+    }
 
     public static void call(ServerLevel server, ServerPlayer caller, BlockPos pos) {
         String result = "too_far";

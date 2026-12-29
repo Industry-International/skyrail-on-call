@@ -1,0 +1,128 @@
+package com.xkmxz.skyrail_on_call.server.callsign;
+
+import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.saveddata.SavedData;
+
+public final class NavigationStations extends SavedData {
+    private static final Factory<NavigationStations> FACTORY =
+        new Factory<>(NavigationStations::new, NavigationStations::load, null);
+    private final Map<GlobalPos, Station> stations = new HashMap<>();
+    private final Map<UUID, Set<GlobalPos>> discoveries = new HashMap<>();
+
+    public record Station(GlobalPos sign, BlockPos track, UUID owner) {
+        public Component name(ServerPlayer player) {
+            var level = player.getServer().getLevel(sign.dimension());
+            var assigned = level == null ? null : CallStopNames.assignedName(level, track);
+            return assigned == null ? Component.translatable("skyrail_on_call.nav.fallback", track.toShortString())
+                : assigned.component(player.registryAccess());
+        }
+    }
+
+    public static NavigationStations get(ServerPlayer player) {
+        return player.getServer().overworld().getDataStorage().computeIfAbsent(FACTORY, "skyrail_on_call_navigation");
+    }
+
+    public Station discover(ServerPlayer player, CallSignEntity sign) {
+        if (sign.track() == null) return null;
+        var key = GlobalPos.of(player.serverLevel().dimension(), sign.getBlockPos());
+        var old = stations.get(key);
+        var station = new Station(key, sign.track(), old == null ? player.getUUID() : old.owner());
+        if (!station.equals(stations.put(key, station))) setDirty();
+        if (discoveries.computeIfAbsent(player.getUUID(), id -> new HashSet<>()).add(key)) setDirty();
+        station.name(player);
+        return station;
+    }
+
+    public Station get(ServerPlayer player, GlobalPos key) {
+        if (!discoveries.getOrDefault(player.getUUID(), Set.of()).contains(key)) return null;
+        var station = stations.get(key);
+        if (station == null) return null;
+        var level = player.getServer().getLevel(key.dimension());
+        if (level != null && level.hasChunkAt(key.pos())) {
+            if (!(level.getBlockEntity(key.pos()) instanceof CallSignEntity sign) || sign.track() == null) return null;
+            if (!station.track().equals(sign.track())) {
+                station = new Station(key, sign.track(), station.owner());
+                stations.put(key, station);
+                setDirty();
+            }
+        }
+        return station;
+    }
+
+    public Set<GlobalPos> discovered(ServerPlayer player) {
+        return discoveries.getOrDefault(player.getUUID(), Set.of());
+    }
+
+    public static CompoundTag position(GlobalPos pos) {
+        var tag = new CompoundTag();
+        tag.putString("Dimension", pos.dimension().location().toString());
+        tag.putLong("Pos", pos.pos().asLong());
+        return tag;
+    }
+
+    public static GlobalPos position(CompoundTag tag) {
+        var dimension = ResourceLocation.tryParse(tag.getString("Dimension"));
+        return dimension == null || !tag.contains("Pos", Tag.TAG_LONG) ? null
+            : GlobalPos.of(ResourceKey.create(Registries.DIMENSION, dimension), BlockPos.of(tag.getLong("Pos")));
+    }
+
+    private static NavigationStations load(CompoundTag root, HolderLookup.Provider registries) {
+        var data = new NavigationStations();
+        for (Tag entry : root.getList("Stations", Tag.TAG_COMPOUND)) {
+            var tag = (CompoundTag) entry;
+            var pos = position(tag);
+            if (pos != null && tag.hasUUID("Owner")) {
+                data.stations.put(pos, new Station(pos, BlockPos.of(tag.getLong("Track")), tag.getUUID("Owner")));
+            }
+        }
+        for (Tag entry : root.getList("Players", Tag.TAG_COMPOUND)) {
+            var tag = (CompoundTag) entry;
+            if (!tag.hasUUID("Player")) continue;
+            var known = data.discoveries.computeIfAbsent(tag.getUUID("Player"), id -> new HashSet<>());
+            for (Tag value : tag.getList("Known", Tag.TAG_COMPOUND)) {
+                var pos = position((CompoundTag) value);
+                if (pos != null) known.add(pos);
+            }
+        }
+        return data;
+    }
+
+    @Override
+    public CompoundTag save(CompoundTag root, HolderLookup.Provider registries) {
+        var saved = new ListTag();
+        stations.forEach((pos, station) -> {
+            var tag = position(pos);
+            tag.putLong("Track", station.track().asLong());
+            tag.putUUID("Owner", station.owner());
+            saved.add(tag);
+        });
+        root.put("Stations", saved);
+        var players = new ListTag();
+        discoveries.forEach((id, known) -> {
+            var tag = new CompoundTag();
+            tag.putUUID("Player", id);
+            var list = new ListTag();
+            known.forEach(pos -> list.add(position(pos)));
+            tag.put("Known", list);
+            players.add(tag);
+        });
+        root.put("Players", players);
+        return root;
+    }
+}

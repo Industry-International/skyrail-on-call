@@ -7,6 +7,7 @@ import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
+import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
@@ -48,8 +49,22 @@ final class CallDispatch {
         return PENDING.containsKey(station);
     }
 
+    static boolean pending(GlobalPos station, UUID caller) {
+        var request = PENDING.get(station);
+        return request != null && request.caller.equals(caller);
+    }
+
+    static void cancel(GlobalPos station, UUID caller) {
+        if (pending(station, caller)) PENDING.remove(station).tickets.close();
+    }
+
     static String queue(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos stop,
                         List<TrainTemplate> formation, TrainSeries series) {
+        return queue(level, caller, station, stop, formation, series, 0);
+    }
+
+    static String queue(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos stop,
+                        List<TrainTemplate> formation, TrainSeries series, int arrivalSide) {
         if (PENDING.values().stream().anyMatch(request ->
             request.station.dimension().equals(level.dimension()) && request.stop.equals(stop))) {
             return "already_called";
@@ -65,6 +80,7 @@ final class CallDispatch {
             return "call_busy";
         }
         List<Candidate> candidates = candidates(level, anchor);
+        if (arrivalSide != 0) candidates.removeIf(candidate -> candidate.arrivalSide() != arrivalSide);
         if (candidates.isEmpty()) {
             return "no_approach";
         }
@@ -394,6 +410,9 @@ final class CallDispatch {
         }
 
         void notifyCaller(String result) {
+            if (!"approaching".equals(result)) {
+                NavigationTrips.dispatchFailed(caller, station, result);
+            }
             ServerPlayer player = level.getServer().getPlayerList().getPlayer(caller);
             if (player != null) {
                 player.displayClientMessage(Component.translatable("skyrail_on_call." + result), true);

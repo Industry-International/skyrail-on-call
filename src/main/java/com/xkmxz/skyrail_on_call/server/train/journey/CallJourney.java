@@ -70,7 +70,7 @@ public final class CallJourney {
                     } else if (remaining <= EPSILON) {
                         drive(train, 0);
                         StationStops.of(train).leaveOrigin(Vec3.atBottomCenterOf(journey.stop()), journey.direction());
-                        change(journey, occupied ? Phase.CRUISE : Phase.WAITING, now);
+                        change(journey, occupied && !NavigationTrips.holdForBoarding(train) ? Phase.CRUISE : Phase.WAITING, now);
                         var owner = train.owner;
                         var caller = owner == null ? null : server.getPlayerList().getPlayer(owner);
                         if (caller != null && caller.serverLevel() == level) {

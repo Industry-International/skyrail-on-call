@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.journey;
 
 import com.simibubi.create.content.trains.entity.Train;
+import com.simibubi.create.content.trains.graph.DiscoveredPath;
 import com.simibubi.create.content.trains.graph.EdgePointType;
 import com.simibubi.create.content.trains.graph.TrackEdge;
 import com.simibubi.create.content.trains.graph.TrackGraph;
@@ -12,6 +13,8 @@ import net.createmod.catnip.data.Couple;
 import net.minecraft.world.phys.Vec3;
 
 public final class RemoteTrackDestination extends GlobalStation {
+    private static final ThreadLocal<Train> STARTING_AUTOMATIC = new ThreadLocal<>();
+    private boolean automatic;
     final TrackGraph graph;
     final TrackEdge edge;
     final TrackEdge reverse;
@@ -49,7 +52,23 @@ public final class RemoteTrackDestination extends GlobalStation {
         }
     }
 
+    double startAutomatic(Train train, DiscoveredPath path) {
+        automatic = true;
+        STARTING_AUTOMATIC.set(train);
+        try {
+            return withEdgePoint(() -> train.navigation.startNavigation(path));
+        } finally {
+            STARTING_AUTOMATIC.remove();
+        }
+    }
+
+    public static boolean hasAutomaticConductor(Train train) {
+        return STARTING_AUTOMATIC.get() == train
+            || train.navigation.destination instanceof RemoteTrackDestination remote && remote.automatic;
+    }
+
     public void finishArrival(Train train) {
+        NavigationTrips.arrived(train, this);
         train.currentStation = null;
         train.reservedSignalBlocks.clear();
         cancelReservation(train);

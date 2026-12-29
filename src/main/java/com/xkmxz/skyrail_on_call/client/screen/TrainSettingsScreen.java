@@ -55,6 +55,9 @@ final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMen
         forwardButton = button(138, 153, 59, label("forward"), () -> direction(false));
         reverseButton = button(201, 153, 61, label("reverse"), () -> direction(true));
         button(166, 186, 42, label("cancel"), this::onClose);
+        button(14, 186, 90, Component.translatable("skyrail_on_call.nav.title"), () -> {
+            if (minecraft.gameMode != null) minecraft.gameMode.handleInventoryButtonClick(menu.containerId, 0);
+        });
         apply = button(213, 186, 54, label("apply"), () -> {
             int value = value();
             if (value > 0) {

@@ -78,6 +78,12 @@ public final class TrainSettingsMenu extends AbstractContainerMenu {
     }
 
     @Override
+    public boolean clickMenuButton(Player player, int action) {
+        return action == 0 && player instanceof ServerPlayer server && stillValid(server)
+            && NavigationMenu.open(server, NavigationMenu.Mode.ONBOARD, null, train);
+    }
+
+    @Override
     public boolean stillValid(@Nonnull Player player) {
         return !(player instanceof ServerPlayer serverPlayer) || train != null
             && Create.RAILWAYS.trains.get(train.id) == train

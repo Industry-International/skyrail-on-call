@@ -33,7 +33,8 @@ public final class ClaimMenu extends AbstractContainerMenu {
     public static final int PAGE_SIZE = 5;
     public static final int LIST = 5, NEARBY = 6, PREVIOUS = 7, NEXT = 8, BACK = 9,
         ADMIN = 10, PAY = 11, CHOOSE_OWNER = 12, RELEASE = 13, DELETE = 14,
-        CONFIRM_RELEASE = 15, CONFIRM_DELETE = 16, ASSIGN = 17, REMOTE_CALL = 18, EMERGENCY_STOP = 19;
+        CONFIRM_RELEASE = 15, CONFIRM_DELETE = 16, ASSIGN = 17, REMOTE_CALL = 18, EMERGENCY_STOP = 19,
+        NAVIGATION = 20;
     public enum View { LIST, NEARBY, RELEASE, DELETE, RECIPIENTS }
     private static final int DETAIL = PAGE_SIZE;
     private static final int FOOTER = PAGE_SIZE + 1;
@@ -175,6 +176,11 @@ public final class ClaimMenu extends AbstractContainerMenu {
             case CONFIRM_DELETE -> {
                 if (view() != View.DELETE) return false;
                 if (TrainClaims.delete(player, train, admin)) reset(View.LIST);
+            }
+            case NAVIGATION -> {
+                return view() == View.LIST && canPreview(player, train) && !train.invalid
+                    && NavigationMenu.open(player, admin ? NavigationMenu.Mode.ADMIN : NavigationMenu.Mode.PERSONAL,
+                        null, train);
             }
             case REMOTE_CALL, EMERGENCY_STOP -> {
                 if (view() != View.LIST || !canPreview(player, train) || train.invalid) return false;

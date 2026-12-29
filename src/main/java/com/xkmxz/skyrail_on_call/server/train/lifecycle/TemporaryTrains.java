@@ -17,6 +17,7 @@ import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
+import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -34,6 +35,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import org.slf4j.Logger;
 
@@ -60,6 +62,41 @@ public final class TemporaryTrains {
 
     public static boolean isCallStop(ServerLevel level, BlockPos track) {
         return TrainPlacement.trackAnchor(level, track) != null;
+    }
+
+    public record NavigationCall(NavigationTrips.Plan plan, List<TrainTemplate> formation,
+                                 TrainSeries series, int arrivalSide) {}
+
+    public static boolean navigationPending(GlobalPos station, UUID caller) {
+        return CallDispatch.pending(station, caller);
+    }
+
+    public static void cancelNavigationCall(GlobalPos station, UUID caller) {
+        CallDispatch.cancel(station, caller);
+    }
+
+    public static String callNavigation(ServerPlayer player, GlobalPos station, BlockPos track, NavigationCall call) {
+        if (hasTrain(player.serverLevel(), station.pos())) return "already_called";
+        return CallDispatch.queue(player.serverLevel(), player, station, track, call.formation(), call.series(), call.arrivalSide());
+    }
+
+    public static NavigationCall previewNavigation(ServerPlayer player, BlockPos track, GlobalPos target) {
+        ServerLevel level = player.serverLevel();
+        var anchor = TrainPlacement.trackAnchor(level, track);
+        var series = TrainTemplates.selected();
+        if (anchor == null || series == null) return null;
+        var formation = series.sample();
+        var layout = TrainPlacement.layout(level, formation);
+        var point = anchor.point();
+        for (int direction : new int[]{1, -1}) {
+            var start = direction > 0 ? point : TrainPlacement.reverse(anchor.graph(), point);
+            if (start == null) continue;
+            var placement = TrainPlacement.resolve(level, anchor.graph(), start, formation, layout);
+            if (placement == null) continue;
+            var plan = NavigationTrips.plan(player.getServer(), probe(player, placement), target, true);
+            if (plan != null && Math.abs(plan.path().distance) > 0.05) return new NavigationCall(plan, formation, series, direction);
+        }
+        return null;
     }
 
     public static String call(ServerLevel level, ServerPlayer caller, BlockPos signPos, BlockPos track) {
@@ -346,6 +383,9 @@ public final class TemporaryTrains {
                     && !CallDispatch.hasTickets(train.id)) {
                     CallJourney.abortApproach(train, journey, now);
                 }
+                if (NavigationTrips.holdForBoarding(train) && journey.phase() == JourneyState.Phase.WAITING) {
+                    continue;
+                }
                 if (CallJourney.tick(event.getServer(), train, data, journey, occupied, now, emptyTimeoutTicks)) {
                     expired.add(train);
                 }
@@ -372,11 +412,13 @@ public final class TemporaryTrains {
         CallDispatch.releaseCompleted();
         CallDispatch.tick(now);
         TrainPreparation.tick();
+        NavigationTrips.tick(event.getServer());
     }
 
     public static void reset(ServerStoppingEvent event) {
         TrainPreparation.reset();
         CallDispatch.reset();
+        NavigationTrips.reset();
     }
 
     public static Train playerTrain(net.minecraft.server.level.ServerPlayer player) {
