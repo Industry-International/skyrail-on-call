@@ -66,6 +66,11 @@ public final class RegistryTrainControls {
     }
 
     static List<RemoteTrackDestination> nearbyTargets(Train train, ResourceKey<Level> dimension, Vec3 player) {
+        return nearbyTargets(train, dimension, player, true);
+    }
+
+    static List<RemoteTrackDestination> nearbyTargets(Train train, ResourceKey<Level> dimension, Vec3 player,
+                                                     boolean limitToCurrentEnds) {
         TrackGraph graph = train.graph;
         var front = CallJourney.front(train, 1);
         var back = CallJourney.front(train, -1);
@@ -88,10 +93,10 @@ public final class RegistryTrainControls {
                 double min = POSITION_EPSILON / length;
                 double max = 1 - min;
                 // On the starting edge Create can only approach a point ahead of the leading bogey.
-                if (edge == front.edge) {
+                if (limitToCurrentEnds && edge == front.edge) {
                     min = Math.max(min, front.position / length);
                 }
-                if (train.doubleEnded && reverse == back.edge) {
+                if (limitToCurrentEnds && train.doubleEnded && reverse == back.edge) {
                     min = Math.max(min, 1 - back.position / length);
                 }
                 if (min <= max) {

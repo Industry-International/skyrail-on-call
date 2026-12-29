@@ -1,7 +1,9 @@
 package com.xkmxz.skyrail_on_call.server.train.journey;
 
 import com.simibubi.create.Create;
+import com.simibubi.create.content.trains.entity.CarriageContraption;
 import com.simibubi.create.content.trains.entity.Train;
+import com.xkmxz.skyrail_on_call.mixin.create.CarriageAccess;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.DiscoveredPath;
 import com.simibubi.create.content.trains.graph.TrackEdge;
@@ -73,8 +75,11 @@ public final class NavigationTrips {
         }
     }
 
-    public record Plan(RemoteTrackDestination destination, DiscoveredPath path, long[] geometry) {
-        public Vec3 end() { return destination.location; }
+    public record Plan(RemoteTrackDestination destination, DiscoveredPath path, long[] geometry,
+                       RemoteTrackDestination station, int arrivalEnd) {
+        public Vec3 end() { return station.location; }
+
+        public boolean alreadyThere() { return path.distance == 0; }
     }
 
     static long[] route(RemoteTrackDestination destination, DiscoveredPath path, TravellingPoint front) {
@@ -114,14 +119,21 @@ public final class NavigationTrips {
     }
 
     public static Plan plan(MinecraftServer server, Train train, GlobalPos target, boolean exact) {
+        return plan(server, train, target, exact, train != null && hasRearCab(train));
+    }
+
+    public static Plan plan(MinecraftServer server, Train train, GlobalPos target, boolean exact, boolean rearCab) {
         if (train == null || train.graph == null || train.derailed || train.carriages.isEmpty()) return null;
         var front = CallJourney.front(train, 1);
-        if (front.node1 == null || front.edge == null || !target.dimension().equals(front.node1.getLocation().getDimension())) return null;
+        var rear = CallJourney.front(train, -1);
+        if (front.node1 == null || front.edge == null || rear.node1 == null || rear.edge == null
+            || !target.dimension().equals(front.node1.getLocation().getDimension())
+            || !target.dimension().equals(rear.node1.getLocation().getDimension())) return null;
         Vec3 point = Vec3.atBottomCenterOf(target.pos());
         var level = server.getLevel(target.dimension());
         if (level == null) return null;
-        List<RemoteTrackDestination> candidates;
         boolean bound = exact && level.hasChunkAt(target.pos());
+        List<RemoteTrackDestination> candidates;
         if (bound) {
             var anchor = TrainPlacement.trackAnchor(level, target.pos());
             if (anchor == null || anchor.graph() != train.graph) return null;
@@ -132,22 +144,52 @@ public final class NavigationTrips {
             candidates = List.of(new RemoteTrackDestination(train.graph, stop.edge, reverse, fraction),
                 new RemoteTrackDestination(train.graph, reverse, stop.edge, 1 - fraction));
         } else {
-            candidates = RegistryTrainControls.nearbyTargets(train, target.dimension(), point);
+            candidates = RegistryTrainControls.nearbyTargets(train, target.dimension(), point, false);
+        }
+        double[] span = {0};
+        if (!rearCab) {
+            train.forEachTravellingPointBackwards((wheel, spacing) -> span[0] += spacing);
         }
         Plan best = null;
-        for (var candidate : candidates) {
-            if (!bound && candidate.location.distanceToSqr(point) > (exact ? 0.26 : 1024)) break;
-            var path = candidate.withEdgePoint(() -> train.navigation.findPathTo(candidate, Double.MAX_VALUE));
-            if (path != null && (train.doubleEnded || path.distance >= 0)
-                && path.path.stream().allMatch(edge -> target.dimension().equals(edge.getFirst().getLocation().getDimension())
-                    && target.dimension().equals(edge.getSecond().getLocation().getDimension()))) {
-                if (bound && best != null && Math.abs(path.distance) >= Math.abs(best.path.distance)) continue;
-                var plan = new Plan(candidate, path, route(candidate, path, CallJourney.front(train, path.distance < 0 ? -1 : 1)));
-                if (!bound) return plan;
-                if (best == null || Math.abs(path.distance) < Math.abs(best.path.distance)) best = plan;
+        for (var station : candidates) {
+            if (!bound && station.location.distanceToSqr(point) > (exact ? 0.26 : 1024)) break;
+            int parkedEnd = station.aligns(train, 1) ? 1 : rearCab && station.aligns(train, -1) ? -1 : 0;
+            if (parkedEnd != 0 && Math.abs(train.speed) <= 0.01) {
+                return new Plan(station, new DiscoveredPath(0, 0, new ArrayList<>(), station),
+                    new long[0], station, parkedEnd);
             }
+            Plan forward = planFromEnd(train, station, station, true, 1);
+            var reverseStop = span[0] > 0 ? station.offsetAlongTrack(span[0]) : station;
+            Plan backward = reverseStop == null ? null : planFromEnd(train, station, reverseStop, false, rearCab ? -1 : 1);
+            Plan candidate = shorter(forward, backward);
+            if (!bound && candidate != null) return candidate;
+            best = shorter(best, candidate);
         }
         return best;
+    }
+
+    private static Plan shorter(Plan first, Plan second) {
+        if (first == null) return second;
+        return second == null || Math.abs(first.path.distance) <= Math.abs(second.path.distance) ? first : second;
+    }
+
+    private static Plan planFromEnd(Train train, RemoteTrackDestination station, RemoteTrackDestination stop,
+                                    boolean forward, int arrivalEnd) {
+        var path = stop.withEdgePoint(() -> stop.findPath(train, forward));
+        if (path == null || path.distance == 0) return null;
+        var geometry = route(stop, path, CallJourney.front(train, forward ? 1 : -1));
+        return new Plan(stop, path, geometry, station, arrivalEnd);
+    }
+
+    private static boolean hasRearCab(Train train) {
+        if (train.carriages.isEmpty()) return false;
+        var carriage = train.carriages.getLast();
+        var entity = carriage.anyAvailableEntity();
+        if (entity != null && entity.getContraption() instanceof CarriageContraption body) {
+            return body.hasBackwardControls();
+        }
+        var saved = ((CarriageAccess) carriage).skyrail$storedEntity();
+        return saved != null && saved.getCompound("Contraption").getBoolean("BackControls");
     }
 
     public static boolean start(ServerPlayer player, Train train, GlobalPos target, GlobalPos destinationSign, Component name, Plan plan) {
@@ -186,8 +228,8 @@ public final class NavigationTrips {
         trip.claimant = data.skyrail$claimant();
         trip.plan = approach;
         trip.wasPaused = train.runtime.paused;
-        if (Math.abs(approach.path.distance) <= 0.05) {
-            if (Math.abs(train.speed) > 0.01) return false;
+        if (approach.alreadyThere()) {
+            if (Math.abs(train.speed) > 0.01 || !approach.station.aligns(train, approach.arrivalEnd)) return false;
             train.runtime.paused = true;
             DriverCruise.end(train);
             data.skyrail$journey(null);
@@ -211,7 +253,7 @@ public final class NavigationTrips {
     }
 
     private static boolean start(Train train, Plan plan) {
-        if (plan == null || !plan.destination.isOn(train.graph) || Math.abs(plan.path.distance) <= 0.05
+        if (plan == null || !plan.destination.isOn(train.graph) || plan.alreadyThere()
             || train.navigation.destination != null || CallJourney.hasDriver(train)) return false;
         boolean paused = train.runtime.paused;
         train.runtime.paused = true;
@@ -298,7 +340,11 @@ public final class NavigationTrips {
                     var station = NavigationStations.get(player).get(player, trip.destinationSign);
                     trip.plan = station == null || !station.track().equals(trip.target.pos()) ? null
                         : plan(server, train, trip.target, true);
-                    finish(player, trip, start(train, trip.plan) ? "travel" : "no_route");
+                    if (trip.plan != null && trip.plan.alreadyThere()) {
+                        finish(player, trip, "arrived");
+                    } else {
+                        finish(player, trip, start(train, trip.plan) ? "travel" : "no_route");
+                    }
                 }
             } else if (journey.phase() != Phase.APPROACH) {
                 finish(player, trip, "interrupted");
@@ -327,7 +373,11 @@ public final class NavigationTrips {
         var destination = trip.destinationSign == null ? null : stations.get(player, trip.destinationSign);
         var next = trip.destinationSign != null && (destination == null || !destination.track().equals(trip.target.pos()))
             ? null : plan(server, train, trip.target, trip.destinationSign != null);
-        if (start(train, next)) {
+        if (next != null && next.alreadyThere()) {
+            release(train, trip);
+            trip.plan = next;
+            finish(player, trip, "arrived");
+        } else if (start(train, next)) {
             trip.plan = next;
             finish(player, trip, "travel");
         } else {
@@ -342,6 +392,11 @@ public final class NavigationTrips {
                 && train.id.equals(trip.train) && trip.plan.destination == destination) {
                 var level = train.carriages.getFirst().anyAvailableEntity();
                 var player = level == null || level.getServer() == null ? null : level.getServer().getPlayerList().getPlayer(id);
+                if (!trip.plan.station.aligns(train, trip.plan.arrivalEnd)) {
+                    release(train, trip);
+                    finish(player, trip, "interrupted");
+                    return;
+                }
                 if (trip.phase.equals("pickup")) {
                     var server = player == null ? null : player.getServer();
                     if (server != null) trip.deadline = server.overworld().getGameTime() + 20 * 120;

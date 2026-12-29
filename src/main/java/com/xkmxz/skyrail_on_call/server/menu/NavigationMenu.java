@@ -224,7 +224,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
                         NavigationTrips.waitForTrain(player, origin, target, selectedStation, name, preview);
                     }
                 } else {
-                    feedback = NavigationTrips.text(Math.abs(preview.path().distance) <= 0.05 ? "already_there"
+                    feedback = NavigationTrips.text(preview.alreadyThere() ? "already_there"
                         : NavigationTrips.start(player, train, target, selectedStation, name, preview) ? "travel" : "busy");
                 }
             }
@@ -323,9 +323,9 @@ public final class NavigationMenu extends AbstractContainerMenu {
 
     private NavigationTrips.Plan existingApproach(ServerPlayer player, Train train) {
         if (!eligible(player, train) || !pickupValid(player) || target == null
-            || !pickup.sign().dimension().equals(target.dimension()) || pickup.track().equals(target.pos())) return null;
+            || !pickup.sign().dimension().equals(target.dimension()) || pickup.sign().equals(selectedStation)) return null;
+        // The passenger leg starts at the pickup station and is planned when the player boards.
         var server = player.getServer();
-        if (NavigationTrips.plan(server, train, target, exact) == null) return null;
         return NavigationTrips.plan(server, train, GlobalPos.of(pickup.sign().dimension(), pickup.track()), true);
     }
 
@@ -335,7 +335,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         preview = null;
         callPlan = null;
         if (pickupValid(player) && target != null && pickup.sign().dimension().equals(target.dimension())
-            && !pickup.track().equals(target.pos())) {
+            && !pickup.sign().equals(selectedStation)) {
             if (trainSource == Source.NEW) {
                 if (exact && pickup.sign().dimension().equals(player.serverLevel().dimension())
                     && player.serverLevel().hasChunkAt(pickup.sign().pos())) {

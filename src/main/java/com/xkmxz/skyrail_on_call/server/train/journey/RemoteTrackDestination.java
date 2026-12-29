@@ -1,6 +1,9 @@
 package com.xkmxz.skyrail_on_call.server.train.journey;
 
 import com.simibubi.create.content.trains.entity.Train;
+import com.simibubi.create.content.trains.entity.TravellingPoint;
+import java.util.ArrayList;
+import org.apache.commons.lang3.mutable.MutableObject;
 import com.simibubi.create.content.trains.graph.DiscoveredPath;
 import com.simibubi.create.content.trains.graph.EdgePointType;
 import com.simibubi.create.content.trains.graph.TrackEdge;
@@ -15,6 +18,7 @@ import net.minecraft.world.phys.Vec3;
 public final class RemoteTrackDestination extends GlobalStation {
     private static final ThreadLocal<Train> STARTING_AUTOMATIC = new ThreadLocal<>();
     private boolean automatic;
+    private boolean reached;
     final TrackGraph graph;
     final TrackEdge edge;
     final TrackEdge reverse;
@@ -52,6 +56,54 @@ public final class RemoteTrackDestination extends GlobalStation {
         }
     }
 
+    DiscoveredPath findPath(Train train, boolean forward) {
+        var start = CallJourney.front(train, forward ? 1 : -1);
+        var initialEdge = forward ? start.edge : graph.getConnection(Couple.create(start.node2, start.node1));
+        if (initialEdge == null) return null;
+        var result = new MutableObject<DiscoveredPath>();
+        var stations = new ArrayList<GlobalStation>();
+        stations.add(this);
+        train.navigation.search(Double.MAX_VALUE, Double.MAX_VALUE, forward, stations,
+            (distance, cost, reachedVia, entry, station) -> {
+                if (station != this) return false;
+                var branches = new ArrayList<Couple<TrackNode>>();
+                var nodes = entry.getFirst();
+                for (var current = entry.getSecond(); current != initialEdge; ) {
+                    if (current == null || current.isInterDimensional()) return false;
+                    var step = reachedVia.get(current);
+                    if (step == null) return false;
+                    if (step.getFirst()) branches.addFirst(nodes);
+                    nodes = step.getSecond();
+                    current = graph.getConnection(nodes);
+                }
+                double remaining = distance - (edge.getLength() - getLocationOn(edge));
+                if (remaining <= 0) return false;
+                result.setValue(new DiscoveredPath(forward ? remaining : -remaining, cost, branches, this));
+                return true;
+            });
+        return result.getValue();
+    }
+
+    RemoteTrackDestination offsetAlongTrack(double distance) {
+        var point = new TravellingPoint(edge.node1, edge.node2, edge, getLocationOn(edge), false);
+        if (!CallJourney.followTrack(graph, point, distance)) return null;
+        var opposite = graph.getConnection(Couple.create(point.node2, point.node1));
+        if (opposite == null || point.edge.isInterDimensional()) return null;
+        return new RemoteTrackDestination(graph, point.edge, opposite,
+            Math.clamp(point.position / point.edge.getLength(), 0.00001, 0.99999));
+    }
+
+    boolean aligns(Train train, int end) {
+        if (!isOn(train.graph) || train.carriages.isEmpty()) return false;
+        var point = CallJourney.front(train, end);
+        double locationOnTrack;
+        if (point.edge == edge) locationOnTrack = getLocationOn(edge);
+        else if (point.edge == reverse) locationOnTrack = getLocationOn(reverse);
+        else return false;
+        return Math.abs(point.position - locationOnTrack) <= 0.25
+            && point.getPosition(graph).distanceToSqr(location) <= 0.25 * 0.25;
+    }
+
     double startAutomatic(Train train, DiscoveredPath path) {
         automatic = true;
         STARTING_AUTOMATIC.set(train);
@@ -68,7 +120,7 @@ public final class RemoteTrackDestination extends GlobalStation {
     }
 
     public void finishArrival(Train train) {
-        NavigationTrips.arrived(train, this);
+        reached = automatic;
         train.currentStation = null;
         train.reservedSignalBlocks.clear();
         cancelReservation(train);
@@ -86,5 +138,9 @@ public final class RemoteTrackDestination extends GlobalStation {
             tick.run();
             return null;
         });
+        if (reached) {
+            reached = false;
+            NavigationTrips.arrived(train, this);
+        }
     }
 }

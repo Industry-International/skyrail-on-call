@@ -1,7 +1,9 @@
 package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import com.mojang.logging.LogUtils;
+import com.simibubi.create.AllBlocks;
 import com.simibubi.create.Create;
+import com.simibubi.create.content.contraptions.actors.trainControls.ControlsBlock;
 import com.simibubi.create.content.trains.entity.AddTrainPacket;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
@@ -27,12 +29,14 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.createmod.catnip.platform.CatnipServices;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
@@ -94,8 +98,14 @@ public final class TemporaryTrains {
             var placement = TrainPlacement.resolve(level, anchor.graph(), start, formation, layout);
             if (placement == null) continue;
             var train = probe(player, placement);
-            var plan = NavigationTrips.plan(player.getServer(), train, target, true);
-            if (plan == null || Math.abs(plan.path().distance) <= 0.05) continue;
+            var rear = formation.getLast();
+            var controls = AllBlocks.TRAIN_CONTROLS.get();
+            var settings = new StructurePlaceSettings();
+            boolean rearCab = rear.structure().filterBlocks(BlockPos.ZERO, settings, controls).stream()
+                .anyMatch(block -> block.state().rotate(rear.rotation()).getValue(
+                    ControlsBlock.FACING) == Direction.WEST);
+            var plan = NavigationTrips.plan(player.getServer(), train, target, true, rearCab);
+            if (plan == null) continue;
             var geometry = plan.geometry();
             if (geometry.length > 0) {
                 boolean backwards = plan.path().distance < 0;
