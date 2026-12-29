@@ -61,7 +61,7 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
         control("remote_call", 129, 207, 83, AMBER, () -> send(ClaimMenu.REMOTE_CALL),
             this::claimedList, this::hasTrain);
         control("navigation", 6, 207, 117, AMBER, () -> send(ClaimMenu.NAVIGATION),
-            this::claimedList, this::hasTrain);
+            this::claimedList, () -> menu.isAdmin() || hasTrain());
         control("emergency_stop", 216, 207, 86, RED, () -> send(ClaimMenu.EMERGENCY_STOP),
             this::claimedList, this::hasTrain);
         control("pay", 216, 185, 86, AMBER, () -> send(ClaimMenu.PAY),

@@ -52,6 +52,10 @@ public final class NavigationTrips {
         public GlobalPos destinationSign;
         public Component failure;
         private long deadline;
+        private NavigationStations.Station pickup;
+        private boolean administrator;
+        private UUID claimant;
+        private boolean wasPaused;
 
         private Trip(GlobalPos origin, GlobalPos target, Component name, UUID train, String phase, long deadline) {
             this.origin = origin;
@@ -63,7 +67,7 @@ public final class NavigationTrips {
         }
 
         public boolean active() {
-            return phase.equals("preparing") || phase.equals("boarding") || phase.equals("travel");
+            return phase.equals("pickup") || phase.equals("preparing") || phase.equals("boarding") || phase.equals("travel");
         }
     }
 
@@ -155,6 +159,55 @@ public final class NavigationTrips {
         return true;
     }
 
+    public static Trip registryTrip(ServerPlayer player) {
+        return TRIPS.get(player.getUUID());
+    }
+
+    public static boolean reserves(Train train) {
+        return TRIPS.values().stream().anyMatch(trip -> trip.active() && train.id.equals(trip.train));
+    }
+
+    public static boolean dispatch(ServerPlayer player, Train train, NavigationStations.Station pickup,
+                                   GlobalPos target, GlobalPos destinationSign, Component name, Plan approach,
+                                   boolean administrator) {
+        if (train == null || train.invalid || busy(player, train.id) || approach == null
+            || train.navigation.destination != null || CallJourney.hasDriver(train)
+            || TemporaryTrains.hasPassengers(train) && TemporaryTrains.playerTrain(player) != train) return false;
+        var data = TemporaryTrains.data(train);
+        var journey = data.skyrail$journey();
+        if (journey != null && journey.phase() == Phase.APPROACH) return false;
+        var trip = new Trip(null, target, name, train.id, "pickup",
+            player.getServer().overworld().getGameTime() + 20 * 180);
+        trip.pickup = pickup;
+        trip.destinationSign = destinationSign;
+        trip.administrator = administrator;
+        trip.claimant = data.skyrail$claimant();
+        trip.plan = approach;
+        trip.wasPaused = train.runtime.paused;
+        if (Math.abs(approach.path.distance) <= 0.05) {
+            if (Math.abs(train.speed) > 0.01) return false;
+            train.runtime.paused = true;
+            DriverCruise.end(train);
+            data.skyrail$journey(null);
+            Create.RAILWAYS.markTracksDirty();
+            finish(player, trip, "boarding");
+        } else if (!start(train, approach)) {
+            return false;
+        }
+        TRIPS.put(player.getUUID(), trip);
+        return true;
+    }
+
+    private static void release(Train train, Trip trip) {
+        if (train == null || trip.pickup == null) return;
+        if (train.navigation.destination == trip.plan.destination) {
+            train.navigation.cancelNavigation();
+            CallJourney.drive(train, 0);
+        }
+        train.runtime.paused = trip.wasPaused;
+        Create.RAILWAYS.markTracksDirty();
+    }
+
     private static boolean start(Train train, Plan plan) {
         if (plan == null || !plan.destination.isOn(train.graph) || Math.abs(plan.path.distance) <= 0.05
             || train.navigation.destination != null || CallJourney.hasDriver(train)) return false;
@@ -171,9 +224,15 @@ public final class NavigationTrips {
     }
 
     public static void waitForTrain(ServerPlayer player, GlobalPos origin, GlobalPos target, GlobalPos destinationSign, Component name, Plan preview) {
+        waitForTrain(player, origin, target, destinationSign, name, preview, false);
+    }
+
+    public static void waitForTrain(ServerPlayer player, GlobalPos origin, GlobalPos target,
+                                    GlobalPos destinationSign, Component name, Plan preview, boolean administrator) {
         long now = player.getServer().overworld().getGameTime();
         var trip = new Trip(origin, target, name, null, "preparing", now + 20 * 180);
         trip.plan = preview;
+        trip.administrator = administrator;
         trip.destinationSign = destinationSign;
         TRIPS.put(player.getUUID(), trip);
     }
@@ -192,6 +251,10 @@ public final class NavigationTrips {
             var entry = iterator.next();
             var trip = entry.getValue();
             var player = server.getPlayerList().getPlayer(entry.getKey());
+            if (trip.pickup != null && (trip.phase.equals("pickup") || trip.phase.equals("boarding"))) {
+                tickPickup(server, player, trip, now);
+                continue;
+            }
             if (player == null && !trip.phase.equals("travel")) {
                 if (trip.origin != null) TemporaryTrains.cancelNavigationCall(trip.origin, entry.getKey());
                 iterator.remove();
@@ -200,15 +263,22 @@ public final class NavigationTrips {
             if (!trip.active()) continue;
             var train = trip.train == null ? null : Create.RAILWAYS.trains.get(trip.train);
             if (trip.phase.equals("travel")) {
-                if (train == null || train.navigation.destination != trip.plan.destination) finish(player, trip, "interrupted");
+                if (train == null || train.navigation.destination != trip.plan.destination) {
+                    release(train, trip);
+                    finish(player, trip, "interrupted");
+                }
                 continue;
             }
-            if (now > trip.deadline) {
+            if (now > trip.deadline || trip.administrator && !player.hasPermissions(2)) {
                 if (trip.origin != null) TemporaryTrains.cancelNavigationCall(trip.origin, entry.getKey());
                 finish(player, trip, "interrupted");
                 continue;
             }
             if (train == null) {
+                if (trip.train != null || trip.origin == null) {
+                    finish(player, trip, "interrupted");
+                    continue;
+                }
                 var level = server.getLevel(trip.origin.dimension());
                 train = level == null ? null : TemporaryTrains.find(level, trip.origin.pos());
                 if (train == null || !entry.getKey().equals(train.owner)) {
@@ -234,12 +304,50 @@ public final class NavigationTrips {
         }
     }
 
+    private static void tickPickup(MinecraftServer server, ServerPlayer player, Trip trip, long now) {
+        var train = Create.RAILWAYS.trains.get(trip.train);
+        var stations = player == null ? null : NavigationStations.get(player);
+        var pickup = stations == null ? null : stations.get(player, trip.pickup.sign());
+        var data = train == null ? null : TemporaryTrains.data(train);
+        boolean authorized = player != null && data != null && (trip.administrator
+            ? player.hasPermissions(2) && (trip.claimant == null ? TemporaryTrains.isTemporary(data)
+                : trip.claimant.equals(data.skyrail$claimant()))
+            : player.getUUID().equals(data.skyrail$claimant()));
+        if (!authorized || pickup == null || !pickup.track().equals(trip.pickup.track()) || now > trip.deadline
+            || train.invalid || train.derailed || CallJourney.hasDriver(train)
+            || (trip.phase.equals("pickup") ? train.navigation.destination != trip.plan.destination
+                : train.navigation.destination != null || Math.abs(train.speed) > 0.05)) {
+            release(train, trip);
+            finish(player, trip, "interrupted");
+            return;
+        }
+        if (!trip.phase.equals("boarding") || TemporaryTrains.playerTrain(player) != train) return;
+        var destination = trip.destinationSign == null ? null : stations.get(player, trip.destinationSign);
+        var next = trip.destinationSign != null && (destination == null || !destination.track().equals(trip.target.pos()))
+            ? null : plan(server, train, trip.target, trip.destinationSign != null);
+        if (start(train, next)) {
+            trip.plan = next;
+            finish(player, trip, "travel");
+        } else {
+            release(train, trip);
+            finish(player, trip, "no_route");
+        }
+    }
+
     public static void arrived(Train train, RemoteTrackDestination destination) {
         TRIPS.forEach((id, trip) -> {
-            if (trip.phase.equals("travel") && train.id.equals(trip.train) && trip.plan.destination == destination) {
+            if ((trip.phase.equals("travel") || trip.phase.equals("pickup"))
+                && train.id.equals(trip.train) && trip.plan.destination == destination) {
                 var level = train.carriages.getFirst().anyAvailableEntity();
                 var player = level == null || level.getServer() == null ? null : level.getServer().getPlayerList().getPlayer(id);
-                finish(player, trip, "arrived");
+                if (trip.phase.equals("pickup")) {
+                    var server = player == null ? null : player.getServer();
+                    if (server != null) trip.deadline = server.overworld().getGameTime() + 20 * 120;
+                    finish(player, trip, "boarding");
+                } else {
+                    release(train, trip);
+                    finish(player, trip, "arrived");
+                }
             }
         });
     }
@@ -252,6 +360,7 @@ public final class NavigationTrips {
             train.navigation.cancelNavigation();
             CallJourney.drive(train, 0);
         }
+        release(train, trip);
         if (trip.origin != null) TemporaryTrains.cancelNavigationCall(trip.origin, player.getUUID());
         finish(player, trip, "cancelled");
     }

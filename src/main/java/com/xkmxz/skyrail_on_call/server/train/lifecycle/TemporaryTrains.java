@@ -384,7 +384,7 @@ public final class TemporaryTrains {
         List<Train> expired = new ArrayList<>();
         for (Train train : Create.RAILWAYS.trains.values()) {
             TemporaryTrain data = data(train);
-            if (!isTemporary(data) || train.invalid) {
+            if (!isTemporary(data) || train.invalid || NavigationTrips.reserves(train) && data.skyrail$journey() == null) {
                 continue;
             }
             boolean occupied = hasPassengers(train);

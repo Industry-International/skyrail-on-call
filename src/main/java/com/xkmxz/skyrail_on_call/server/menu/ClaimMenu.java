@@ -178,7 +178,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
                 if (TrainClaims.delete(player, train, admin)) reset(View.LIST);
             }
             case NAVIGATION -> {
-                return view() == View.LIST && canPreview(player, train) && !train.invalid
+                return view() == View.LIST && (admin || canPreview(player, train) && !train.invalid)
                     && NavigationMenu.open(player, admin ? NavigationMenu.Mode.ADMIN : NavigationMenu.Mode.PERSONAL,
                         null, train);
             }
