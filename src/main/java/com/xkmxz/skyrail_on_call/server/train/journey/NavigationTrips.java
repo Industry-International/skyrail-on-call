@@ -66,6 +66,8 @@ public final class NavigationTrips {
             this.deadline = deadline;
         }
 
+        public NavigationStations.Station pickupStation() { return pickup; }
+
         public boolean active() {
             return phase.equals("pickup") || phase.equals("preparing") || phase.equals("boarding") || phase.equals("travel");
         }

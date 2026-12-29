@@ -850,5 +850,21 @@
   "skyrail_on_call.nav.invalid_coordinates": "Enter valid coordinates",
   "skyrail_on_call.claim.navigation": "Train navigation",
   "skyrail_on_call.nav.fallback": "Rail stop %s",
-  "skyrail_on_call.nav.discovered": "Discovered %s. Right-click again to open navigation."
+  "skyrail_on_call.nav.discovered": "Discovered %s. Right-click again to open navigation.",
+  "skyrail_on_call.nav.map_cancel": "Cancel",
+  "skyrail_on_call.nav.discard_map": "Discard",
+  "skyrail_on_call.nav.discard_map_hint": "Select Discard again to abandon the changes.",
+  "skyrail_on_call.nav.locate": "Locate",
+  "skyrail_on_call.nav.return_dispatch": "Return to dispatch",
+  "skyrail_on_call.nav.map_rejected": "The station or train changed. Check your selection and try again.",
+  "skyrail_on_call.nav.map_saving": "Applying station selection…",
+  "skyrail_on_call.nav.generation_not_started": "Temporary train not yet spawned",
+  "skyrail_on_call.nav.generation_pickup_hint": "The train spawns at the boarding station",
+  "skyrail_on_call.nav.map_boarding_summary": "Boarding station · %s",
+  "skyrail_on_call.nav.journey_progress": "Journey progress",
+  "skyrail_on_call.nav.journey_remaining": "%s blocks left on this leg",
+  "skyrail_on_call.nav.map_generation_label": "Spawn point · %s",
+  "skyrail_on_call.nav.legend_completed": "Completed",
+  "skyrail_on_call.nav.legend_pickup": "Pickup leg",
+  "skyrail_on_call.nav.legend_travel": "Passenger leg"
 }

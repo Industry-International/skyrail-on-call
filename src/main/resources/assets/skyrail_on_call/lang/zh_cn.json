@@ -850,5 +850,21 @@
   "skyrail_on_call.nav.invalid_coordinates": "请输入有效的坐标",
   "skyrail_on_call.claim.navigation": "列车导航",
   "skyrail_on_call.nav.fallback": "铁路站 %s",
-  "skyrail_on_call.nav.discovered": "已激活站点 %s，再次右键打开导航"
+  "skyrail_on_call.nav.discovered": "已激活站点 %s，再次右键打开导航",
+  "skyrail_on_call.nav.map_cancel": "取消",
+  "skyrail_on_call.nav.discard_map": "放弃",
+  "skyrail_on_call.nav.discard_map_hint": "再次点击「放弃」将丢弃本次选站。",
+  "skyrail_on_call.nav.locate": "定位",
+  "skyrail_on_call.nav.return_dispatch": "返回调度",
+  "skyrail_on_call.nav.map_rejected": "站点或列车状态已变化，请核对后重试。",
+  "skyrail_on_call.nav.map_saving": "正在应用选站…",
+  "skyrail_on_call.nav.generation_not_started": "尚未生成临时列车",
+  "skyrail_on_call.nav.generation_pickup_hint": "上车站就是临时列车的生成位置",
+  "skyrail_on_call.nav.map_boarding_summary": "上车站 · %s",
+  "skyrail_on_call.nav.journey_progress": "行程进度",
+  "skyrail_on_call.nav.journey_remaining": "当前路段剩余 %s 格",
+  "skyrail_on_call.nav.map_generation_label": "生成点 · %s",
+  "skyrail_on_call.nav.legend_completed": "已走路段",
+  "skyrail_on_call.nav.legend_pickup": "剩余接车路段",
+  "skyrail_on_call.nav.legend_travel": "乘车路段"
 }

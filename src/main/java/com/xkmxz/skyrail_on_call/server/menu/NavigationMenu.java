@@ -31,7 +31,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class NavigationMenu extends AbstractContainerMenu {
     public enum Mode { SIGN, PERSONAL, ADMIN, ONBOARD }
-    public enum Action { CALL, PREVIEW_STATION, PREVIEW_COORDINATES, START, CANCEL, RENAME, BACK, PICKUP, SOURCE, CYCLE_TRAIN, CLEAR_DESTINATION, FILTER_TRAINS, TRAIN_PAGE, SELECT_TRAIN }
+    public enum Action { CALL, PREVIEW_STATION, PREVIEW_COORDINATES, START, CANCEL, RENAME, BACK, PICKUP, SOURCE, CYCLE_TRAIN, CLEAR_DESTINATION, FILTER_TRAINS, TRAIN_PAGE, SELECT_TRAIN, APPLY_MAP }
     private enum Source { CLAIMED, EXISTING, NEW }
 
     public final Mode mode;
@@ -40,6 +40,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private Source trainSource = Source.CLAIMED;
     private NavigationStations.Station pickup;
     private int previewVersion;
+    private int mapRequest;
+    private boolean mapAccepted;
     private int trainPage;
     private String trainQuery = "";
     private final ServerPlayer viewer;
@@ -101,6 +103,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         var trip = trip(player);
         if (trip != null && trip.active() && request.action() != Action.CANCEL && request.action() != Action.BACK) return;
         switch (request.action()) {
+            case APPLY_MAP -> applyMap(player, train, request.data());
             case CLEAR_DESTINATION -> {
                 if (!registry()) return;
                 target = null;
@@ -347,6 +350,40 @@ public final class NavigationMenu extends AbstractContainerMenu {
             : target == null ? "choose" : preview == null ? "no_route" : "reachable");
     }
 
+    private void applyMap(ServerPlayer player, Train train, CompoundTag data) {
+        if (!registry()) return;
+        mapRequest = data.getInt("Request");
+        mapAccepted = false;
+        if (trainSource != Source.NEW && !eligible(player, train)) return;
+        var stations = NavigationStations.get(player);
+        var dimension = navigationDimension(player, train);
+        var pickupKey = NavigationStations.position(data.getCompound("Pickup"));
+        var boarding = pickupKey == null ? null : stations.get(player, pickupKey);
+        if (pickupKey != null && (boarding == null || !dimension.equals(pickupKey.dimension()))) return;
+
+        var destinationKey = NavigationStations.position(data.getCompound("Destination"));
+        GlobalPos requested = null;
+        if (destinationKey != null) {
+            var stop = stations.get(player, destinationKey);
+            if (stop == null || !dimension.equals(destinationKey.dimension())) return;
+            requested = GlobalPos.of(dimension, stop.track());
+        } else if (data.contains("Coordinates", 4)) {
+            var level = player.serverLevel();
+            var point = BlockPos.of(data.getLong("Coordinates"));
+            if (trainSource == Source.NEW || !dimension.equals(level.dimension())
+                || !level.getWorldBorder().isWithinBounds(point) || level.isOutsideBuildHeight(point)) return;
+            requested = GlobalPos.of(dimension, point);
+        }
+        if (boarding == null && requested == null) return;
+        pickup = boarding;
+        target = requested;
+        selectedStation = destinationKey;
+        exact = destinationKey != null;
+        coordinateRevision = mapRequest;
+        refreshRegistryPreview(player, train);
+        mapAccepted = true;
+    }
+
     private void startRegistry(ServerPlayer player, Train train, CompoundTag data) {
         if (!data.contains("PreviewVersion", 3) || data.getInt("PreviewVersion") != previewVersion
             || preview == null || NavigationTrips.busy(player, trainId)) {
@@ -437,11 +474,15 @@ public final class NavigationMenu extends AbstractContainerMenu {
             next.putInt("TrainSource", trainSource.ordinal());
             if (trip == null || !trip.active()) syncTrainList(player, next);
             next.putInt("PreviewVersion", previewVersion);
-            if (pickup != null) {
-                next.put("Pickup", NavigationStations.position(pickup.sign()));
-                next.putLong("PickupTrack", pickup.track().asLong());
-                next.putString("PickupName", encode(pickup.name(player), player));
-                if (train == null) next.putLong("Center", pickup.track().asLong());
+            next.putInt("MapRequest", mapRequest);
+            next.putBoolean("MapAccepted", mapAccepted);
+            var boarding = showTrip ? trip.pickupStation() : pickup;
+            if (showTrip && boarding == null && trip.origin != null) boarding = data.get(player, trip.origin);
+            if (boarding != null) {
+                next.put("Pickup", NavigationStations.position(boarding.sign()));
+                next.putLong("PickupTrack", boarding.track().asLong());
+                next.putString("PickupName", encode(boarding.name(player), player));
+                if (train == null) next.putLong("Center", boarding.track().asLong());
             }
         }
         next.putString("Dimension", dimension.location().toString());
