@@ -849,7 +849,7 @@
   "skyrail_on_call.nav.cancelled": "Trip cancelled",
   "skyrail_on_call.nav.already_there": "Train is already at the stop",
   "skyrail_on_call.nav.invalid_coordinates": "Enter valid coordinates",
-  "skyrail_on_call.claim.navigation": "Train navigation",
+  "skyrail_on_call.claim.navigation": "Navigate",
   "skyrail_on_call.nav.fallback": "Rail stop %s",
   "skyrail_on_call.nav.discovered": "Discovered %s. Right-click again to open navigation.",
   "skyrail_on_call.nav.map_cancel": "Cancel",
