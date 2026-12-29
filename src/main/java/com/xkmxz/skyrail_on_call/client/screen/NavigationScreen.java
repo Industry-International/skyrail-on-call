@@ -62,6 +62,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     @Override
     protected void init() {
+        NavigationMapCache.get().update(minecraft, true);
         super.init();
         guiScale = Math.min(2f, Math.min((width - 12f) / imageWidth, (height - 12f) / imageHeight));
         guiX = (width - guiScale * imageWidth) / 2;
@@ -220,7 +221,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             }
             previous = state;
         }
-        if (mapTicks % 5 == 0) NavigationMapCache.get().update(minecraft);
+        NavigationMapCache.get().update(minecraft, mapTicks % 5 == 0);
         if (mapTicks++ % 20 == 0) updateMap(state);
         updateControls();
     }

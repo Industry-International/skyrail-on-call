@@ -11,13 +11,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -40,7 +43,7 @@ final class NavigationMapCache {
     });
     private static final NavigationMapCache INSTANCE = new NavigationMapCache();
 
-    private record Scope(Path source, Path disk) {}
+    private record Scope(Path source, Path disk, Path legacy) {}
     private record Region(int x, int z) {}
     private record Tile(int[] pixels, long sourceTime, long checkedAt) {}
     private record View(double x, double z, double scale, int width, int height, int revision) {}
@@ -65,43 +68,66 @@ final class NavigationMapCache {
         };
     }
 
-    void update(Minecraft minecraft) {
+    void update(Minecraft minecraft, boolean sample) {
         var current = minecraft.level;
-        var source = current == null ? null : XaeroTerrain.directory(current);
-        Scope next = null;
-        if (current != null) {
-            String world = minecraft.getSingleplayerServer() != null
-                ? minecraft.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().toString()
-                : minecraft.getCurrentServer() == null ? null : minecraft.getCurrentServer().ip;
-            String key = (source != null ? source.toString() : world) + "\n" + current.dimension().location();
-            Path disk = source == null ? null : CacheDirectories.map()
-                .resolve(UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString());
-            next = new Scope(source, disk);
-        }
-        if (level != current || !java.util.Objects.equals(scope, next)) {
+        boolean singleplayer = minecraft.getSingleplayerServer() != null;
+        Scope next = current == null ? null : resolveScope(worldDirectory(minecraft, current), singleplayer,
+            current.dimension().location().toString(), XaeroTerrain.session(current, !singleplayer));
+        boolean changed = level != current || !Objects.equals(scope, next);
+        if (changed) {
             pending.values().forEach(task -> task.cancel(false));
             pending.clear();
-            tiles.clear();
-            if (level != current) live.clear();
+            if (!singleplayer || level != current || scope == null || next == null
+                || !Objects.equals(scope.disk, next.disk)) {
+                tiles.clear();
+                live.clear();
+            } else {
+                tiles.replaceAll((region, tile) -> new Tile(tile.pixels, tile.sourceTime, 0));
+            }
             level = current;
             scope = next;
             revision++;
         }
         if (current == null || minecraft.player == null) return;
-        if (scope.source != null) {
-            var done = pending.entrySet().iterator();
-            while (done.hasNext()) {
-                var entry = done.next();
-                if (!entry.getValue().isDone()) continue;
-                var tile = entry.getValue().getNow(null);
-                if (tile != null) {
-                    var previous = tiles.put(entry.getKey(), tile);
-                    if (previous == null ? tile.pixels != null : previous.pixels != tile.pixels) revision++;
-                }
-                done.remove();
+        var done = pending.entrySet().iterator();
+        while (done.hasNext()) {
+            var entry = done.next();
+            if (!entry.getValue().isDone()) continue;
+            var tile = entry.getValue().getNow(null);
+            if (tile != null) {
+                var previous = tiles.put(entry.getKey(), tile);
+                if (previous == null ? tile.pixels != null : previous.pixels != tile.pixels) revision++;
             }
+            done.remove();
         }
-        sampleLoaded(minecraft);
+        if (sample || changed) sampleLoaded(minecraft);
+    }
+
+    private static Scope resolveScope(Path world, boolean singleplayer, String dimension, XaeroTerrain.Session xaero) {
+        if (world == null || !singleplayer && xaero == null) return null;
+        String subworld = singleplayer ? "" : xaero.subworld();
+        Path disk = world.resolve(cacheId(subworld));
+        Path source = xaero == null ? null : xaero.directory();
+        Path legacy = source == null ? null : CacheDirectories.map().resolve(cacheId(source + "\n" + dimension));
+        return new Scope(source, disk, legacy);
+    }
+
+    private static Path worldDirectory(Minecraft minecraft, ClientLevel level) {
+        var server = minecraft.getSingleplayerServer();
+        String world;
+        if (server != null) {
+            world = "save\n" + server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
+        } else if (minecraft.getCurrentServer() != null) {
+            var address = ServerAddress.parseString(minecraft.getCurrentServer().ip.strip());
+            world = "server\n" + address.getHost().toLowerCase(Locale.ROOT) + "\n" + address.getPort();
+        } else {
+            return null;
+        }
+        return CacheDirectories.map().resolve(cacheId(world)).resolve(cacheId(level.dimension().location().toString()));
+    }
+
+    private static String cacheId(String value) {
+        return UUID.nameUUIDFromBytes(value.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
     private void sampleLoaded(Minecraft minecraft) {
@@ -136,8 +162,8 @@ final class NavigationMapCache {
 
     ResourceLocation texture(Minecraft minecraft, double cx, double cz, double scale,
                              int width, int height) {
-        if (level != minecraft.level) update(minecraft);
-        if (scope != null && scope.source != null) requestVisible(cx, cz, scale, width, height);
+        if (level != minecraft.level) update(minecraft, true);
+        if (scope != null) requestVisible(cx, cz, scale, width, height);
         var next = new View(cx, cz, scale, width, height, revision);
         if (next.equals(view)) return textureId;
         if (texture == null) {
@@ -200,45 +226,58 @@ final class NavigationMapCache {
 
     private static Tile load(Scope scope, Region region, Tile previous) {
         String name = region.x + "_" + region.z;
-        Path source = scope.source.resolve(name + ".xwmc");
-        Path disk = scope.disk.resolve(name + ".bin");
-        if (!Files.isRegularFile(source)) {
+        Path source = scope.source == null ? null : scope.source.resolve(name + ".xwmc");
+        Path disk = scope.disk == null ? null : scope.disk.resolve(name + ".bin");
+        if (source != null && !Files.isRegularFile(source)) {
             String cacheVersion = scope.source.getFileName().toString().substring("cache_".length());
             source = scope.source.getParent().resolve("cache").resolve(cacheVersion).resolve(name + ".xwmc");
         }
         long now = System.currentTimeMillis();
-        try {
-            long stamp = Files.isRegularFile(source) ? Files.getLastModifiedTime(source).toMillis() : 0;
-            if (previous != null && previous.sourceTime == stamp) return new Tile(previous.pixels, stamp, now);
-            if (Files.isRegularFile(disk)) {
-                try (var input = new DataInputStream(new java.io.BufferedInputStream(Files.newInputStream(disk)))) {
-                    if (input.readInt() == FORMAT) {
-                        long saved = input.readLong();
-                        if (stamp == 0 || stamp == saved) {
-                            int[] pixels = new int[SIDE * SIDE];
-                            for (int i = 0; i < pixels.length; i++) pixels[i] = input.readInt();
-                            return new Tile(pixels, stamp, now);
-                        }
-                    }
-                } catch (IOException ignored) {
-                    // A partial cache can be regenerated from Xaero.
-                }
+        Tile cached = previous;
+        if (cached == null || cached.pixels == null) {
+            cached = readTile(disk, now);
+            if (cached == null && scope.legacy != null) {
+                cached = readTile(scope.legacy.resolve(name + ".bin"), now);
+                if (cached != null) saveTile(disk, cached);
             }
-            if (stamp != 0) {
+        }
+        try {
+            if (source != null && Files.isRegularFile(source)) {
+                long stamp = Files.getLastModifiedTime(source).toMillis();
+                if (cached != null && cached.sourceTime == stamp) return new Tile(cached.pixels, stamp, now);
                 int[] pixels = XaeroTerrain.read(source);
                 if (pixels != null) {
-                    try {
-                        save(disk, stamp, pixels);
-                    } catch (IOException failure) {
-                        LogUtils.getLogger().debug("Could not persist navigation terrain {}", disk, failure);
-                    }
-                    return new Tile(pixels, stamp, now);
+                    var refreshed = new Tile(pixels, stamp, now);
+                    saveTile(disk, refreshed);
+                    return refreshed;
                 }
             }
         } catch (IOException | RuntimeException error) {
             LogUtils.getLogger().debug("Could not import Xaero terrain {}", source, error);
         }
-        return new Tile(previous == null ? null : previous.pixels, previous == null ? 0 : previous.sourceTime, now);
+        return cached == null ? new Tile(null, 0, now) : new Tile(cached.pixels, cached.sourceTime, now);
+    }
+
+    private static Tile readTile(Path disk, long now) {
+        if (disk == null || !Files.isRegularFile(disk)) return null;
+        try (var input = new DataInputStream(new java.io.BufferedInputStream(Files.newInputStream(disk)))) {
+            if (input.readInt() != FORMAT) return null;
+            long stamp = input.readLong();
+            int[] pixels = new int[SIDE * SIDE];
+            for (int i = 0; i < pixels.length; i++) pixels[i] = input.readInt();
+            return new Tile(pixels, stamp, now);
+        } catch (IOException ignored) {
+            return null;
+        }
+    }
+
+    private static void saveTile(Path disk, Tile tile) {
+        if (disk == null) return;
+        try {
+            save(disk, tile.sourceTime, tile.pixels);
+        } catch (IOException error) {
+            LogUtils.getLogger().debug("Could not persist navigation terrain {}", disk, error);
+        }
     }
 
     private static void save(Path disk, long stamp, int[] pixels) throws IOException {

@@ -14,7 +14,9 @@ final class XaeroTerrain {
     static final int SIDE = 1 << (REGION_SHIFT - SAMPLE_SHIFT);
     private static final int TEXTURE_SIDE = 64;
 
-    static Path directory(ClientLevel level) {
+    record Session(Path directory, String subworld) {}
+
+    static Session session(ClientLevel level, boolean multiplayer) {
         if (!ModList.get().isLoaded("xaeroworldmap")) return null;
         try {
             Class<?> sessionType = Class.forName("xaero.map.WorldMapSession");
@@ -22,19 +24,37 @@ final class XaeroTerrain {
             if (session == null) return null;
             Object processor = sessionType.getMethod("getMapProcessor").invoke(session);
             Class<?> type = processor.getClass();
-            if (type.getMethod("getWorld").invoke(processor) != level) return null;
+            if (type.getMethod("getWorld").invoke(processor) != level
+                || (boolean) type.getMethod("isWaitingForWorldUpdate").invoke(processor)
+                || !(boolean) type.getMethod("isMapWorldUsable").invoke(processor)) return null;
             String world = (String) type.getMethod("getCurrentWorldId").invoke(processor);
             String dimension = (String) type.getMethod("getCurrentDimId").invoke(processor);
             String subworld = (String) type.getMethod("getCurrentMWId").invoke(processor);
             if (world == null || dimension == null) return null;
+            if (multiplayer && !isCurrentSubworldConfirmed(processor, level, subworld)) return null;
             Object storage = type.getMethod("getMapSaveLoad").invoke(processor);
             Path folder = (Path) storage.getClass().getMethod("getMWSubFolder", String.class, String.class, String.class)
                 .invoke(storage, world, dimension, subworld);
             int version = (int) type.getMethod("getGlobalVersion").invoke(processor);
-            return folder == null ? null : folder.resolve("cache_" + version).toAbsolutePath().normalize();
+            return folder == null ? null
+                : new Session(folder.resolve("cache_" + version).toAbsolutePath().normalize(), subworld);
         } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
             return null;
         }
+    }
+
+    private static boolean isCurrentSubworldConfirmed(Object processor, ClientLevel level, String subworld)
+        throws ReflectiveOperationException {
+        var type = processor.getClass();
+        // Xaero can select a read-only preview before the current subworld is confirmed.
+        if (subworld == null || !(boolean) type.getMethod("isCurrentMultiworldWritable").invoke(processor)) {
+            return false;
+        }
+        Object mapWorld = type.getMethod("getMapWorld").invoke(processor);
+        var worldType = mapWorld.getClass();
+        return level.dimension().equals(worldType.getMethod("getCurrentDimensionId").invoke(mapWorld))
+            && level.dimension().equals(worldType.getMethod("getFutureDimensionId").invoke(mapWorld))
+            && subworld.equals(worldType.getMethod("getFutureMultiworldUnsynced").invoke(mapWorld));
     }
 
     // Xaero World Map 1.46 leaf-cache format 1.25. Read the surface colour plane only.
