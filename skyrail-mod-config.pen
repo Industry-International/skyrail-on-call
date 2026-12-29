@@ -82547,6 +82547,4669 @@
               "textGrowth": "fixed-width-height"
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "QC4FO",
+          "x": 0,
+          "y": 6820,
+          "name": "列车编辑站 · 多列车待选择",
+          "width": 864,
+          "height": 546,
+          "fill": "#24221E",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "T6BMGy",
+              "x": 92,
+              "y": 40,
+              "name": "站台窗口",
+              "width": 680,
+              "height": 466,
+              "fill": "#171511",
+              "layout": "none",
+              "children": [
+                {
+                  "type": "rectangle",
+                  "id": "SmUFc",
+                  "x": 2,
+                  "y": 2,
+                  "name": "钢板外框",
+                  "width": 676,
+                  "height": 462,
+                  "fill": "#BAB9B0"
+                },
+                {
+                  "type": "rectangle",
+                  "id": "B0YflH",
+                  "x": 2,
+                  "y": 2,
+                  "name": "顶缘高光",
+                  "width": 676,
+                  "height": 2,
+                  "fill": "#E8E3D5"
+                },
+                {
+                  "type": "rectangle",
+                  "id": "ZZbem",
+                  "x": 2,
+                  "y": 461,
+                  "name": "底缘阴影",
+                  "width": 676,
+                  "height": 3,
+                  "fill": "#77746A"
+                },
+                {
+                  "type": "frame",
+                  "id": "j8Hfq",
+                  "x": 12,
+                  "y": 12,
+                  "name": "黄铜铭牌",
+                  "width": 656,
+                  "height": 40,
+                  "fill": "#674D32",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "P4nMf",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 36,
+                      "fill": "#D0A25D"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "nhTPX",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#F0CC8A"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "g1lVCi",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 34,
+                      "fill": "#F0CC8A"
+                    },
+                    {
+                      "type": "text",
+                      "id": "o3MI4m",
+                      "x": 14,
+                      "y": 7,
+                      "name": "列车编辑站",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 19,
+                      "fontWeight": "700",
+                      "content": "列车编辑站"
+                    },
+                    {
+                      "type": "text",
+                      "id": "rZN71",
+                      "x": 610,
+                      "y": 10,
+                      "name": "关闭提示",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 14,
+                      "fontWeight": "700",
+                      "content": "Esc"
+                    }
+                  ]
+                },
+                {
+                  "type": "rectangle",
+                  "id": "g2GAU",
+                  "x": 12,
+                  "y": 400,
+                  "name": "操作区分隔线",
+                  "width": 656,
+                  "height": 2,
+                  "fill": "#817C70"
+                },
+                {
+                  "type": "frame",
+                  "id": "l7ttfH",
+                  "x": 12,
+                  "y": 412,
+                  "name": "关闭",
+                  "width": 78,
+                  "height": 38,
+                  "fill": "#514E46",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "Y2rHy",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 74,
+                      "height": 34,
+                      "fill": "#A3A29A"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "EL6WL",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 74,
+                      "height": 2,
+                      "fill": "#DEDCD1"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "a755aW",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 32,
+                      "fill": "#DEDCD1"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "I3PYbl",
+                      "x": 4,
+                      "y": 33,
+                      "name": "下沿",
+                      "width": 70,
+                      "height": 3,
+                      "fill": "#78766D"
+                    },
+                    {
+                      "type": "text",
+                      "id": "KHgri",
+                      "x": 24,
+                      "y": 8,
+                      "name": "按钮文字",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "关闭"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "c0fQa6",
+                  "x": 496,
+                  "y": 412,
+                  "name": "继续到拆卸",
+                  "width": 172,
+                  "height": 38,
+                  "fill": "#503A25",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "F5WN3",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 168,
+                      "height": 34,
+                      "fill": "#C49650"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "J8WsJ",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 168,
+                      "height": 2,
+                      "fill": "#F1CE86"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "HZWAL",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 32,
+                      "fill": "#F1CE86"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "fYLnm",
+                      "x": 4,
+                      "y": 33,
+                      "name": "下沿",
+                      "width": 164,
+                      "height": 3,
+                      "fill": "#967042"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "nbPSw",
+                      "x": 9,
+                      "y": 8,
+                      "name": "图标槽",
+                      "width": 24,
+                      "height": 22,
+                      "fill": "#AD7E3F"
+                    },
+                    {
+                      "type": "text",
+                      "id": "C1OAp",
+                      "x": 13,
+                      "y": 5,
+                      "name": "操作图标",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 17,
+                      "fontWeight": "700",
+                      "content": "→"
+                    },
+                    {
+                      "type": "text",
+                      "id": "qx7Gx",
+                      "x": 41,
+                      "y": 8,
+                      "name": "按钮文字",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "继续到拆卸"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "jAn8x",
+                  "x": 12,
+                  "y": 58,
+                  "name": "候选标题",
+                  "width": 656,
+                  "height": 48,
+                  "fill": "#493521",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "FCIkR",
+                      "x": 0,
+                      "y": 0,
+                      "name": "上沿",
+                      "width": 656,
+                      "height": 2,
+                      "fill": "#826747"
+                    },
+                    {
+                      "type": "text",
+                      "id": "LxWI3",
+                      "x": 14,
+                      "y": 11,
+                      "name": "选择要拆卸的列车",
+                      "fill": "#F2E9D7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 17,
+                      "fontWeight": "700",
+                      "content": "选择要拆卸的列车"
+                    },
+                    {
+                      "type": "text",
+                      "id": "p1ARJD",
+                      "x": 472,
+                      "y": 14,
+                      "name": "附近 4 列  /  2 列可编辑",
+                      "fill": "#DECFB7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 13,
+                      "fontWeight": "500",
+                      "content": "附近 4 列  /  2 列可编辑"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "hY6lE",
+                  "x": 12,
+                  "y": 114,
+                  "name": "列车列表",
+                  "width": 388,
+                  "height": 278,
+                  "fill": "#282620",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "Q809I",
+                      "x": 0,
+                      "y": 0,
+                      "name": "内槽上沿",
+                      "width": 388,
+                      "height": 2,
+                      "fill": "#171511"
+                    },
+                    {
+                      "type": "text",
+                      "id": "N8UKS",
+                      "x": 12,
+                      "y": 8,
+                      "name": "附近的召唤列车",
+                      "fill": "#E6BC6B",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 14,
+                      "fontWeight": "700",
+                      "content": "附近的召唤列车"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "mBW0z",
+                      "x": 12,
+                      "y": 34,
+                      "name": "云海接驳车 · 6 节  /  (128, 68, -46)",
+                      "width": 364,
+                      "height": 53,
+                      "fill": "#463725",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "ZKMJm",
+                          "x": 0,
+                          "y": 0,
+                          "name": "选中描边",
+                          "width": 3,
+                          "height": 53,
+                          "fill": "#E6BC6B"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "sz7dD",
+                          "x": 12,
+                          "y": 12,
+                          "name": "单选框",
+                          "width": 12,
+                          "height": 12,
+                          "fill": "#E6BC6B"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "dLKFn",
+                          "x": 14,
+                          "y": 14,
+                          "name": "单选框内槽",
+                          "width": 8,
+                          "height": 8,
+                          "fill": "#282620"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "PRpl9",
+                          "x": 16,
+                          "y": 16,
+                          "name": "选中标记",
+                          "width": 4,
+                          "height": 4,
+                          "fill": "#E6BC6B"
+                        },
+                        {
+                          "type": "text",
+                          "id": "J3iscJ",
+                          "x": 34,
+                          "y": 5,
+                          "name": "列车名",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 15,
+                          "fontWeight": "700",
+                          "content": "云海接驳车"
+                        },
+                        {
+                          "type": "text",
+                          "id": "q3YsS",
+                          "x": 34,
+                          "y": 29,
+                          "name": "编组与坐标",
+                          "fill": "#C0B6A0",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 12,
+                          "fontWeight": "500",
+                          "content": "6 节  /  (128, 68, -46)"
+                        },
+                        {
+                          "type": "text",
+                          "id": "hmGXv",
+                          "x": 301,
+                          "y": 17,
+                          "name": "编辑状态",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 12,
+                          "fontWeight": "700",
+                          "content": "已选中"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "xyKMl",
+                      "x": 12,
+                      "y": 93,
+                      "name": "云海接驳车 · 4 节  /  (128, 68, -38)",
+                      "width": 364,
+                      "height": 53,
+                      "fill": "#373329",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "rviNF",
+                          "x": 12,
+                          "y": 12,
+                          "name": "单选框",
+                          "width": 12,
+                          "height": 12,
+                          "fill": "#84735A"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "P70Dk",
+                          "x": 14,
+                          "y": 14,
+                          "name": "单选框内槽",
+                          "width": 8,
+                          "height": 8,
+                          "fill": "#282620"
+                        },
+                        {
+                          "type": "text",
+                          "id": "ErdqY",
+                          "x": 34,
+                          "y": 5,
+                          "name": "列车名",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 15,
+                          "fontWeight": "700",
+                          "content": "云海接驳车"
+                        },
+                        {
+                          "type": "text",
+                          "id": "P2YJsz",
+                          "x": 34,
+                          "y": 29,
+                          "name": "编组与坐标",
+                          "fill": "#C0B6A0",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 12,
+                          "fontWeight": "500",
+                          "content": "4 节  /  (128, 68, -38)"
+                        },
+                        {
+                          "type": "text",
+                          "id": "IGpPs",
+                          "x": 301,
+                          "y": 17,
+                          "name": "编辑状态",
+                          "fill": "#B1D18D",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 12,
+                          "fontWeight": "700",
+                          "content": "可编辑"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "P7vSEr",
+                      "x": 12,
+                      "y": 152,
+                      "name": "山谷通勤车 · 3 节  /  (132, 68, -30)",
+                      "width": 364,
+                      "height": 53,
+                      "fill": "#302F2B",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "sQFrR",
+                          "x": 12,
+                          "y": 12,
+                          "name": "单选框",
+                          "width": 12,
+                          "height": 12,
+                          "fill": "#4D4A42"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "uOauq",
+                          "x": 14,
+                          "y": 14,
+                          "name": "单选框内槽",
+                          "width": 8,
+                          "height": 8,
+                          "fill": "#282620"
+                        },
+                        {
+                          "type": "text",
+                          "id": "feoSl",
+                          "x": 34,
+                          "y": 5,
+                          "name": "列车名",
+                          "fill": "#ABA79A",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 15,
+                          "fontWeight": "700",
+                          "content": "山谷通勤车"
+                        },
+                        {
+                          "type": "text",
+                          "id": "ZEHHB",
+                          "x": 34,
+                          "y": 29,
+                          "name": "编组与坐标",
+                          "fill": "#A29D90",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 12,
+                          "fontWeight": "500",
+                          "content": "3 节  /  (132, 68, -30)"
+                        },
+                        {
+                          "type": "text",
+                          "id": "VMZtb",
+                          "x": 267,
+                          "y": 17,
+                          "name": "编辑状态",
+                          "fill": "#B1ABA0",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 12,
+                          "fontWeight": "700",
+                          "content": "列车仍在移动"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "k3K2d9",
+                      "x": 12,
+                      "y": 211,
+                      "name": "港口货运车 · 5 节  /  (138, 68, -22)",
+                      "width": 364,
+                      "height": 53,
+                      "fill": "#302F2B",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "U0kJp",
+                          "x": 12,
+                          "y": 12,
+                          "name": "单选框",
+                          "width": 12,
+                          "height": 12,
+                          "fill": "#4D4A42"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "W41iLh",
+                          "x": 14,
+                          "y": 14,
+                          "name": "单选框内槽",
+                          "width": 8,
+                          "height": 8,
+                          "fill": "#282620"
+                        },
+                        {
+                          "type": "text",
+                          "id": "QoIwT",
+                          "x": 34,
+                          "y": 5,
+                          "name": "列车名",
+                          "fill": "#ABA79A",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 15,
+                          "fontWeight": "700",
+                          "content": "港口货运车"
+                        },
+                        {
+                          "type": "text",
+                          "id": "GF1Pj",
+                          "x": 34,
+                          "y": 29,
+                          "name": "编组与坐标",
+                          "fill": "#A29D90",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 12,
+                          "fontWeight": "500",
+                          "content": "5 节  /  (138, 68, -22)"
+                        },
+                        {
+                          "type": "text",
+                          "id": "TgQqO",
+                          "x": 255,
+                          "y": 17,
+                          "name": "编辑状态",
+                          "fill": "#B1ABA0",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 12,
+                          "fontWeight": "700",
+                          "content": "仅认领者可编辑"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "HOZ9B",
+                  "x": 408,
+                  "y": 114,
+                  "name": "世界高亮预览",
+                  "width": 260,
+                  "height": 278,
+                  "fill": "#282620",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "CbDkm",
+                      "x": 0,
+                      "y": 0,
+                      "name": "内槽上沿",
+                      "width": 260,
+                      "height": 2,
+                      "fill": "#171511"
+                    },
+                    {
+                      "type": "text",
+                      "id": "oJvPQ",
+                      "x": 12,
+                      "y": 8,
+                      "name": "世界高亮",
+                      "fill": "#E6BC6B",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 14,
+                      "fontWeight": "700",
+                      "content": "世界高亮"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "it9P0",
+                      "x": 182,
+                      "y": 16,
+                      "name": "高亮指示灯",
+                      "width": 6,
+                      "height": 6,
+                      "fill": "#E6BC6B"
+                    },
+                    {
+                      "type": "text",
+                      "id": "Dq1nC",
+                      "x": 194,
+                      "y": 10,
+                      "name": "已开启",
+                      "fill": "#E6BC6B",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 12,
+                      "fontWeight": "700",
+                      "content": "已开启"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "LKKii",
+                      "x": 12,
+                      "y": 34,
+                      "name": "轨道俯视示意",
+                      "width": 236,
+                      "height": 132,
+                      "fill": "#201E19",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "fVGvD",
+                          "x": 10,
+                          "y": 5,
+                          "name": "俯视示意",
+                          "fill": "#C0B6A0",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 11,
+                          "fontWeight": "500",
+                          "content": "俯视示意"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "aM3y4",
+                          "x": 10,
+                          "y": 40,
+                          "name": "轨道上沿",
+                          "width": 216,
+                          "height": 2,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "rMgtK",
+                          "x": 10,
+                          "y": 48,
+                          "name": "轨道下沿",
+                          "width": 216,
+                          "height": 2,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "X7hjj",
+                          "x": 14,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "iGM2a",
+                          "x": 26,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "VyWz6",
+                          "x": 38,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "dN6Xt",
+                          "x": 50,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "ItAUC",
+                          "x": 62,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "LbU03",
+                          "x": 74,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "LefhK",
+                          "x": 86,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "EQC9c",
+                          "x": 98,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "DaD9Y",
+                          "x": 110,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "ME9Id",
+                          "x": 122,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "k69wZ",
+                          "x": 134,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "Y0LDB",
+                          "x": 146,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "M9xBs",
+                          "x": 158,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "cDe1b",
+                          "x": 170,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "X7j6y",
+                          "x": 182,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "IhGCW",
+                          "x": 194,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "xbThd",
+                          "x": 206,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "mkwzb",
+                          "x": 218,
+                          "y": 38,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "B8pzp",
+                          "x": 25,
+                          "y": 32,
+                          "name": "选中列车描边",
+                          "width": 164,
+                          "height": 25,
+                          "fill": "#E6BC6B"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "QdrbT",
+                          "x": 27,
+                          "y": 34,
+                          "name": "轮廓内侧",
+                          "width": 160,
+                          "height": 21,
+                          "fill": "#382E22"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "DtSjQ",
+                          "x": 30,
+                          "y": 37,
+                          "name": "第 1 节示意",
+                          "width": 22,
+                          "height": 15,
+                          "fill": "#9E763E"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "LIwFB",
+                          "x": 56,
+                          "y": 37,
+                          "name": "第 2 节示意",
+                          "width": 22,
+                          "height": 15,
+                          "fill": "#9E763E"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "q5U5U4",
+                          "x": 82,
+                          "y": 37,
+                          "name": "第 3 节示意",
+                          "width": 22,
+                          "height": 15,
+                          "fill": "#9E763E"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "PqzfZ",
+                          "x": 108,
+                          "y": 37,
+                          "name": "第 4 节示意",
+                          "width": 22,
+                          "height": 15,
+                          "fill": "#9E763E"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "NGZNN",
+                          "x": 134,
+                          "y": 37,
+                          "name": "第 5 节示意",
+                          "width": 22,
+                          "height": 15,
+                          "fill": "#9E763E"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "v1JYc",
+                          "x": 160,
+                          "y": 37,
+                          "name": "第 6 节示意",
+                          "width": 22,
+                          "height": 15,
+                          "fill": "#9E763E"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "t8yX7",
+                          "x": 10,
+                          "y": 75,
+                          "name": "轨道上沿",
+                          "width": 216,
+                          "height": 2,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "whkMc",
+                          "x": 10,
+                          "y": 83,
+                          "name": "轨道下沿",
+                          "width": 216,
+                          "height": 2,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "G49MoN",
+                          "x": 14,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "lvPw2",
+                          "x": 26,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "PQKDd",
+                          "x": 38,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "Y3qXKO",
+                          "x": 50,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "TdrHM",
+                          "x": 62,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "mYSrm",
+                          "x": 74,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "PPJVz",
+                          "x": 86,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "GkGGf",
+                          "x": 98,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "B6AZS",
+                          "x": 110,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "VVAzg",
+                          "x": 122,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "NGiBJ",
+                          "x": 134,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "JEpWg",
+                          "x": 146,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "nhNFU",
+                          "x": 158,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "fCwjt",
+                          "x": 170,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "fXoVK",
+                          "x": 182,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "on36k",
+                          "x": 194,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "JNrWm",
+                          "x": 206,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "NIpNy",
+                          "x": 218,
+                          "y": 73,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "ezvev",
+                          "x": 55,
+                          "y": 72,
+                          "name": "第 1 节示意",
+                          "width": 22,
+                          "height": 15,
+                          "fill": "#696255"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "z6N7N",
+                          "x": 81,
+                          "y": 72,
+                          "name": "第 2 节示意",
+                          "width": 22,
+                          "height": 15,
+                          "fill": "#696255"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "i0cTU",
+                          "x": 107,
+                          "y": 72,
+                          "name": "第 3 节示意",
+                          "width": 22,
+                          "height": 15,
+                          "fill": "#696255"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "ASm09",
+                          "x": 133,
+                          "y": 72,
+                          "name": "第 4 节示意",
+                          "width": 22,
+                          "height": 15,
+                          "fill": "#696255"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "lYbNV",
+                          "x": 10,
+                          "y": 110,
+                          "name": "轨道上沿",
+                          "width": 216,
+                          "height": 2,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "JXfV4",
+                          "x": 10,
+                          "y": 118,
+                          "name": "轨道下沿",
+                          "width": 216,
+                          "height": 2,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "q9RRgi",
+                          "x": 14,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "V77X4F",
+                          "x": 26,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "V8AxdM",
+                          "x": 38,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "IuDfC",
+                          "x": 50,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "F8pKEG",
+                          "x": 62,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "p6iVj",
+                          "x": 74,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "A1kWP9",
+                          "x": 86,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "t5MDV2",
+                          "x": 98,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "yfZ6n",
+                          "x": 110,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "jjlho",
+                          "x": 122,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "wOgaN",
+                          "x": 134,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "h9Yuef",
+                          "x": 146,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "TuKIV",
+                          "x": 158,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "fLCR8",
+                          "x": 170,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "jtEkL",
+                          "x": 182,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "LFI3i",
+                          "x": 194,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "g1Fef",
+                          "x": 206,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        },
+                        {
+                          "type": "rectangle",
+                          "id": "Zadr9",
+                          "x": 218,
+                          "y": 108,
+                          "name": "枕木",
+                          "width": 2,
+                          "height": 14,
+                          "fill": "#514C41"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "I8pDj",
+                      "x": 12,
+                      "y": 174,
+                      "name": "高亮目标",
+                      "fill": "#F2E9D7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "云海接驳车"
+                    },
+                    {
+                      "type": "text",
+                      "id": "PZBkq",
+                      "x": 12,
+                      "y": 198,
+                      "name": "6 节  /  (128, 68, -46)",
+                      "fill": "#C0B6A0",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 12,
+                      "fontWeight": "500",
+                      "content": "6 节  /  (128, 68, -46)"
+                    },
+                    {
+                      "type": "text",
+                      "id": "p2DIB",
+                      "x": 12,
+                      "y": 226,
+                      "name": "关闭面板后仍可看到描边。",
+                      "fill": "#F2E9D7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 12,
+                      "fontWeight": "500",
+                      "content": "关闭面板后仍可看到描边。"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "NdhQy",
+                      "x": 154,
+                      "y": 247,
+                      "name": "关闭高亮",
+                      "width": 94,
+                      "height": 24,
+                      "fill": "#513923",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "BBcrD",
+                          "x": 0,
+                          "y": 0,
+                          "name": "上沿",
+                          "width": 94,
+                          "height": 1,
+                          "fill": "#8C6B48"
+                        },
+                        {
+                          "type": "text",
+                          "id": "u2uqSW",
+                          "x": 22,
+                          "y": 2,
+                          "name": "按钮文字",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 12,
+                          "fontWeight": "700",
+                          "content": "关闭高亮"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "IvOBw",
+          "x": 924,
+          "y": 6820,
+          "name": "列车编辑站 · 拆卸",
+          "width": 864,
+          "height": 546,
+          "fill": "#24221E",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "Xs1J3",
+              "x": 92,
+              "y": 40,
+              "name": "站台窗口",
+              "width": 680,
+              "height": 466,
+              "fill": "#171511",
+              "layout": "none",
+              "children": [
+                {
+                  "type": "rectangle",
+                  "id": "QgNp3",
+                  "x": 2,
+                  "y": 2,
+                  "name": "钢板外框",
+                  "width": 676,
+                  "height": 462,
+                  "fill": "#BAB9B0"
+                },
+                {
+                  "type": "rectangle",
+                  "id": "GFrcg",
+                  "x": 2,
+                  "y": 2,
+                  "name": "顶缘高光",
+                  "width": 676,
+                  "height": 2,
+                  "fill": "#E8E3D5"
+                },
+                {
+                  "type": "rectangle",
+                  "id": "hkvvp",
+                  "x": 2,
+                  "y": 461,
+                  "name": "底缘阴影",
+                  "width": 676,
+                  "height": 3,
+                  "fill": "#77746A"
+                },
+                {
+                  "type": "frame",
+                  "id": "JY2lA",
+                  "x": 12,
+                  "y": 12,
+                  "name": "黄铜铭牌",
+                  "width": 656,
+                  "height": 40,
+                  "fill": "#674D32",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "twD5C",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 36,
+                      "fill": "#D0A25D"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "or9Ie",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#F0CC8A"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "U9hlZ",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 34,
+                      "fill": "#F0CC8A"
+                    },
+                    {
+                      "type": "text",
+                      "id": "e0QbOe",
+                      "x": 14,
+                      "y": 7,
+                      "name": "列车编辑站",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 19,
+                      "fontWeight": "700",
+                      "content": "列车编辑站"
+                    },
+                    {
+                      "type": "text",
+                      "id": "rSMud",
+                      "x": 610,
+                      "y": 10,
+                      "name": "关闭提示",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 14,
+                      "fontWeight": "700",
+                      "content": "Esc"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "reqZ8",
+                  "x": 12,
+                  "y": 58,
+                  "name": "车名与状态",
+                  "width": 656,
+                  "height": 64,
+                  "fill": "#2A1F17",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "fMv9G",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 60,
+                      "fill": "#493521"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "j2gxJm",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#826747"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "cW3Ln",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 58,
+                      "fill": "#826747"
+                    },
+                    {
+                      "type": "text",
+                      "id": "yqpvU",
+                      "x": 14,
+                      "y": 6,
+                      "name": "云海接驳车",
+                      "fill": "#F2E9D7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 19,
+                      "fontWeight": "700",
+                      "content": "云海接驳车"
+                    },
+                    {
+                      "type": "text",
+                      "id": "ye3ae",
+                      "x": 14,
+                      "y": 34,
+                      "name": "6 节车厢  /  已停靠",
+                      "fill": "#DECFB7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 13,
+                      "fontWeight": "500",
+                      "content": "6 节车厢  /  已停靠"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "l6TXlz",
+                      "x": 524,
+                      "y": 15,
+                      "name": "状态底板",
+                      "width": 116,
+                      "height": 34,
+                      "fill": "#25241F"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "R142lS",
+                      "x": 536,
+                      "y": 29,
+                      "name": "状态指示灯",
+                      "width": 6,
+                      "height": 6,
+                      "fill": "#B1D18D"
+                    },
+                    {
+                      "type": "text",
+                      "id": "Mgq1U",
+                      "x": 550,
+                      "y": 21,
+                      "name": "列车状态",
+                      "fill": "#B1D18D",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 14,
+                      "fontWeight": "700",
+                      "content": "可拆卸"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "zlWaP",
+                  "x": 12,
+                  "y": 130,
+                  "name": "编组内槽",
+                  "width": 656,
+                  "height": 176,
+                  "fill": "#5F5C51",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "Ufq4W",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 172,
+                      "fill": "#282620"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "hD1m7",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#1A1916"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "iCArU",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 170,
+                      "fill": "#1A1916"
+                    },
+                    {
+                      "type": "text",
+                      "id": "VeSlD",
+                      "x": 16,
+                      "y": 9,
+                      "name": "列车编组",
+                      "fill": "#E6BC6B",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "列车编组"
+                    },
+                    {
+                      "type": "text",
+                      "id": "ikgXJ",
+                      "x": 532,
+                      "y": 10,
+                      "name": "滚动范围",
+                      "fill": "#C0B6A0",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 13,
+                      "fontWeight": "500",
+                      "content": "显示 1–4 / 6"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "KkUTh",
+                      "x": 16,
+                      "y": 36,
+                      "name": "第 1 节 · 车头",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#302E27",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "LDoGC",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#474137"
+                        },
+                        {
+                          "type": "text",
+                          "id": "Il7Lb",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "01"
+                        },
+                        {
+                          "type": "text",
+                          "id": "r8feei",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "车头"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "JVoZw",
+                      "x": 16,
+                      "y": 67,
+                      "name": "第 2 节 · 中间车厢",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#343129",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "RYpnP",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#474137"
+                        },
+                        {
+                          "type": "text",
+                          "id": "oC9G0",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "02"
+                        },
+                        {
+                          "type": "text",
+                          "id": "NWY5l",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "中间车厢"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "WkkEc",
+                      "x": 16,
+                      "y": 98,
+                      "name": "第 3 节 · 中间车厢",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#302E27",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "t7x5r",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#474137"
+                        },
+                        {
+                          "type": "text",
+                          "id": "z5CVSI",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "03"
+                        },
+                        {
+                          "type": "text",
+                          "id": "l1LKr",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "中间车厢"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "ExBjP",
+                      "x": 16,
+                      "y": 129,
+                      "name": "第 4 节 · 中间车厢",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#343129",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "BLpXF",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#474137"
+                        },
+                        {
+                          "type": "text",
+                          "id": "K9xH5",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "04"
+                        },
+                        {
+                          "type": "text",
+                          "id": "SMAPy",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "中间车厢"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "seEhC",
+                      "x": 633,
+                      "y": 36,
+                      "name": "滚动轨道",
+                      "width": 6,
+                      "height": 120,
+                      "fill": "#171511"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "jM1ig",
+                      "x": 633,
+                      "y": 36,
+                      "name": "滚动滑块",
+                      "width": 6,
+                      "height": 80,
+                      "fill": "#94836A"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "kqyfJ",
+                  "x": 12,
+                  "y": 314,
+                  "name": "操作反馈",
+                  "width": 656,
+                  "height": 78,
+                  "fill": "#6B6455",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "F6wIHF",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 74,
+                      "fill": "#302D25"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "x2OuN",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#222019"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "QnBRw",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 72,
+                      "fill": "#222019"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "tKB8J",
+                      "x": 4,
+                      "y": 4,
+                      "name": "反馈指示条",
+                      "width": 4,
+                      "height": 70,
+                      "fill": "#B1D18D"
+                    },
+                    {
+                      "type": "text",
+                      "id": "DC9Lo",
+                      "x": 16,
+                      "y": 8,
+                      "name": "反馈标题",
+                      "fill": "#B1D18D",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 16,
+                      "fontWeight": "700",
+                      "content": "可开始拆卸"
+                    },
+                    {
+                      "type": "text",
+                      "id": "qkmc7",
+                      "x": 16,
+                      "y": 35,
+                      "name": "反馈详情",
+                      "fill": "#F2E9D7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 14,
+                      "fontWeight": "500",
+                      "content": "整列车将抬高 3 格后拆卸，保留编组和认领归属。"
+                    }
+                  ]
+                },
+                {
+                  "type": "rectangle",
+                  "id": "l8o7X",
+                  "x": 12,
+                  "y": 400,
+                  "name": "操作区分隔线",
+                  "width": 656,
+                  "height": 2,
+                  "fill": "#817C70"
+                },
+                {
+                  "type": "frame",
+                  "id": "Mj4YV",
+                  "x": 12,
+                  "y": 412,
+                  "name": "关闭",
+                  "width": 78,
+                  "height": 38,
+                  "fill": "#514E46",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "QBmKq",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 74,
+                      "height": 34,
+                      "fill": "#A3A29A"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "ViAQk",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 74,
+                      "height": 2,
+                      "fill": "#DEDCD1"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "f1wzdj",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 32,
+                      "fill": "#DEDCD1"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "rmkF7",
+                      "x": 4,
+                      "y": 33,
+                      "name": "下沿",
+                      "width": 70,
+                      "height": 3,
+                      "fill": "#78766D"
+                    },
+                    {
+                      "type": "text",
+                      "id": "QkJjl",
+                      "x": 24,
+                      "y": 8,
+                      "name": "按钮文字",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "关闭"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "PioDV",
+                  "x": 496,
+                  "y": 412,
+                  "name": "拆卸列车",
+                  "width": 172,
+                  "height": 38,
+                  "fill": "#503A25",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "MbACy",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 168,
+                      "height": 34,
+                      "fill": "#C49650"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "szZG6",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 168,
+                      "height": 2,
+                      "fill": "#F1CE86"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "NX4sc",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 32,
+                      "fill": "#F1CE86"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "I3CXR",
+                      "x": 4,
+                      "y": 33,
+                      "name": "下沿",
+                      "width": 164,
+                      "height": 3,
+                      "fill": "#967042"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "lIHWW",
+                      "x": 9,
+                      "y": 8,
+                      "name": "图标槽",
+                      "width": 24,
+                      "height": 22,
+                      "fill": "#AD7E3F"
+                    },
+                    {
+                      "type": "text",
+                      "id": "mno3u",
+                      "x": 13,
+                      "y": 5,
+                      "name": "操作图标",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 17,
+                      "fontWeight": "700",
+                      "content": "↑"
+                    },
+                    {
+                      "type": "text",
+                      "id": "Ow3Mh",
+                      "x": 41,
+                      "y": 8,
+                      "name": "按钮文字",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "拆卸列车"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "UCPO3",
+          "x": 1848,
+          "y": 6820,
+          "name": "列车编辑站 · 确认扩建",
+          "width": 864,
+          "height": 546,
+          "fill": "#24221E",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "CTDge",
+              "x": 92,
+              "y": 40,
+              "name": "站台窗口",
+              "width": 680,
+              "height": 466,
+              "fill": "#171511",
+              "layout": "none",
+              "children": [
+                {
+                  "type": "rectangle",
+                  "id": "abfuw",
+                  "x": 2,
+                  "y": 2,
+                  "name": "钢板外框",
+                  "width": 676,
+                  "height": 462,
+                  "fill": "#BAB9B0"
+                },
+                {
+                  "type": "rectangle",
+                  "id": "Xe8vy",
+                  "x": 2,
+                  "y": 2,
+                  "name": "顶缘高光",
+                  "width": 676,
+                  "height": 2,
+                  "fill": "#E8E3D5"
+                },
+                {
+                  "type": "rectangle",
+                  "id": "j7VLH5",
+                  "x": 2,
+                  "y": 461,
+                  "name": "底缘阴影",
+                  "width": 676,
+                  "height": 3,
+                  "fill": "#77746A"
+                },
+                {
+                  "type": "frame",
+                  "id": "zPVKo",
+                  "x": 12,
+                  "y": 12,
+                  "name": "黄铜铭牌",
+                  "width": 656,
+                  "height": 40,
+                  "fill": "#674D32",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "YzacN",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 36,
+                      "fill": "#D0A25D"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "GG0Zs",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#F0CC8A"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "Javyr",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 34,
+                      "fill": "#F0CC8A"
+                    },
+                    {
+                      "type": "text",
+                      "id": "f5Yib4",
+                      "x": 14,
+                      "y": 7,
+                      "name": "列车编辑站",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 19,
+                      "fontWeight": "700",
+                      "content": "列车编辑站"
+                    },
+                    {
+                      "type": "text",
+                      "id": "q86yC",
+                      "x": 610,
+                      "y": 10,
+                      "name": "关闭提示",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 14,
+                      "fontWeight": "700",
+                      "content": "Esc"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "L2sNUo",
+                  "x": 12,
+                  "y": 58,
+                  "name": "车名与状态",
+                  "width": 656,
+                  "height": 64,
+                  "fill": "#2A1F17",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "S16Fb",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 60,
+                      "fill": "#493521"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "OMqd9",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#826747"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "e1BpKq",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 58,
+                      "fill": "#826747"
+                    },
+                    {
+                      "type": "text",
+                      "id": "QsKEP",
+                      "x": 14,
+                      "y": 6,
+                      "name": "云海接驳车",
+                      "fill": "#F2E9D7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 19,
+                      "fontWeight": "700",
+                      "content": "云海接驳车"
+                    },
+                    {
+                      "type": "text",
+                      "id": "R5KTF",
+                      "x": 14,
+                      "y": 34,
+                      "name": "6 节车厢  /  已抬高 3 格",
+                      "fill": "#DECFB7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 13,
+                      "fontWeight": "500",
+                      "content": "6 节车厢  /  已抬高 3 格"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "o0Ha4",
+                      "x": 524,
+                      "y": 15,
+                      "name": "状态底板",
+                      "width": 116,
+                      "height": 34,
+                      "fill": "#25241F"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "HhKAM",
+                      "x": 536,
+                      "y": 29,
+                      "name": "状态指示灯",
+                      "width": 6,
+                      "height": 6,
+                      "fill": "#E6BC6B"
+                    },
+                    {
+                      "type": "text",
+                      "id": "ELZ4g",
+                      "x": 550,
+                      "y": 21,
+                      "name": "列车状态",
+                      "fill": "#E6BC6B",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 14,
+                      "fontWeight": "700",
+                      "content": "扩建待确认"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "e4BQnx",
+                  "x": 12,
+                  "y": 130,
+                  "name": "编组内槽",
+                  "width": 656,
+                  "height": 176,
+                  "fill": "#5F5C51",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "P7bCJY",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 172,
+                      "fill": "#282620"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "EEPnl",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#1A1916"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "JJKeG",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 170,
+                      "fill": "#1A1916"
+                    },
+                    {
+                      "type": "text",
+                      "id": "UYmyC",
+                      "x": 16,
+                      "y": 9,
+                      "name": "列车编组",
+                      "fill": "#E6BC6B",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "列车编组"
+                    },
+                    {
+                      "type": "text",
+                      "id": "Inexr",
+                      "x": 532,
+                      "y": 10,
+                      "name": "滚动范围",
+                      "fill": "#C0B6A0",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 13,
+                      "fontWeight": "500",
+                      "content": "显示 3–6 / 6"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "bbads",
+                      "x": 16,
+                      "y": 36,
+                      "name": "第 3 节 · 中间车厢",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#302E27",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "ndNis",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#474137"
+                        },
+                        {
+                          "type": "text",
+                          "id": "uCJv6",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "03"
+                        },
+                        {
+                          "type": "text",
+                          "id": "o75vU",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "中间车厢"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "g55XVN",
+                      "x": 16,
+                      "y": 67,
+                      "name": "第 4 节 · 中间车厢",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#343129",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "oZnbE",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#474137"
+                        },
+                        {
+                          "type": "text",
+                          "id": "nOrTC",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "04"
+                        },
+                        {
+                          "type": "text",
+                          "id": "LN37s",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "中间车厢"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "nOhSB",
+                      "x": 16,
+                      "y": 98,
+                      "name": "第 5 节 · 中间车厢",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#433626",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "C3PEd",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#614C2E"
+                        },
+                        {
+                          "type": "text",
+                          "id": "eOPyO",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "05"
+                        },
+                        {
+                          "type": "text",
+                          "id": "meUo7",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "中间车厢"
+                        },
+                        {
+                          "type": "text",
+                          "id": "r6kvx",
+                          "x": 465,
+                          "y": 4,
+                          "name": "车厢反馈",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "24 个方块待归属"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "p1PxN",
+                      "x": 16,
+                      "y": 129,
+                      "name": "第 6 节 · 车尾",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#343129",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "h3Zwqx",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#474137"
+                        },
+                        {
+                          "type": "text",
+                          "id": "Mn3LC",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "06"
+                        },
+                        {
+                          "type": "text",
+                          "id": "SdySu",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "车尾"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "Y6pEA",
+                      "x": 633,
+                      "y": 36,
+                      "name": "滚动轨道",
+                      "width": 6,
+                      "height": 120,
+                      "fill": "#171511"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "CSaYV",
+                      "x": 633,
+                      "y": 76,
+                      "name": "滚动滑块",
+                      "width": 6,
+                      "height": 80,
+                      "fill": "#94836A"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "Zdrqz",
+                  "x": 12,
+                  "y": 314,
+                  "name": "操作反馈",
+                  "width": 656,
+                  "height": 78,
+                  "fill": "#6B6455",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "kfpNL",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 74,
+                      "fill": "#302D25"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "S9p70p",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#222019"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "E7jD8h",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 72,
+                      "fill": "#222019"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "IduaP",
+                      "x": 4,
+                      "y": 4,
+                      "name": "反馈指示条",
+                      "width": 4,
+                      "height": 70,
+                      "fill": "#E6BC6B"
+                    },
+                    {
+                      "type": "text",
+                      "id": "Lksoq",
+                      "x": 16,
+                      "y": 8,
+                      "name": "反馈标题",
+                      "fill": "#E6BC6B",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 16,
+                      "fontWeight": "700",
+                      "content": "第 5 节车厢 · 24 个方块待归属"
+                    },
+                    {
+                      "type": "text",
+                      "id": "ZVXOc",
+                      "x": 16,
+                      "y": 35,
+                      "name": "反馈详情",
+                      "fill": "#F2E9D7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 14,
+                      "fontWeight": "500",
+                      "content": "确认后，选区内的 24 个新增方块将归入第 5 节车厢。"
+                    }
+                  ]
+                },
+                {
+                  "type": "rectangle",
+                  "id": "QoARY",
+                  "x": 12,
+                  "y": 400,
+                  "name": "操作区分隔线",
+                  "width": 656,
+                  "height": 2,
+                  "fill": "#817C70"
+                },
+                {
+                  "type": "frame",
+                  "id": "sUWMu",
+                  "x": 12,
+                  "y": 412,
+                  "name": "关闭",
+                  "width": 78,
+                  "height": 38,
+                  "fill": "#514E46",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "QSQwd",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 74,
+                      "height": 34,
+                      "fill": "#A3A29A"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "hLZKv",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 74,
+                      "height": 2,
+                      "fill": "#DEDCD1"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "McEmZ",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 32,
+                      "fill": "#DEDCD1"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "hLGGD",
+                      "x": 4,
+                      "y": 33,
+                      "name": "下沿",
+                      "width": 70,
+                      "height": 3,
+                      "fill": "#78766D"
+                    },
+                    {
+                      "type": "text",
+                      "id": "lSF30",
+                      "x": 24,
+                      "y": 8,
+                      "name": "按钮文字",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "关闭"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "N8jnIF",
+                  "x": 374,
+                  "y": 412,
+                  "name": "清空选区",
+                  "width": 114,
+                  "height": 38,
+                  "fill": "#514E46",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "HAuzC",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 110,
+                      "height": 34,
+                      "fill": "#A3A29A"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "J65TI",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 110,
+                      "height": 2,
+                      "fill": "#DEDCD1"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "U30Te",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 32,
+                      "fill": "#DEDCD1"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "vlUBZ",
+                      "x": 4,
+                      "y": 33,
+                      "name": "下沿",
+                      "width": 106,
+                      "height": 3,
+                      "fill": "#78766D"
+                    },
+                    {
+                      "type": "text",
+                      "id": "jRiwu",
+                      "x": 27,
+                      "y": 8,
+                      "name": "按钮文字",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "清空选区"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "CxK8f",
+                  "x": 496,
+                  "y": 412,
+                  "name": "确认扩建",
+                  "width": 172,
+                  "height": 38,
+                  "fill": "#503A25",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "BlHlm",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 168,
+                      "height": 34,
+                      "fill": "#C49650"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "O55Dt",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 168,
+                      "height": 2,
+                      "fill": "#F1CE86"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "K7IZX",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 32,
+                      "fill": "#F1CE86"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "NejD3",
+                      "x": 4,
+                      "y": 33,
+                      "name": "下沿",
+                      "width": 164,
+                      "height": 3,
+                      "fill": "#967042"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "pDKYq",
+                      "x": 9,
+                      "y": 8,
+                      "name": "图标槽",
+                      "width": 24,
+                      "height": 22,
+                      "fill": "#AD7E3F"
+                    },
+                    {
+                      "type": "text",
+                      "id": "JQ9Ta",
+                      "x": 13,
+                      "y": 5,
+                      "name": "操作图标",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 17,
+                      "fontWeight": "700",
+                      "content": "✓"
+                    },
+                    {
+                      "type": "text",
+                      "id": "oAIOI",
+                      "x": 41,
+                      "y": 8,
+                      "name": "按钮文字",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "确认扩建"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "F3xziR",
+          "x": 2772,
+          "y": 6820,
+          "name": "列车编辑站 · 回装",
+          "width": 864,
+          "height": 546,
+          "fill": "#24221E",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "N5qvj",
+              "x": 92,
+              "y": 40,
+              "name": "站台窗口",
+              "width": 680,
+              "height": 466,
+              "fill": "#171511",
+              "layout": "none",
+              "children": [
+                {
+                  "type": "rectangle",
+                  "id": "W6wi9l",
+                  "x": 2,
+                  "y": 2,
+                  "name": "钢板外框",
+                  "width": 676,
+                  "height": 462,
+                  "fill": "#BAB9B0"
+                },
+                {
+                  "type": "rectangle",
+                  "id": "eq8D2",
+                  "x": 2,
+                  "y": 2,
+                  "name": "顶缘高光",
+                  "width": 676,
+                  "height": 2,
+                  "fill": "#E8E3D5"
+                },
+                {
+                  "type": "rectangle",
+                  "id": "j7dxfl",
+                  "x": 2,
+                  "y": 461,
+                  "name": "底缘阴影",
+                  "width": 676,
+                  "height": 3,
+                  "fill": "#77746A"
+                },
+                {
+                  "type": "frame",
+                  "id": "QJoJP",
+                  "x": 12,
+                  "y": 12,
+                  "name": "黄铜铭牌",
+                  "width": 656,
+                  "height": 40,
+                  "fill": "#674D32",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "TKJMB",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 36,
+                      "fill": "#D0A25D"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "gNBfM",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#F0CC8A"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "g4yd9w",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 34,
+                      "fill": "#F0CC8A"
+                    },
+                    {
+                      "type": "text",
+                      "id": "J8oUD",
+                      "x": 14,
+                      "y": 7,
+                      "name": "列车编辑站",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 19,
+                      "fontWeight": "700",
+                      "content": "列车编辑站"
+                    },
+                    {
+                      "type": "text",
+                      "id": "CdD7e",
+                      "x": 610,
+                      "y": 10,
+                      "name": "关闭提示",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 14,
+                      "fontWeight": "700",
+                      "content": "Esc"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "NvtPm",
+                  "x": 12,
+                  "y": 58,
+                  "name": "车名与状态",
+                  "width": 656,
+                  "height": 64,
+                  "fill": "#2A1F17",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "mWbbb",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 60,
+                      "fill": "#493521"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "sJnb9",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#826747"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "VQzyP",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 58,
+                      "fill": "#826747"
+                    },
+                    {
+                      "type": "text",
+                      "id": "f59K4",
+                      "x": 14,
+                      "y": 6,
+                      "name": "云海接驳车",
+                      "fill": "#F2E9D7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 19,
+                      "fontWeight": "700",
+                      "content": "云海接驳车"
+                    },
+                    {
+                      "type": "text",
+                      "id": "e3LwpU",
+                      "x": 14,
+                      "y": 34,
+                      "name": "6 节车厢  /  已抬高 3 格",
+                      "fill": "#DECFB7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 13,
+                      "fontWeight": "500",
+                      "content": "6 节车厢  /  已抬高 3 格"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "G80XiM",
+                      "x": 524,
+                      "y": 15,
+                      "name": "状态底板",
+                      "width": 116,
+                      "height": 34,
+                      "fill": "#25241F"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "Cj2s2",
+                      "x": 536,
+                      "y": 29,
+                      "name": "状态指示灯",
+                      "width": 6,
+                      "height": 6,
+                      "fill": "#B1D18D"
+                    },
+                    {
+                      "type": "text",
+                      "id": "XR6YT",
+                      "x": 550,
+                      "y": 21,
+                      "name": "列车状态",
+                      "fill": "#B1D18D",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 14,
+                      "fontWeight": "700",
+                      "content": "编辑中"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "aMQEl",
+                  "x": 12,
+                  "y": 130,
+                  "name": "编组内槽",
+                  "width": 656,
+                  "height": 176,
+                  "fill": "#5F5C51",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "vx7so",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 172,
+                      "fill": "#282620"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "j0RbHJ",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#1A1916"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "yybtB",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 170,
+                      "fill": "#1A1916"
+                    },
+                    {
+                      "type": "text",
+                      "id": "hTWR5",
+                      "x": 16,
+                      "y": 9,
+                      "name": "列车编组",
+                      "fill": "#E6BC6B",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "列车编组"
+                    },
+                    {
+                      "type": "text",
+                      "id": "fskp9",
+                      "x": 532,
+                      "y": 10,
+                      "name": "滚动范围",
+                      "fill": "#C0B6A0",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 13,
+                      "fontWeight": "500",
+                      "content": "显示 3–6 / 6"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "dRrVE",
+                      "x": 16,
+                      "y": 36,
+                      "name": "第 3 节 · 中间车厢",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#302E27",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "ind8J",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#474137"
+                        },
+                        {
+                          "type": "text",
+                          "id": "U7gTA",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "03"
+                        },
+                        {
+                          "type": "text",
+                          "id": "XEpf0",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "中间车厢"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "P6JBV",
+                      "x": 16,
+                      "y": 67,
+                      "name": "第 4 节 · 中间车厢",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#343129",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "fKaor",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#474137"
+                        },
+                        {
+                          "type": "text",
+                          "id": "UssaB",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "04"
+                        },
+                        {
+                          "type": "text",
+                          "id": "C0jJVR",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "中间车厢"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "SYh7z",
+                      "x": 16,
+                      "y": 98,
+                      "name": "第 5 节 · 中间车厢",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#433626",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "h955A",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#614C2E"
+                        },
+                        {
+                          "type": "text",
+                          "id": "X2FG9",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#B1D18D",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "05"
+                        },
+                        {
+                          "type": "text",
+                          "id": "f2QCrQ",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "中间车厢"
+                        },
+                        {
+                          "type": "text",
+                          "id": "kBUAT",
+                          "x": 465,
+                          "y": 4,
+                          "name": "车厢反馈",
+                          "fill": "#B1D18D",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "已归属 24 个方块"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "FHQK3",
+                      "x": 16,
+                      "y": 129,
+                      "name": "第 6 节 · 车尾",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#343129",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "yNoMd",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#474137"
+                        },
+                        {
+                          "type": "text",
+                          "id": "atU8F",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "06"
+                        },
+                        {
+                          "type": "text",
+                          "id": "O15Kw",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "车尾"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "hzm7a",
+                      "x": 633,
+                      "y": 36,
+                      "name": "滚动轨道",
+                      "width": 6,
+                      "height": 120,
+                      "fill": "#171511"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "rXRfD",
+                      "x": 633,
+                      "y": 76,
+                      "name": "滚动滑块",
+                      "width": 6,
+                      "height": 80,
+                      "fill": "#94836A"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "K4VFA",
+                  "x": 12,
+                  "y": 314,
+                  "name": "操作反馈",
+                  "width": 656,
+                  "height": 78,
+                  "fill": "#6B6455",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "owYBB",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 74,
+                      "fill": "#302D25"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "k97mb",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#222019"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "hxJ0d",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 72,
+                      "fill": "#222019"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "Wv5Nt",
+                      "x": 4,
+                      "y": 4,
+                      "name": "反馈指示条",
+                      "width": 4,
+                      "height": 70,
+                      "fill": "#B1D18D"
+                    },
+                    {
+                      "type": "text",
+                      "id": "qbTGH",
+                      "x": 16,
+                      "y": 8,
+                      "name": "反馈标题",
+                      "fill": "#B1D18D",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 16,
+                      "fontWeight": "700",
+                      "content": "扩建已确认 · 第 5 节新增 24 个方块"
+                    },
+                    {
+                      "type": "text",
+                      "id": "KbjUr",
+                      "x": 16,
+                      "y": 35,
+                      "name": "反馈详情",
+                      "fill": "#F2E9D7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 14,
+                      "fontWeight": "500",
+                      "content": "列车将回装到原轨道，无需手动打胶。"
+                    }
+                  ]
+                },
+                {
+                  "type": "rectangle",
+                  "id": "f9pzb",
+                  "x": 12,
+                  "y": 400,
+                  "name": "操作区分隔线",
+                  "width": 656,
+                  "height": 2,
+                  "fill": "#817C70"
+                },
+                {
+                  "type": "frame",
+                  "id": "lwvZn",
+                  "x": 12,
+                  "y": 412,
+                  "name": "关闭",
+                  "width": 78,
+                  "height": 38,
+                  "fill": "#514E46",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "Y9V5R",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 74,
+                      "height": 34,
+                      "fill": "#A3A29A"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "l5ScmL",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 74,
+                      "height": 2,
+                      "fill": "#DEDCD1"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "d8HV5n",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 32,
+                      "fill": "#DEDCD1"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "i1T0a",
+                      "x": 4,
+                      "y": 33,
+                      "name": "下沿",
+                      "width": 70,
+                      "height": 3,
+                      "fill": "#78766D"
+                    },
+                    {
+                      "type": "text",
+                      "id": "y91vWk",
+                      "x": 24,
+                      "y": 8,
+                      "name": "按钮文字",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "关闭"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "H46bz",
+                  "x": 496,
+                  "y": 412,
+                  "name": "回装到原轨道",
+                  "width": 172,
+                  "height": 38,
+                  "fill": "#503A25",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "pxdg4",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 168,
+                      "height": 34,
+                      "fill": "#C49650"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "RtguJ",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 168,
+                      "height": 2,
+                      "fill": "#F1CE86"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "Xa9l7",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 32,
+                      "fill": "#F1CE86"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "hqfkk",
+                      "x": 4,
+                      "y": 33,
+                      "name": "下沿",
+                      "width": 164,
+                      "height": 3,
+                      "fill": "#967042"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "yobZ8",
+                      "x": 9,
+                      "y": 8,
+                      "name": "图标槽",
+                      "width": 24,
+                      "height": 22,
+                      "fill": "#AD7E3F"
+                    },
+                    {
+                      "type": "text",
+                      "id": "F1lt1",
+                      "x": 13,
+                      "y": 5,
+                      "name": "操作图标",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 17,
+                      "fontWeight": "700",
+                      "content": "↓"
+                    },
+                    {
+                      "type": "text",
+                      "id": "M0qY2",
+                      "x": 41,
+                      "y": 8,
+                      "name": "按钮文字",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "回装到原轨道"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "Fzkrc",
+          "x": 3696,
+          "y": 6820,
+          "name": "列车编辑站 · 回装受阻",
+          "width": 864,
+          "height": 546,
+          "fill": "#24221E",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "cYdJX",
+              "x": 92,
+              "y": 40,
+              "name": "站台窗口",
+              "width": 680,
+              "height": 466,
+              "fill": "#171511",
+              "layout": "none",
+              "children": [
+                {
+                  "type": "rectangle",
+                  "id": "EBYhG",
+                  "x": 2,
+                  "y": 2,
+                  "name": "钢板外框",
+                  "width": 676,
+                  "height": 462,
+                  "fill": "#BAB9B0"
+                },
+                {
+                  "type": "rectangle",
+                  "id": "WtBgV",
+                  "x": 2,
+                  "y": 2,
+                  "name": "顶缘高光",
+                  "width": 676,
+                  "height": 2,
+                  "fill": "#E8E3D5"
+                },
+                {
+                  "type": "rectangle",
+                  "id": "i7a8li",
+                  "x": 2,
+                  "y": 461,
+                  "name": "底缘阴影",
+                  "width": 676,
+                  "height": 3,
+                  "fill": "#77746A"
+                },
+                {
+                  "type": "frame",
+                  "id": "PebEJ",
+                  "x": 12,
+                  "y": 12,
+                  "name": "黄铜铭牌",
+                  "width": 656,
+                  "height": 40,
+                  "fill": "#674D32",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "MWXLU",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 36,
+                      "fill": "#D0A25D"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "LWcez",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#F0CC8A"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "PeSBE",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 34,
+                      "fill": "#F0CC8A"
+                    },
+                    {
+                      "type": "text",
+                      "id": "MLZbv",
+                      "x": 14,
+                      "y": 7,
+                      "name": "列车编辑站",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 19,
+                      "fontWeight": "700",
+                      "content": "列车编辑站"
+                    },
+                    {
+                      "type": "text",
+                      "id": "nwG1E",
+                      "x": 610,
+                      "y": 10,
+                      "name": "关闭提示",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 14,
+                      "fontWeight": "700",
+                      "content": "Esc"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "Cdd6i",
+                  "x": 12,
+                  "y": 58,
+                  "name": "车名与状态",
+                  "width": 656,
+                  "height": 64,
+                  "fill": "#2A1F17",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "vVzeO",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 60,
+                      "fill": "#493521"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "rlqiy",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#826747"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "J82kR7",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 58,
+                      "fill": "#826747"
+                    },
+                    {
+                      "type": "text",
+                      "id": "YnKzU",
+                      "x": 14,
+                      "y": 6,
+                      "name": "云海接驳车",
+                      "fill": "#F2E9D7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 19,
+                      "fontWeight": "700",
+                      "content": "云海接驳车"
+                    },
+                    {
+                      "type": "text",
+                      "id": "eXsfG",
+                      "x": 14,
+                      "y": 34,
+                      "name": "6 节车厢  /  已抬高 3 格",
+                      "fill": "#DECFB7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 13,
+                      "fontWeight": "500",
+                      "content": "6 节车厢  /  已抬高 3 格"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "G6X3ns",
+                      "x": 524,
+                      "y": 15,
+                      "name": "状态底板",
+                      "width": 116,
+                      "height": 34,
+                      "fill": "#25241F"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "gfG8z",
+                      "x": 536,
+                      "y": 29,
+                      "name": "状态指示灯",
+                      "width": 6,
+                      "height": 6,
+                      "fill": "#FFA397"
+                    },
+                    {
+                      "type": "text",
+                      "id": "w0fel",
+                      "x": 550,
+                      "y": 21,
+                      "name": "列车状态",
+                      "fill": "#FFA397",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 14,
+                      "fontWeight": "700",
+                      "content": "回装受阻"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "gWiVq",
+                  "x": 12,
+                  "y": 130,
+                  "name": "编组内槽",
+                  "width": 656,
+                  "height": 176,
+                  "fill": "#5F5C51",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "h2xADk",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 172,
+                      "fill": "#282620"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "LfSTn",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#1A1916"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "L8TXY",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 170,
+                      "fill": "#1A1916"
+                    },
+                    {
+                      "type": "text",
+                      "id": "cpSgM",
+                      "x": 16,
+                      "y": 9,
+                      "name": "列车编组",
+                      "fill": "#E6BC6B",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "列车编组"
+                    },
+                    {
+                      "type": "text",
+                      "id": "D87TWK",
+                      "x": 532,
+                      "y": 10,
+                      "name": "滚动范围",
+                      "fill": "#C0B6A0",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 13,
+                      "fontWeight": "500",
+                      "content": "显示 3–6 / 6"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "WuzQR",
+                      "x": 16,
+                      "y": 36,
+                      "name": "第 3 节 · 中间车厢",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#302E27",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "CvF7o",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#474137"
+                        },
+                        {
+                          "type": "text",
+                          "id": "dy77J",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "03"
+                        },
+                        {
+                          "type": "text",
+                          "id": "YQA0p",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "中间车厢"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Q4DLPR",
+                      "x": 16,
+                      "y": 67,
+                      "name": "第 4 节 · 中间车厢",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#343129",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "fBC7G",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#474137"
+                        },
+                        {
+                          "type": "text",
+                          "id": "GD37j",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "04"
+                        },
+                        {
+                          "type": "text",
+                          "id": "YGDyL",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "中间车厢"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "XBDrE",
+                      "x": 16,
+                      "y": 98,
+                      "name": "第 5 节 · 中间车厢",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#49302B",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "GvFxS",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#72473B"
+                        },
+                        {
+                          "type": "text",
+                          "id": "bHFxI",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#FFA397",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "05"
+                        },
+                        {
+                          "type": "text",
+                          "id": "K4cDL",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "中间车厢"
+                        },
+                        {
+                          "type": "text",
+                          "id": "BNTNQ",
+                          "x": 465,
+                          "y": 4,
+                          "name": "车厢反馈",
+                          "fill": "#FFA397",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "回装位置被占用"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "y46xF7",
+                      "x": 16,
+                      "y": 129,
+                      "name": "第 6 节 · 车尾",
+                      "width": 608,
+                      "height": 27,
+                      "fill": "#343129",
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "rectangle",
+                          "id": "BOXPL",
+                          "x": 6,
+                          "y": 4,
+                          "name": "车厢编号底板",
+                          "width": 28,
+                          "height": 19,
+                          "fill": "#474137"
+                        },
+                        {
+                          "type": "text",
+                          "id": "YvKhw",
+                          "x": 12,
+                          "y": 3,
+                          "name": "车厢编号",
+                          "fill": "#E6BC6B",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "700",
+                          "content": "06"
+                        },
+                        {
+                          "type": "text",
+                          "id": "lN8ft",
+                          "x": 44,
+                          "y": 3,
+                          "name": "车厢类型",
+                          "fill": "#F2E9D7",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 14,
+                          "fontWeight": "500",
+                          "content": "车尾"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "qgPqc",
+                      "x": 633,
+                      "y": 36,
+                      "name": "滚动轨道",
+                      "width": 6,
+                      "height": 120,
+                      "fill": "#171511"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "s3yfC6",
+                      "x": 633,
+                      "y": 76,
+                      "name": "滚动滑块",
+                      "width": 6,
+                      "height": 80,
+                      "fill": "#94836A"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "sDMfO",
+                  "x": 12,
+                  "y": 314,
+                  "name": "操作反馈",
+                  "width": 656,
+                  "height": 78,
+                  "fill": "#6B6455",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "N2TxE",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 652,
+                      "height": 74,
+                      "fill": "#422A25"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "ywzlp",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 652,
+                      "height": 2,
+                      "fill": "#6F443A"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "bK8H7",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 72,
+                      "fill": "#6F443A"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "ZcWQr",
+                      "x": 4,
+                      "y": 4,
+                      "name": "反馈指示条",
+                      "width": 4,
+                      "height": 70,
+                      "fill": "#FFA397"
+                    },
+                    {
+                      "type": "text",
+                      "id": "ZRqJy",
+                      "x": 16,
+                      "y": 8,
+                      "name": "反馈标题",
+                      "fill": "#FFA397",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 16,
+                      "fontWeight": "700",
+                      "content": "第 5 节车厢回装受阻"
+                    },
+                    {
+                      "type": "text",
+                      "id": "AcQuI",
+                      "x": 16,
+                      "y": 35,
+                      "name": "反馈详情",
+                      "fill": "#F2E9D7",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 14,
+                      "fontWeight": "500",
+                      "content": "石砖占用了回装位置（128, 71, -46）。"
+                    },
+                    {
+                      "type": "text",
+                      "id": "Y7NVM",
+                      "x": 16,
+                      "y": 55,
+                      "name": "恢复指引",
+                      "fill": "#E2C0B6",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 12,
+                      "fontWeight": "500",
+                      "content": "移除石砖后重试，编辑进度已保留。"
+                    }
+                  ]
+                },
+                {
+                  "type": "rectangle",
+                  "id": "jXUN3",
+                  "x": 12,
+                  "y": 400,
+                  "name": "操作区分隔线",
+                  "width": 656,
+                  "height": 2,
+                  "fill": "#817C70"
+                },
+                {
+                  "type": "frame",
+                  "id": "g6Z7K",
+                  "x": 12,
+                  "y": 412,
+                  "name": "关闭",
+                  "width": 78,
+                  "height": 38,
+                  "fill": "#514E46",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "NqXFF",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 74,
+                      "height": 34,
+                      "fill": "#A3A29A"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "sA6SE",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 74,
+                      "height": 2,
+                      "fill": "#DEDCD1"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "rjx3N",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 32,
+                      "fill": "#DEDCD1"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "IE1LD",
+                      "x": 4,
+                      "y": 33,
+                      "name": "下沿",
+                      "width": 70,
+                      "height": 3,
+                      "fill": "#78766D"
+                    },
+                    {
+                      "type": "text",
+                      "id": "DOwAR",
+                      "x": 24,
+                      "y": 8,
+                      "name": "按钮文字",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "关闭"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "yiEED",
+                  "x": 374,
+                  "y": 412,
+                  "name": "高亮位置",
+                  "width": 114,
+                  "height": 38,
+                  "fill": "#514E46",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "yFpsk",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 110,
+                      "height": 34,
+                      "fill": "#A3A29A"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "TqE0n",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 110,
+                      "height": 2,
+                      "fill": "#DEDCD1"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "EFRnM",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 32,
+                      "fill": "#DEDCD1"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "YsR9F",
+                      "x": 4,
+                      "y": 33,
+                      "name": "下沿",
+                      "width": 106,
+                      "height": 3,
+                      "fill": "#78766D"
+                    },
+                    {
+                      "type": "text",
+                      "id": "yxWFw",
+                      "x": 27,
+                      "y": 8,
+                      "name": "按钮文字",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "高亮位置"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "lJaIr",
+                  "x": 496,
+                  "y": 412,
+                  "name": "重试回装",
+                  "width": 172,
+                  "height": 38,
+                  "fill": "#503A25",
+                  "layout": "none",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "ABDG9",
+                      "x": 2,
+                      "y": 2,
+                      "name": "表面",
+                      "width": 168,
+                      "height": 34,
+                      "fill": "#C49650"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "Z8xGIu",
+                      "x": 2,
+                      "y": 2,
+                      "name": "上沿",
+                      "width": 168,
+                      "height": 2,
+                      "fill": "#F1CE86"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "EjTxz",
+                      "x": 2,
+                      "y": 4,
+                      "name": "左沿",
+                      "width": 2,
+                      "height": 32,
+                      "fill": "#F1CE86"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "yI5zc",
+                      "x": 4,
+                      "y": 33,
+                      "name": "下沿",
+                      "width": 164,
+                      "height": 3,
+                      "fill": "#967042"
+                    },
+                    {
+                      "type": "rectangle",
+                      "id": "XylUJ",
+                      "x": 9,
+                      "y": 8,
+                      "name": "图标槽",
+                      "width": 24,
+                      "height": 22,
+                      "fill": "#AD7E3F"
+                    },
+                    {
+                      "type": "text",
+                      "id": "QeRTa",
+                      "x": 13,
+                      "y": 5,
+                      "name": "操作图标",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 17,
+                      "fontWeight": "700",
+                      "content": "↻"
+                    },
+                    {
+                      "type": "text",
+                      "id": "CgjkT",
+                      "x": 41,
+                      "y": 8,
+                      "name": "按钮文字",
+                      "fill": "#171511",
+                      "fontFamily": "Noto Sans SC",
+                      "fontSize": 15,
+                      "fontWeight": "700",
+                      "content": "重试回装"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     }

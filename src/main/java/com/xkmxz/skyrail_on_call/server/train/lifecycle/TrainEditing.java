@@ -70,18 +70,54 @@ public final class TrainEditing {
         if (editors != null) editors.remove(editor.getBlockPos());
     }
 
-    public static void use(ServerLevel level, ServerPlayer player, TrainEditorEntity editor) {
-        boolean reassembling = editor.active();
+    public record Result(Component message, boolean failed, BlockPos position, int carriage) {
+        public Result(Component message, boolean failed, BlockPos position) {
+            this(message, failed, position, 0);
+        }
+    }
+
+    public record Candidate(UUID id, Component name, int carriages, BlockPos position, Component reason) {}
+
+    public static List<Candidate> candidates(ServerLevel level, ServerPlayer player, BlockPos station) {
+        Vec3 center = Vec3.atCenterOf(station);
+        return Create.RAILWAYS.trains.values().stream()
+            .filter(train -> !train.invalid && TemporaryTrains.isSummoned(train))
+            .flatMap(train -> train.carriages.stream().map(carriage -> carriage.anyAvailableEntity())
+                .filter(entity -> entity != null && entity.level() == level)
+                .min(java.util.Comparator.comparingDouble(entity -> entity.getBoundingBox().distanceToSqr(center)))
+                .filter(entity -> entity.getBoundingBox().distanceToSqr(center) <= RANGE * RANGE)
+                .map(entity -> new Candidate(train.id, train.name, train.carriages.size(), entity.blockPosition(),
+                    unavailableReason(level, player, train))).stream())
+            .sorted(java.util.Comparator.comparingDouble((Candidate train) -> train.position().distSqr(station))
+                .thenComparing(Candidate::id))
+            .toList();
+    }
+
+    private static Component unavailableReason(ServerLevel level, ServerPlayer player, Train train) {
+        try {
+            checkDisassembly(level, player, train);
+            wheels(level, train);
+            return null;
+        } catch (EditException failure) {
+            return failure.message;
+        }
+    }
+
+    public static Result use(ServerLevel level, ServerPlayer player, TrainEditorEntity editor, UUID selected,
+                             boolean reassembling) {
         String action = reassembling ? "reassembly_failed" : "disassembly_failed";
         try {
-            if (reassembling) assemble(level, player, editor);
-            else disassemble(level, player, editor);
+            require(editor.active() == reassembling, "gui.changed");
+            if (reassembling) return new Result(assemble(level, player, editor), false, null);
+            Train train = selected == null ? null : Create.RAILWAYS.trains.get(selected);
+            require(train != null && !train.invalid && TemporaryTrains.isSummoned(train)
+                && distance(level, train, Vec3.atCenterOf(editor.getBlockPos())) <= RANGE * RANGE, "gui.train_gone");
+            return new Result(disassemble(level, player, editor, train), false, null);
         } catch (EditException failure) {
-            player.sendSystemMessage(message(action, failure.message));
-            if (failure.position != null) markBlocked(level, player, failure.position);
+            return new Result(message(action, failure.message), true, failure.position, failure.carriage);
         } catch (RuntimeException failure) {
             LogUtils.getLogger().error("Train editing failed at {}", editor.getBlockPos(), failure);
-            player.sendSystemMessage(message(action, message("unexpected", failure.getClass().getSimpleName())));
+            return new Result(message(action, message("unexpected", failure.getClass().getSimpleName())), true, null);
         }
     }
 
@@ -180,7 +216,7 @@ public final class TrainEditing {
         }
     }
 
-    public static boolean confirmExpansion(ServerLevel level, ServerPlayer player, TrainEditorEntity editor, int carriage,
+    public static Result confirmExpansion(ServerLevel level, ServerPlayer player, TrainEditorEntity editor, int carriage,
                                            BlockPos first, BlockPos second, long[] preview, long[] excluded) {
         try {
             var areas = editor.session().getList("Areas", Tag.TAG_COMPOUND);
@@ -202,12 +238,9 @@ public final class TrainEditing {
             require(count > 0, "expansion_empty");
             areas.getCompound(carriage).putLongArray("AddedBlocks", added.stream().mapToLong(Long::longValue).toArray());
             editor.setChanged();
-            player.sendSystemMessage(message("expansion_done", count, carriage + 1));
-            return true;
+            return new Result(message("expansion_done", count, carriage + 1), false, null);
         } catch (EditException failure) {
-            player.sendSystemMessage(failure.message);
-            if (failure.position != null) markBlocked(level, player, failure.position);
-            return false;
+            return new Result(failure.message, true, failure.position, carriage + 1);
         }
     }
 
@@ -239,14 +272,7 @@ public final class TrainEditing {
         return result;
     }
 
-    private static void disassemble(ServerLevel level, ServerPlayer player, TrainEditorEntity editor) {
-        Vec3 center = Vec3.atCenterOf(editor.getBlockPos());
-        Train train = Create.RAILWAYS.trains.values().stream()
-            .filter(candidate -> !candidate.invalid)
-            .filter(candidate -> distance(level, candidate, center) <= RANGE * RANGE)
-            .min(java.util.Comparator.comparingDouble(candidate -> distance(level, candidate, center)))
-            .orElseThrow(() -> error("no_train"));
-        require(TemporaryTrains.isSummoned(train), "not_summoned", train.name);
+    private static void checkDisassembly(ServerLevel level, ServerPlayer player, Train train) {
         var data = TemporaryTrains.data(train);
         checkPermission(player, data.skyrail$claimant());
         var journey = data.skyrail$journey();
@@ -258,10 +284,6 @@ public final class TrainEditing {
             throw error("journey", message("phase." + journey.phase().name().toLowerCase(java.util.Locale.ROOT)));
         }
         require(!TemporaryTrains.hasPassengers(train), "passengers");
-
-        List<Vec3> wheels = wheels(level, train);
-        var areas = new ArrayList<Area>();
-        var destinations = new HashSet<BlockPos>();
         for (int i = 0; i < train.carriages.size(); i++) {
             var carriage = train.carriages.get(i);
             var entity = carriage.anyAvailableEntity();
@@ -271,6 +293,18 @@ public final class TrainEditing {
             require(entity.getContraption() instanceof CarriageContraption, "carriage_structure", i + 1);
             require(net.minecraft.util.Mth.equal(entity.pitch, 0)
                 && net.minecraft.util.Mth.equal((entity.yaw % 90 + 360) % 90, 0), "carriage_angle", i + 1);
+        }
+    }
+
+    private static Component disassemble(ServerLevel level, ServerPlayer player, TrainEditorEntity editor, Train train) {
+        checkDisassembly(level, player, train);
+
+        List<Vec3> wheels = wheels(level, train);
+        var areas = new ArrayList<Area>();
+        var destinations = new HashSet<BlockPos>();
+        for (int i = 0; i < train.carriages.size(); i++) {
+            var carriage = train.carriages.get(i);
+            var entity = carriage.anyAvailableEntity();
             var body = (CarriageContraption) entity.getContraption();
             var transform = ((OrientedContraptionAccess) entity).skyrail$makeStructureTransform();
             transform.offset = transform.offset.above(LIFT);
@@ -330,10 +364,10 @@ public final class TrainEditing {
             }
             TemporaryTrains.remove(train);
         });
-        player.sendSystemMessage(message("lifted", train.name));
+        return message("lifted", train.name);
     }
 
-    private static void assemble(ServerLevel level, ServerPlayer player, TrainEditorEntity editor) {
+    private static Component assemble(ServerLevel level, ServerPlayer player, TrainEditorEntity editor) {
         CompoundTag session = editor.session();
         checkPermission(player, session.getUUID("Editor"));
         Train train;
@@ -420,7 +454,7 @@ public final class TrainEditing {
                     bodies.add(TemplateContraptions.captureEdit(level, area.anchor, area.direction, carriageBlocks.get(i)));
                 } catch (AssemblyException failure) {
                     throw new EditException(message("carriage_capture", i + 1, failure.component),
-                        failure.hasPosition() ? failure.getPosition() : null);
+                        failure.hasPosition() ? failure.getPosition() : null, i + 1);
                 } catch (IllegalStateException failure) {
                     throw error("carriage_capture", i + 1, failure.getMessage());
                 }
@@ -448,7 +482,7 @@ public final class TrainEditing {
             editor.session(null);
             CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
         });
-        player.sendSystemMessage(message("assembled", train.name));
+        return message("assembled", train.name);
     }
 
     private static void withEditChunks(ServerLevel level, BlockPos editor, List<Vec3> wheels,
@@ -516,11 +550,11 @@ public final class TrainEditing {
     }
 
     private static EditException carriageCollision(int first, int second, BlockPos pos) {
-        return new EditException(message("carriage_collision", first, second, pos.toShortString()), pos);
+        return new EditException(message("carriage_collision", first, second, pos.toShortString()), pos, first);
     }
 
     private static EditException carriageFailure(int carriage, EditException failure) {
-        return new EditException(message("carriage_obstruction", carriage, failure.message), failure.position);
+        return new EditException(message("carriage_obstruction", carriage, failure.message), failure.position, carriage);
     }
 
     private static boolean occupied(ServerLevel level, AABB bounds) {
@@ -620,10 +654,16 @@ public final class TrainEditing {
     private static final class EditException extends RuntimeException {
         final Component message;
         final BlockPos position;
+        final int carriage;
 
         EditException(Component message, BlockPos position) {
+            this(message, position, 0);
+        }
+
+        EditException(Component message, BlockPos position, int carriage) {
             this.message = message;
             this.position = position;
+            this.carriage = carriage;
         }
     }
 

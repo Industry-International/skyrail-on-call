@@ -12,6 +12,9 @@ import com.xkmxz.skyrail_on_call.server.train.capture.TrainCaptureCornerPayload;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainExpansionCornerPayload;
 import java.util.HashSet;
 import java.util.OptionalDouble;
+import java.util.UUID;
+import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
+import net.minecraft.client.multiplayer.ClientLevel;
 import javax.annotation.Nullable;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -46,6 +49,31 @@ public final class TrainCollectorOutline {
 
     private static boolean markedThisPress;
     private static int expansionAirOffset;
+    private static ClientLevel editorHighlightLevel;
+    private static UUID editorTrain;
+    private static BlockPos editorBlock;
+
+    public static void highlightEditorTrain(UUID train) {
+        editorHighlightLevel = Minecraft.getInstance().level;
+        editorTrain = train;
+        editorBlock = null;
+    }
+
+    public static void highlightEditorBlock(BlockPos block) {
+        editorHighlightLevel = Minecraft.getInstance().level;
+        editorBlock = block;
+        editorTrain = null;
+    }
+
+    public static boolean editorHighlighted(UUID train) {
+        return train != null && train.equals(editorTrain) && editorHighlightLevel == Minecraft.getInstance().level;
+    }
+
+    public static void clearEditorHighlight() {
+        editorHighlightLevel = null;
+        editorTrain = null;
+        editorBlock = null;
+    }
 
     @SubscribeEvent
     public static void onUse(InputEvent.InteractionKeyMappingTriggered event) {
@@ -91,6 +119,7 @@ public final class TrainCollectorOutline {
     @SubscribeEvent
     public static void onTick(ClientTickEvent.Post event) {
         var game = Minecraft.getInstance();
+        if (editorHighlightLevel != game.level) clearEditorHighlight();
         if (!game.options.keyUse.isDown() || !controlDown(game) || game.screen != null) markedThisPress = false;
         if (game.player == null || game.level == null || game.screen != null || !controlDown(game)) {
             expansionAirOffset = 0;
@@ -107,6 +136,7 @@ public final class TrainCollectorOutline {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
         var game = Minecraft.getInstance();
         if (game.player == null || game.level == null) return;
+        renderEditorHighlight(event, game);
         renderExpansion(event, game);
         var hand = collectorHand(game.player);
         if (hand == null) return;
@@ -128,6 +158,25 @@ public final class TrainCollectorOutline {
         LevelRenderer.renderLineBox(event.getPoseStack(), buffers.getBuffer(lines),
             box.inflate(0.005).move(-camera.x, -camera.y, -camera.z), 1f, 0.72f, 0.28f, 1f);
         buffers.endBatch(lines);
+    }
+
+    private static void renderEditorHighlight(RenderLevelStageEvent event, Minecraft game) {
+        if (editorHighlightLevel != game.level || editorTrain == null && editorBlock == null) return;
+        var camera = event.getCamera().getPosition();
+        var buffers = game.renderBuffers().bufferSource();
+        var vertices = buffers.getBuffer(CONFIRMATION_LINES);
+        if (editorBlock != null) {
+            LevelRenderer.renderLineBox(event.getPoseStack(), vertices,
+                new AABB(editorBlock).inflate(0.03).move(-camera.x, -camera.y, -camera.z), 1f, 0.48f, 0.39f, 1f);
+        } else {
+            for (var entity : game.level.entitiesForRendering()) {
+                if (entity instanceof CarriageContraptionEntity carriage && editorTrain.equals(carriage.trainId)) {
+                    LevelRenderer.renderLineBox(event.getPoseStack(), vertices, carriage.getBoundingBox()
+                        .inflate(0.04).move(-camera.x, -camera.y, -camera.z), 1f, 0.74f, 0.36f, 1f);
+                }
+            }
+        }
+        buffers.endBatch(CONFIRMATION_LINES);
     }
 
     private static void renderExpansion(RenderLevelStageEvent event, Minecraft game) {

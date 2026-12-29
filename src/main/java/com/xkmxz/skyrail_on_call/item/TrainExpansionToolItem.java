@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.item;
 
 import com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainEditing;
+import com.xkmxz.skyrail_on_call.server.menu.TrainEditorMenu;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -78,20 +79,10 @@ public final class TrainExpansionToolItem extends Item {
         BlockPos stationPos = BlockPos.of(data.getLong(STATION));
 
         if (server.getBlockEntity(pos) instanceof TrainEditorEntity clickedStation) {
-            if (!bound) {
-                caller.sendSystemMessage(label("expansion_carriage"));
-            } else if (!pos.equals(stationPos)) {
-                caller.sendSystemMessage(label("expansion_wrong_station", stationPos.toShortString()));
-            } else if (caller.isShiftKeyDown()) {
-                reset(caller, stack);
-            } else if (matchesSession(caller, clickedStation, stack, data)) {
-                if (!data.contains(PREVIEW, Tag.TAG_LONG_ARRAY)) {
-                    caller.sendSystemMessage(label("expansion_select_corners"));
-                } else if (TrainEditing.confirmExpansion(server, caller, clickedStation, data.getInt(CARRIAGE),
-                    BlockPos.of(data.getLong(FIRST)), BlockPos.of(data.getLong(SECOND)),
-                    data.getLongArray(PREVIEW), data.getLongArray(EXCLUDED))) {
-                    reset(caller, stack);
-                }
+            if (bound && !pos.equals(stationPos)) {
+                caller.displayClientMessage(label("expansion_wrong_station", stationPos.toShortString()), true);
+            } else {
+                TrainEditorMenu.open(caller, clickedStation);
             }
             return InteractionResult.CONSUME;
         }
@@ -106,8 +97,8 @@ public final class TrainExpansionToolItem extends Item {
                     tag.putString(DIMENSION, dimension);
                     tag.putInt(CARRIAGE, target.carriage());
                 });
-                caller.sendSystemMessage(label("expansion_first", target.carriage() + 1,
-                    target.station().toShortString()));
+                caller.displayClientMessage(label("expansion_first", target.carriage() + 1,
+                    target.station().toShortString()), true);
             }
             return InteractionResult.CONSUME;
         }
@@ -137,13 +128,13 @@ public final class TrainExpansionToolItem extends Item {
         if (!canSelectAirCorner(stack, caller.serverLevel())) {
             var data = data(stack);
             if (!data.contains(PREVIEW, Tag.TAG_LONG_ARRAY)) {
-                caller.sendSystemMessage(label("expansion_carriage"));
+                caller.displayClientMessage(label("expansion_carriage"), true);
             }
             return;
         }
         var pos = airCorner(caller, offset);
         if (pos == null) {
-            caller.sendSystemMessage(label("expansion_air_unavailable"));
+            caller.displayClientMessage(label("expansion_air_unavailable"), true);
             return;
         }
         selectCornerOrAdjustPreview(caller, stack, data(stack), pos);
@@ -154,7 +145,7 @@ public final class TrainExpansionToolItem extends Item {
         var server = caller.serverLevel();
         BlockPos stationPos = BlockPos.of(data.getLong(STATION));
         if (!server.hasChunkAt(stationPos)) {
-            caller.sendSystemMessage(label("chunk_unloaded", stationPos.toShortString()));
+            caller.displayClientMessage(label("chunk_unloaded", stationPos.toShortString()), true);
             return;
         }
         if (!(server.getBlockEntity(stationPos) instanceof TrainEditorEntity station)) {
@@ -174,7 +165,7 @@ public final class TrainExpansionToolItem extends Item {
 
     private static void reset(ServerPlayer caller, ItemStack stack) {
         CustomData.update(DataComponents.CUSTOM_DATA, stack, TrainExpansionToolItem::clearBinding);
-        caller.sendSystemMessage(label("expansion_carriage"));
+        caller.displayClientMessage(label("expansion_carriage"), true);
     }
 
     private static void clearBinding(CompoundTag tag) {
@@ -196,27 +187,27 @@ public final class TrainExpansionToolItem extends Item {
                 if (!selection.remove(pos.asLong())) selection.add(pos.asLong());
                 CustomData.update(DataComponents.CUSTOM_DATA, stack,
                     tag -> tag.putLongArray(EXCLUDED, selection.stream().mapToLong(Long::longValue).toArray()));
-                player.sendSystemMessage(label("expansion_preview", data.getInt(CARRIAGE) + 1,
-                    preview.length - selection.size()));
+                player.displayClientMessage(label("expansion_preview", data.getInt(CARRIAGE) + 1,
+                    preview.length - selection.size()), true);
             } else {
-                player.sendSystemMessage(label("expansion_preview", data.getInt(CARRIAGE) + 1,
-                    preview.length - excluded.length));
+                player.displayClientMessage(label("expansion_preview", data.getInt(CARRIAGE) + 1,
+                    preview.length - excluded.length), true);
             }
         } else if (!data.contains(FIRST, Tag.TAG_LONG)) {
             CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.putLong(FIRST, pos.asLong()));
-            player.sendSystemMessage(label("expansion_second", pos.toShortString()));
+            player.displayClientMessage(label("expansion_second", pos.toShortString()), true);
         } else {
             long[] preview = TrainEditing.previewExpansion(level, player, station, BlockPos.of(data.getLong(FIRST)), pos);
             if (preview == null) return;
             if (preview.length == 0) {
-                player.sendSystemMessage(label("expansion_empty"));
+                player.displayClientMessage(label("expansion_empty"), true);
                 return;
             }
             CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> {
                 tag.putLong(SECOND, pos.asLong());
                 tag.putLongArray(PREVIEW, preview);
             });
-            player.sendSystemMessage(label("expansion_preview", data.getInt(CARRIAGE) + 1, preview.length));
+            player.displayClientMessage(label("expansion_preview", data.getInt(CARRIAGE) + 1, preview.length), true);
         }
     }
 
@@ -240,6 +231,54 @@ public final class TrainExpansionToolItem extends Item {
         return new ExpansionOutline(BlockPos.of(data.getLong(FIRST)),
             data.contains(SECOND, Tag.TAG_LONG) ? BlockPos.of(data.getLong(SECOND)) : null,
             data.getLongArray(PREVIEW), data.getLongArray(EXCLUDED), confirmationStation);
+    }
+
+    public record PendingExpansion(ItemStack tool, CompoundTag selection) {
+        public int carriage() {
+            return selection.getInt(CARRIAGE);
+        }
+
+        public long first() {
+            return selection.getLong(FIRST);
+        }
+
+        public long second() {
+            return selection.getLong(SECOND);
+        }
+
+        public int count() {
+            return selection.getLongArray(PREVIEW).length - selection.getLongArray(EXCLUDED).length;
+        }
+
+        public TrainEditing.Result apply(ServerPlayer player, TrainEditorEntity station, boolean clear) {
+            if (!clear) {
+                var result = TrainEditing.confirmExpansion(player.serverLevel(), player, station, carriage(),
+                    BlockPos.of(selection.getLong(FIRST)), BlockPos.of(selection.getLong(SECOND)),
+                    selection.getLongArray(PREVIEW), selection.getLongArray(EXCLUDED));
+                if (result.failed()) return result;
+                CustomData.update(DataComponents.CUSTOM_DATA, tool, TrainExpansionToolItem::clearBinding);
+                return result;
+            }
+            CustomData.update(DataComponents.CUSTOM_DATA, tool, TrainExpansionToolItem::clearBinding);
+            return new TrainEditing.Result(label("gui.selection_cleared"), false, null);
+        }
+    }
+
+    public static PendingExpansion pending(ServerPlayer player, TrainEditorEntity station) {
+        var session = station.session();
+        if (session == null || !session.hasUUID("BlockOwnership")
+            || (!player.hasPermissions(2) && !player.getUUID().equals(session.getUUID("Editor")))) return null;
+        for (InteractionHand hand : InteractionHand.values()) {
+            ItemStack tool = player.getItemInHand(hand);
+            if (!(tool.getItem() instanceof TrainExpansionToolItem)) continue;
+            var tag = data(tool);
+            if (tag.hasUUID(SESSION) && tag.getUUID(SESSION).equals(session.getUUID("BlockOwnership"))
+                && tag.getString(DIMENSION).equals(player.level().dimension().location().toString())
+                && tag.getLong(STATION) == station.getBlockPos().asLong() && tag.contains(PREVIEW, Tag.TAG_LONG_ARRAY)) {
+                return new PendingExpansion(tool, tag);
+            }
+        }
+        return null;
     }
 
     private static CompoundTag data(ItemStack stack) {

@@ -24,6 +24,9 @@ public final class ClaimMenuTypes {
     public static final Supplier<MenuType<TrainCaptureMenu>> TRAIN_CAPTURE =
         TYPES.register("train_capture", () -> IMenuTypeExtension.create(TrainCaptureMenu::new));
 
+    public static final Supplier<MenuType<TrainEditorMenu>> TRAIN_EDITOR =
+        TYPES.register("train_editor", () -> IMenuTypeExtension.create(TrainEditorMenu::new));
+
     public static void register(IEventBus bus) {
         TYPES.register(bus);
     }

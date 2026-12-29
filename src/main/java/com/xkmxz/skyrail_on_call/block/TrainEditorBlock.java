@@ -3,7 +3,7 @@ package com.xkmxz.skyrail_on_call.block;
 import com.mojang.serialization.MapCodec;
 import com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity;
 import com.xkmxz.skyrail_on_call.item.SkyrailItems;
-import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainEditing;
+import com.xkmxz.skyrail_on_call.server.menu.TrainEditorMenu;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -39,7 +39,7 @@ final class TrainEditorBlock extends Block implements EntityBlock {
         if (player.getOffhandItem().is(SkyrailItems.TRAIN_EXPANSION_TOOL.get())) return InteractionResult.PASS;
         if (level instanceof ServerLevel server && player instanceof ServerPlayer caller
             && level.getBlockEntity(pos) instanceof TrainEditorEntity editor) {
-            TrainEditing.use(server, caller, editor);
+            TrainEditorMenu.open(caller, editor);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
