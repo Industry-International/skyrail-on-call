@@ -7,6 +7,7 @@ import com.simibubi.create.CreateClient;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationMenu;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationMenu.Action;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationPayload;
+import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -23,8 +24,8 @@ import net.minecraft.world.entity.player.Inventory;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
-    private static final int MAP_WIDTH = 572;
     private static final int MAP_HEIGHT = 401;
+    private static boolean preferDispatchLayout;
     private static final double MAP_DRAG_THRESHOLD = 6;
     private static final ResourceLocation MAP_BACKGROUND =
         ResourceLocation.fromNamespaceAndPath("skyrail_on_call", "textures/gui/navigation_background.png");
@@ -41,7 +42,9 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private NavigationButton primary;
     private Button call;
     private Button coordinateTab;
+    private Button renameStation;
     private Button saveName;
+    private boolean renamePage;
     private NavigationSearch enhancedSearch;
     private String searchText = "";
     private CompoundTag previous;
@@ -63,12 +66,17 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     NavigationScreen(NavigationMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
-        imageWidth = 864;
-        imageHeight = 546;
+    }
+
+    private boolean dispatchLayout() {
+        return menu.mode == NavigationMenu.Mode.SIGN && preferDispatchLayout;
     }
 
     @Override
     protected void init() {
+        boolean dispatch = dispatchLayout();
+        imageWidth = renamePage ? 460 : 864;
+        imageHeight = renamePage ? 272 : dispatch ? 664 : 546;
         NavigationMapCache.get().update(minecraft);
         super.init();
         guiScale = Math.min(Math.max(1, width - 12f) / imageWidth, Math.max(1, height - 12f) / imageHeight);
@@ -79,7 +87,11 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         mapPressed = false;
         dragging = false;
         if (enhancedSearch != null) enhancedSearch.remove();
-        var renameText = rename == null ? "" : rename.getValue();
+        enhancedSearch = null;
+        if (renamePage) {
+            initRenamePage();
+            return;
+        }
         enhancedSearch = NavigationSearch.create(this, minecraft.player, imageWidth, imageHeight,
             34, 95, 174, caption("search"), searchText, this::updateSearch);
         search = enhancedSearch == null ? edit(34, 95, 174, "search", 64) : null;
@@ -87,9 +99,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             search.setValue(searchText);
             search.setResponder(this::updateSearch);
         } else addWidget(enhancedSearch);
-        rename = edit(620, 350, 208, "rename", 64);
-        rename.setValue(renameText);
-                for (int i = 0; i < axes.length; i++) {
+        for (int i = 0; i < axes.length; i++) {
             var coordinateText = axes[i] == null ? "" : axes[i].getValue();
             axes[i] = edit(620 + i * 70, 190, 66, new String[]{"X", "Y", "Z"}[i], 9);
             axes[i].setFilter(value -> value.matches("-?[0-9]{0,8}"));
@@ -99,8 +109,10 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                 localFeedback = null;
             });
         }
-        primary = button(620, 425, 208, 40, "start", AMBER, this::primary);
-        call = button(620, 377, 208, 27, "call", METAL, () -> send(Action.CALL));
+        primary = dispatch ? button(674, 552, 154, 31, "start", AMBER, this::primary)
+            : button(620, 425, 208, 40, "start", AMBER, this::primary);
+        call = dispatch ? button(548, 552, 116, 31, "call", METAL, () -> send(Action.CALL))
+            : button(620, 381, 208, 27, "call", METAL, () -> send(Action.CALL));
         coordinateTab = button(650, 25, 130, 32, "coordinates", METAL, () -> {
             coordinates = !coordinates;
             coordinateRevision++;
@@ -113,21 +125,65 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             }
             updateControls();
         });
-        saveName = button(620, 313, 208, 32, "rename", METAL, () -> {
-            var data = new CompoundTag();
-            data.putString("Name", rename.getValue());
-            send(Action.RENAME, data);
-            rename.setValue("");
-        });
-        button(20, 497, 58, 32, "back", METAL, () -> {
+        renameStation = dispatch ? button(166, 552, 128, 31, "rename", METAL, () -> showRenamePage(true))
+            : button(620, 311, 208, 31, "rename", METAL, () -> showRenamePage(true));
+        if (menu.mode == NavigationMenu.Mode.SIGN) {
+            button(650, 25, 130, 32, dispatch ? "standard_layout" : "dispatch_layout", METAL, () -> {
+                preferDispatchLayout = !preferDispatchLayout;
+                rebuildWidgets();
+            });
+        }
+        button(20, dispatch ? 618 : 500, 55, 30, "back", METAL, () -> {
             if (menu.mode == NavigationMenu.Mode.SIGN) onClose();
             else send(Action.BACK);
         });
-        button(535, 422, 46, 28, "fit", WELL, () -> fit(menu.snapshot()));
-        button(541, 352, 34, 30, "+", WELL, () -> zoom(1.35, mapX() + MAP_WIDTH / 2d, mapY() + MAP_HEIGHT / 2d));
-        button(541, 383, 34, 30, "−", WELL, () -> zoom(1 / 1.35, mapX() + MAP_WIDTH / 2d, mapY() + MAP_HEIGHT / 2d));
+        int mapRight = mapX() + mapWidth();
+        button(mapRight - 57, 422, 46, 28, "fit", WELL, () -> fit(menu.snapshot()));
+        button(mapRight - 51, 352, 34, 30, "+", WELL, () -> zoom(1.35, mapX() + mapWidth() / 2d, mapY() + MAP_HEIGHT / 2d));
+        button(mapRight - 51, 383, 34, 30, "−", WELL, () -> zoom(1 / 1.35, mapX() + mapWidth() / 2d, mapY() + MAP_HEIGHT / 2d));
         stations(menu.snapshot());
         updateControls();
+    }
+
+    private void initRenamePage() {
+        String draft = rename == null ? "" : rename.getValue();
+        rename = edit(36, 160, 388, 30, "rename_hint", 128);
+        rename.setValue(draft);
+        button(20, 221, 76, 30, "rename_cancel", METAL, () -> showRenamePage(false));
+        saveName = button(324, 221, 116, 30, "rename_confirm", METAL, this::submitName);
+        rename.setResponder(value -> updateControls());
+        setInitialFocus(rename);
+        updateControls();
+    }
+
+    private void showRenamePage(boolean open) {
+        renamePage = open;
+        rename = null;
+        rebuildWidgets();
+    }
+
+    private void submitName() {
+        if (!saveName.active) return;
+        var data = new CompoundTag();
+        data.putString("Name", rename.getValue().strip());
+        send(Action.RENAME, data);
+        showRenamePage(false);
+    }
+
+    @Override
+    public void onClose() {
+        if (renamePage) showRenamePage(false);
+        else super.onClose();
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (renamePage && (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER)
+            && getFocused() == rename) {
+            submitName();
+            return true;
+        }
+        return super.keyPressed(key, scanCode, modifiers);
     }
 
     private void updateSearch(String value) {
@@ -136,17 +192,21 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     }
 
     private EditBox edit(int x, int y, int fieldWidth, String key, int max) {
-        var field = new EditBox(font, x + 12, y + 11, fieldWidth - 20, 14, caption(key)) {
+        return edit(x, y, fieldWidth, 32, key, max);
+    }
+
+    private EditBox edit(int x, int y, int fieldWidth, int fieldHeight, String key, int max) {
+        var field = new EditBox(font, x + 12, y + (fieldHeight - 10) / 2, fieldWidth - 20, 14, caption(key)) {
             @Override
             public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partial) {
-                bevel(g, x, y, fieldWidth, 32, isFocused() ? 0xFF987743 : 0xFF716E5D,
+                bevel(g, x, y, fieldWidth, fieldHeight, isFocused() ? 0xFF987743 : 0xFF716E5D,
                     0xFFF5EFDD, 0xFFF5EFDD, 1);
                 super.renderWidget(g, mouseX, mouseY, partial);
             }
 
             @Override
             public boolean isMouseOver(double mouseX, double mouseY) {
-                return visible && mouseX >= x && mouseX < x + fieldWidth && mouseY >= y && mouseY < y + 32;
+                return visible && mouseX >= x && mouseX < x + fieldWidth && mouseY >= y && mouseY < y + fieldHeight;
             }
 
             @Override
@@ -219,13 +279,17 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         var state = menu.snapshot();
         boolean active = state.getBoolean("Active");
         boolean sign = menu.mode == NavigationMenu.Mode.SIGN;
+        if (renamePage) {
+            saveName.active = !active && state.getBoolean("Rename")
+                && TrainTemplates.validStationName(rename.getValue().strip());
+            return;
+        }
         if (search != null) search.visible = !coordinates;
         if (enhancedSearch != null) enhancedSearch.setVisible(!coordinates);
         for (var axis : axes) axis.visible = coordinates && !active;
         call.visible = sign && !active;
-        rename.visible = sign && !active && state.getBoolean("Rename") && !state.contains("Target");
-        saveName.visible = rename.visible;
-        saveName.active = !rename.getValue().isBlank();
+        renameStation.visible = sign && !active && (dispatchLayout() || !state.contains("Target"));
+        renameStation.active = state.getBoolean("Rename");
         coordinateTab.visible = menu.coordinatesAllowed() && !active;
         coordinateTab.setMessage(caption(coordinates ? "title" : "coordinates"));
         primary.setMessage(caption(active ? "cancel" : coordinates && !coordinatesReady(state) ? "check"
@@ -322,7 +386,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     private int mapX() { return 20; }
     private int mapY() { return 81; }
-    private int px(double x) { return (int) Math.round(mapX() + MAP_WIDTH / 2d + (x - centerX) * scale); }
+    private int mapWidth() { return dispatchLayout() ? 824 : 572; }
+    private int px(double x) { return (int) Math.round(mapX() + mapWidth() / 2d + (x - centerX) * scale); }
     private int py(double z) { return (int) Math.round(mapY() + MAP_HEIGHT / 2d + (z - centerZ) * scale); }
 
     private void fit(CompoundTag state) {
@@ -348,25 +413,87 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         }
         centerX = (minX + maxX) / 2d;
         centerZ = (minZ + maxZ) / 2d;
-        scale = Math.clamp(Math.min(224d / Math.max(1, maxX - minX), 132d / Math.max(1, maxZ - minZ)), 0.000001, 4d);
+        scale = Math.clamp(Math.min(mapWidth() * (224d / 572) / Math.max(1, maxX - minX),
+            132d / Math.max(1, maxZ - minZ)), 0.000001, 4d);
         fitted = true;
     }
 
     @Override
     protected void renderBg(GuiGraphics g, float partial, int mouseX, int mouseY) {
         var state = visibleState();
-        g.fill(0, 0, imageWidth, imageHeight, 0xFF171511);
-        g.fill(10, 10, 854, 12, 0xFFE8E3D5);
-        g.fill(10, 12, 12, 533, 0xFFBAB9B0);
-        g.fill(852, 12, 854, 533, 0xFF77746A);
-        g.fill(10, 533, 854, 535, 0xFF77746A);
-        g.fill(20, 20, 844, 63, 0xFFD0A25D);
-        g.fill(20, 20, 844, 22, 0xFFF0CC8A);
+        if (renamePage) {
+            renderRenamePage(g, state);
+            return;
+        }
+        boolean dispatch = dispatchLayout();
+        renderFrame(g, dispatch ? 651 : 533);
         boolean active = state.getBoolean("Active");
         label(g, caption("title"), 34, 29, 19, 122, 0xFF171511);
         label(g, component(state, state.contains("Source") ? "Source" : "Train"), 164, 33, 13, 460, 0xFF4D3823);
         label(g, Component.literal("Esc"), 798, 32, 15, 42, 0xFF171511);
         renderMap(g, state);
+        if (dispatch) renderDispatch(g, state);
+        else renderReview(g, state, active);
+        int footer = dispatch ? 610 : 493;
+        g.fill(20, footer, 844, footer + 1, 0xFF5C5548);
+        label(g, caption("map_hint"), 91, footer + 12, 12, 470, 0xFFC0B6A0);
+        label(g, caption(dispatch && !state.contains("Target") ? "dispatch_legend" : "legend"),
+            dispatch ? 650 : 594, footer + 12, 12, dispatch ? 194 : 250, 0xFFC0B6A0);
+    }
+
+    private void renderFrame(GuiGraphics g, int bottom) {
+        g.fill(0, 0, imageWidth, imageHeight, 0xFF171511);
+        g.fill(10, 10, imageWidth - 10, 12, 0xFFE8E3D5);
+        g.fill(10, 12, 12, bottom, 0xFFBAB9B0);
+        g.fill(imageWidth - 12, 12, imageWidth - 10, bottom, 0xFF77746A);
+        g.fill(10, bottom, imageWidth - 10, bottom + 2, 0xFF77746A);
+        g.fill(20, 20, imageWidth - 20, 63, 0xFFD0A25D);
+        g.fill(20, 20, imageWidth - 20, 22, 0xFFF0CC8A);
+    }
+
+    private void renderRenamePage(GuiGraphics g, CompoundTag state) {
+        renderFrame(g, 260);
+        label(g, caption("rename"), 34, 29, 19, 350, 0xFF171511);
+        label(g, Component.literal("Esc"), 396, 32, 15, 42, 0xFF171511);
+        panel(g, 20, 78, 420, 123);
+        label(g, caption("current_name"), 36, 94, 13, 79, 0xFFC0B6A0);
+        label(g, component(state, "Source"), 118, 92, 16, 306, 0xFFF2E9D7);
+        g.fill(36, 125, 424, 126, 0xFF5C5548);
+        label(g, caption("new_name"), 36, 137, 14, 388, 0xFFE6BC6B);
+        g.fill(20, 211, 440, 212, 0xFF5C5548);
+    }
+
+    private static void panel(GuiGraphics g, int x, int y, int w, int h) {
+        g.fill(x, y, x + w, y + h, 0xFF666255);
+        g.fill(x + 2, y + 2, x + w - 2, y + h - 2, 0xFF282620);
+    }
+
+    private Component feedback(CompoundTag state) {
+        return localFeedback != null && !state.contains("Phase") ? localFeedback
+            : state.contains("Failure") ? component(state, "Failure")
+            : state.contains("Phase") ? caption(state.getString("Phase")) : component(state, "Feedback");
+    }
+
+    private void renderDispatch(GuiGraphics g, CompoundTag state) {
+        panel(g, 20, 493, 290, 106);
+        panel(g, 322, 493, 522, 106);
+        boolean active = state.getBoolean("Active");
+        label(g, caption("current_station"), 36, 505, 14, 258, 0xFFE6BC6B);
+        label(g, component(state, "Source"), 36, 527, 14, 258, 0xFFF2E9D7);
+        label(g, caption(active ? "journey" : "dispatch_layout"), 338, 505, 14, 490, 0xFFE6BC6B);
+        var summary = state.contains("Target") ? destination(state).copy() : caption("no_destination").copy();
+        if (state.contains("Distance")) summary.append("  ·  ").append(caption("distance", Math.round(state.getDouble("Distance"))));
+        label(g, summary, 338, 527, 15, 490, 0xFFF2E9D7);
+        label(g, feedback(state), 338, 560, 13, active ? 326 : 200,
+            state.contains("Failure") || state.contains("Target") && !state.getBoolean("Ready") && !active
+                ? 0xFFE49F90 : 0xFFB1D18D);
+        if (active && state.contains("Remaining")) {
+            g.fill(338, 584, 664, 589, 0xFF514A3E);
+            g.fill(338, 584, 338 + (int) (326 * progress(state)), 589, 0xFFA5BF80);
+        }
+    }
+
+    private void renderReview(GuiGraphics g, CompoundTag state, boolean active) {
         g.fill(604, 81, 844, 482, 0xFF666255);
         g.fill(606, 83, 842, 480, 0xFF282620);
         g.fill(620, 189, 828, 190, 0xFF5C5548);
@@ -381,13 +508,10 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         } else {
             label(g, caption(coordinates ? "input" : "choose"), 620, 123, 16, 208, 0xFFC0B6A0);
         }
-        var feedback = localFeedback != null && !state.contains("Phase") ? localFeedback
-            : state.contains("Failure") ? component(state, "Failure")
-            : state.contains("Phase") ? caption(state.getString("Phase")) : component(state, "Feedback");
-        label(g, feedback, 620, 228, 16, 208,
+        label(g, feedback(state), 620, 228, 16, 208,
             state.contains("Failure") || !state.getBoolean("Ready") && !active ? 0xFFE49F90 : 0xFFB1D18D);
         if (state.contains("Source") && !active) {
-            label(g, component(state, "Source"), 620, 266, 14, 208, 0xFFF2E9D7);
+            label(g, component(state, "Source"), 620, state.contains("Target") ? 266 : 281, 14, 208, 0xFFF2E9D7);
         }
         if (state.contains("Parking")) {
             var parking = BlockPos.of(state.getLong("Parking"));
@@ -400,9 +524,6 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                 g.fill(620, 355, 620 + (int) (208 * progress(state)), 361, 0xFFA5BF80);
             }
         }
-        g.fill(20, 493, 844, 494, 0xFF5C5548);
-        label(g, caption("map_hint"), 91, 505, 12, 470, 0xFFC0B6A0);
-        label(g, caption("legend"), 594, 505, 12, 250, 0xFFC0B6A0);
     }
 
     private void label(GuiGraphics g, Component text, int x, int y, int size, int width, int color) {
@@ -431,16 +552,16 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private void renderMap(GuiGraphics g, CompoundTag state) {
         int x = mapX(), y = mapY();
         g.enableScissor((int) (guiX + x * guiScale), (int) (guiY + y * guiScale),
-            (int) (guiX + (x + MAP_WIDTH) * guiScale), (int) (guiY + (y + MAP_HEIGHT) * guiScale));
+            (int) (guiX + (x + mapWidth()) * guiScale), (int) (guiY + (y + MAP_HEIGHT) * guiScale));
         boolean localDimension = minecraft.level != null
             && minecraft.level.dimension().location().toString().equals(state.getString("Dimension"));
-        g.blit(MAP_BACKGROUND, x, y, MAP_WIDTH, MAP_HEIGHT, 0, 0, 282, 198, 282, 198);
+        g.blit(MAP_BACKGROUND, x, y, mapWidth(), MAP_HEIGHT, 0, 0, 282, 198, 282, 198);
         if (localDimension) {
-            var terrain = NavigationMapCache.get().texture(minecraft, centerX, centerZ, scale, MAP_WIDTH, MAP_HEIGHT);
+            var terrain = NavigationMapCache.get().texture(minecraft, centerX, centerZ, scale, mapWidth(), MAP_HEIGHT);
             if (terrain != null) {
                 RenderSystem.enableBlend();
                 RenderSystem.defaultBlendFunc();
-                g.blit(terrain, x, y, 0, 0, MAP_WIDTH, MAP_HEIGHT, MAP_WIDTH, MAP_HEIGHT);
+                g.blit(terrain, x, y, 0, 0, mapWidth(), MAP_HEIGHT, mapWidth(), MAP_HEIGHT);
                 RenderSystem.disableBlend();
             }
             for (var track : tracks) line(g, px(track.ax), py(track.az), px(track.bx), py(track.bz), 5, 0xFF848675);
@@ -472,7 +593,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     private void marker(GuiGraphics g, BlockPos point, Component name, int color) {
         int x = px(point.getX()), y = py(point.getZ());
-        if (x < mapX() || x > mapX() + MAP_WIDTH || y < mapY() || y > mapY() + MAP_HEIGHT) return;
+        if (x < mapX() || x > mapX() + mapWidth() || y < mapY() || y > mapY() + MAP_HEIGHT) return;
         var plate = stationPlate(x, y, name);
         int outer = color == GOLD ? 0xFF795722 : color == 0xFF9BC8AB ? 0xFF285650 : 0xFF54594D;
         disc(g, x, y, 7, outer);
@@ -497,7 +618,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     private StationPlate stationPlate(int x, int y, Component name) {
         int width = Math.clamp((int) Math.ceil(font.width(name) * 13 / 9f) + 16, 76, 208);
-        return new StationPlate(Math.clamp(x + 12, mapX() + 4, mapX() + MAP_WIDTH - width - 4), y - 16, width);
+        return new StationPlate(Math.clamp(x + 12, mapX() + 4, mapX() + mapWidth() - width - 4), y - 16, width);
     }
 
     private static double progress(CompoundTag state) {
@@ -528,14 +649,14 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     }
 
     private void line(GuiGraphics g, int ax, int ay, int bx, int by, int size, int color) {
-        if (Math.max(ax, bx) < mapX() || Math.min(ax, bx) > mapX() + MAP_WIDTH
+        if (Math.max(ax, bx) < mapX() || Math.min(ax, bx) > mapX() + mapWidth()
             || Math.max(ay, by) < mapY() || Math.min(ay, by) > mapY() + MAP_HEIGHT) return;
         int steps = Math.max(Math.abs(bx - ax), Math.abs(by - ay));
         if (steps > 1200) {
             double dx = (double) bx - ax, dy = (double) by - ay;
             double from = 0, to = 1;
             if (dx != 0) {
-                double a = (mapX() - 4d - ax) / dx, b = (mapX() + MAP_WIDTH + 4d - ax) / dx;
+                double a = (mapX() - 4d - ax) / dx, b = (mapX() + mapWidth() + 4d - ax) / dx;
                 from = Math.max(from, Math.min(a, b)); to = Math.min(to, Math.max(a, b));
             }
             if (dy != 0) {
@@ -560,7 +681,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     }
 
     private boolean inMap(double x, double y) {
-        return x >= mapX() && x < mapX() + MAP_WIDTH && y >= mapY() && y < mapY() + MAP_HEIGHT;
+        return !renamePage && x >= mapX() && x < mapX() + mapWidth() && y >= mapY() && y < mapY() + MAP_HEIGHT;
     }
 
     @Override
@@ -649,7 +770,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private void zoom(double factor, double x, double y) {
         double old = scale;
         scale = Math.clamp(scale * factor, 0.000001, 12);
-        centerX += (x - mapX() - MAP_WIDTH / 2d) * (1 / old - 1 / scale);
+        centerX += (x - mapX() - mapWidth() / 2d) * (1 / old - 1 / scale);
         centerZ += (y - mapY() - MAP_HEIGHT / 2d) * (1 / old - 1 / scale);
     }
 
