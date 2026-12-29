@@ -13,6 +13,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemLore;
@@ -27,7 +28,10 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
 
     private record Control(MetalButton button, BooleanSupplier visible, BooleanSupplier active) {}
     private final List<Control> controls = new ArrayList<>();
+    private final List<TrainRow> trainRows = new ArrayList<>();
     private EditBox search;
+    private MetalButton listTab;
+    private MetalButton nearbyTab;
 
     ClaimManagementScreen(ClaimMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
@@ -40,18 +44,18 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
         String query = search == null ? menu.search() : search.getValue();
         super.init();
         controls.clear();
+        trainRows.clear();
         search = addRenderableWidget(new EditBox(font, leftPos + 10, topPos + 51, 92, 15, label("search_input")));
         search.setMaxLength(ClaimSearchPayload.MAX_LENGTH);
         search.setValue(query);
         search.setHint(label("search_input"));
         control("search_submit", 104, 50, 31, METAL, this::submitSearch, this::browsing, () -> true);
-        control(menu.isAdmin() ? "all_short" : "mine_short", 8, 31, 62, METAL,
+        listTab = control(menu.isAdmin() ? "all_short" : "mine_short", 8, 31, 62, METAL,
             () -> send(ClaimMenu.LIST), this::browsing, () -> true);
-        control("nearby_short", 72, 31, 63, METAL, () -> send(ClaimMenu.NEARBY), this::browsing, () -> true);
+        nearbyTab = control("nearby_short", 72, 31, 63, METAL, () -> send(ClaimMenu.NEARBY), this::browsing, () -> true);
         for (int index = 0; index < ClaimMenu.PAGE_SIZE; index++) {
             int row = index;
-            control("", 8, 68 + row * 18, 127, WELL, () -> send(row),
-                () -> !confirming() && !menu.row(row).isEmpty(), () -> true);
+            trainRows.add(addRenderableWidget(new TrainRow(row)));
         }
         control("previous_short", 8, PAGE_BUTTON_Y, 20, METAL, () -> send(ClaimMenu.PREVIOUS),
             () -> !confirming(), menu::hasPrevious);
@@ -90,7 +94,7 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
     private MetalButton control(String key, int x, int y, int width, int color, Runnable action,
                                 BooleanSupplier visible, BooleanSupplier active) {
         var button = addRenderableWidget(new MetalButton(leftPos + x, topPos + y, width,
-            key.isEmpty() ? 17 : y < ACTION_AREA_TOP ? 17 : 19, key.isEmpty() ? Component.empty() : label(key), color, action));
+            y < ACTION_AREA_TOP ? 17 : 19, label(key), color, action));
         controls.add(new Control(button, visible, active));
         return button;
     }
@@ -128,12 +132,16 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
             control.button().visible = control.visible().getAsBoolean();
             control.button().active = control.active().getAsBoolean();
         }
-        controls.get(1).button().color = menu.nearby() ? METAL : AMBER;
-        controls.get(2).button().color = menu.nearby() ? AMBER : METAL;
-        for (int row = 0; row < ClaimMenu.PAGE_SIZE; row++) {
-            var button = controls.get(3 + row).button();
+        listTab.color = menu.nearby() ? METAL : AMBER;
+        nearbyTab.color = menu.nearby() ? AMBER : METAL;
+        int count = (int) trainRows.stream().filter(button -> !menu.row(button.row).isEmpty()).count();
+        for (var button : trainRows) {
+            int row = button.row;
             ItemStack entry = menu.row(row);
-            button.color = menu.selectedRow() == row ? BRONZE : WELL;
+            button.visible = !confirming() && !entry.isEmpty();
+            int rowHeight = count <= 3 ? 25 : 16;
+            button.setHeight(rowHeight);
+            button.setY(topPos + 68 + row * (rowHeight + 2));
             button.setMessage(entry.getHoverName());
             if (!entry.isEmpty()) {
                 var description = Component.empty().append(entry.getHoverName());
@@ -200,7 +208,8 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
             return;
         }
         var view = menu.view();
-        text(g, font, view == ClaimMenu.View.RECIPIENTS ? label("choose_owner") : title, 8, 7, 290, INK);
+        text(g, font, view == ClaimMenu.View.RECIPIENTS ? label("choose_owner") : title, 8, 7, 264, INK);
+        text(g, font, Component.translatable("key.keyboard.escape"), 279, 7, 21, INK);
         if (view == ClaimMenu.View.RECIPIENTS) {
             text(g, font, label("assign_conditions"), 9, 52, 124, MUTED);
         }
@@ -223,20 +232,82 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
         text(g, font, train.getHoverName(), 151, 38, 143, AMBER);
         text(g, font, label(menu.nearby() ? "available" : "claimed_status"), 149, 59, 145, GREEN);
         var lines = lore(train);
-        for (int i = 0; i < lines.size(); i++) {
-            int y = 73 + i * 15;
-            if (i == 4) {
-                text(g, font, label("uuid"), 149, y, 145, MUTED);
-                g.pose().pushPose();
-                g.pose().translate(149, y + 11, 0);
-                g.pose().scale(0.73f, 0.73f, 1);
-                text(g, font, lines.get(i), 0, 0, 198, TEXT);
-                g.pose().popPose();
-            } else {
-                text(g, font, lines.get(i), 149, y, 145, TEXT);
-            }
+        if (lines.size() < 5) return;
+        text(g, font, label("detail_heading"), 149, 72, 145, TEXT);
+        g.hLine(149, 294, 82, 0xFF676660);
+        detailValue(g, "detail_owner", argument(lines.get(0), "owner", 0), 87);
+        Component dimension = argument(lines.get(1), "location", 0);
+        Component position = argument(lines.get(1), "location", 1);
+        detailValue(g, "detail_dimension", dimension, 99);
+        detailValue(g, "detail_position", position == null ? lines.get(1) : position, 111);
+        detailValue(g, "detail_carriages", argument(lines.get(2), "carriages", 0), 123);
+        detailValue(g, "detail_passengers", lines.get(3), 135);
+        g.hLine(149, 294, 146, 0xFF676660);
+        text(g, font, label("uuid"), 149, 151, 26, MUTED);
+        smallText(g, lines.get(4), 177, 151, 118, TEXT, 0.72f);
+        if (menu.nearby() && footer.size() >= 3) {
+            smallText(g, footer.get(2), 220, PAGE_BUTTON_Y + 5, 75, MUTED, 0.8f);
         }
-        if (menu.nearby() && footer.size() >= 3) text(g, font, footer.get(2), 149, 156, 145, MUTED);
+    }
+
+    private void detailValue(GuiGraphics g, String key, Component value, int y) {
+        text(g, font, label(key), 149, y, 47, MUTED);
+        text(g, font, value == null ? Component.literal("—") : value, 199, y, 96, TEXT);
+    }
+
+    private static Component argument(Component line, String key, int index) {
+        if (!(line.getContents() instanceof TranslatableContents content)
+            || !content.getKey().equals("skyrail_on_call.claim." + key) || content.getArgs().length <= index) return null;
+        Object value = content.getArgs()[index];
+        return value instanceof Component component ? component : Component.literal(String.valueOf(value));
+    }
+
+    private void smallText(GuiGraphics g, Component value, int x, int y, int width, int color, float scale) {
+        g.pose().pushPose();
+        g.pose().translate(x, y, 0);
+        g.pose().scale(scale, scale, 1);
+        text(g, font, value, 0, 0, (int) (width / scale), color);
+        g.pose().popPose();
+    }
+
+    private final class TrainRow extends MetalButton {
+        private final int row;
+
+        private TrainRow(int row) {
+            super(leftPos + 8, topPos + 68, 127, 25, Component.empty(), WELL, () -> send(row));
+            this.row = row;
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            int x = getX();
+            int y = getY();
+            boolean selected = menu.selectedRow() == row;
+            panel(g, x, y, width, height, selected ? 0xFF624C32 : 0xFF3D3D3B, true);
+            if (selected) g.fill(x + 2, y + 2, x + 4, y + height - 2, AMBER);
+            if (isHoveredOrFocused()) g.renderOutline(x, y, width, height, 0xFFF9D98B);
+            var lines = lore(menu.row(row));
+            boolean showLocation = menu.view() != ClaimMenu.View.RECIPIENTS && lines.size() >= 2;
+            if (!showLocation) {
+                text(g, font, getMessage(), x + 7, y + (height - 8) / 2, width - 13, TEXT);
+                return;
+            }
+            int nameWidth = width - 13;
+            if (menu.isAdmin() && !menu.nearby()) {
+                var owner = argument(lines.getFirst(), "owner", 0);
+                if (owner != null) {
+                    nameWidth -= 31;
+                    smallText(g, owner, x + width - 33, y + 2, 27, MUTED, 0.75f);
+                }
+            }
+            float scale = height >= 25 ? 1 : 0.82f;
+            smallText(g, getMessage(), x + 7, y + (height >= 25 ? 4 : 2), nameWidth, TEXT, scale);
+            var dimension = argument(lines.get(1), "location", 0);
+            var position = argument(lines.get(1), "location", 1);
+            Component location = dimension == null || position == null ? lines.get(1)
+                : Component.empty().append(dimension).append(" · ").append(position);
+            smallText(g, location, x + 7, y + (height >= 25 ? 15 : 9), width - 13, MUTED, 0.72f);
+        }
     }
 
     private static List<Component> lore(ItemStack stack) {

@@ -1,4 +1,10 @@
 {
+  "skyrail_on_call.claim.detail_heading": "Train details",
+  "skyrail_on_call.claim.detail_owner": "Owner",
+  "skyrail_on_call.claim.detail_dimension": "Dimension",
+  "skyrail_on_call.claim.detail_position": "Position",
+  "skyrail_on_call.claim.detail_carriages": "Carriages",
+  "skyrail_on_call.claim.detail_passengers": "Passengers",
   "skyrail_on_call.nav.no_train": "No train available",
   "skyrail_on_call.nav.pickup": "Train approaching pickup",
   "skyrail_on_call.nav.boarding_station": "Pickup station",

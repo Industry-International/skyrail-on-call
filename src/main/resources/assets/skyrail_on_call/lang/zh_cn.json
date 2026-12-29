@@ -1,4 +1,10 @@
 {
+  "skyrail_on_call.claim.detail_heading": "列车详情",
+  "skyrail_on_call.claim.detail_owner": "认领人",
+  "skyrail_on_call.claim.detail_dimension": "维度",
+  "skyrail_on_call.claim.detail_position": "坐标",
+  "skyrail_on_call.claim.detail_carriages": "车厢数",
+  "skyrail_on_call.claim.detail_passengers": "乘客",
   "skyrail_on_call.nav.no_train": "没有可用列车",
   "skyrail_on_call.nav.pickup": "列车正驶往上车站",
   "skyrail_on_call.nav.boarding_station": "上车站",
