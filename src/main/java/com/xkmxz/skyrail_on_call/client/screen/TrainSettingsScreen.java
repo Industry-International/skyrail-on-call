@@ -14,6 +14,9 @@ import net.minecraft.world.entity.player.Inventory;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMenu> {
+    private static final int FOOTER_TOP = 195;
+    private static final int ACTION_Y = FOOTER_TOP + 5;
+
     private MetalButton stopButton;
     private MetalButton skipButton;
     private MetalButton minus;
@@ -29,7 +32,7 @@ final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMen
     TrainSettingsScreen(TrainSettingsMenu menu, Inventory inventory, Component trainName) {
         super(menu, inventory, trainName);
         imageWidth = 276;
-        imageHeight = 207;
+        imageHeight = FOOTER_TOP + 26;
         draft = Integer.toString(menu.seconds());
         skip = menu.skip();
         reverse = menu.reverse();
@@ -54,11 +57,11 @@ final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMen
         addRenderableWidget(seconds);
         forwardButton = button(138, 153, 59, label("forward"), () -> direction(false));
         reverseButton = button(201, 153, 61, label("reverse"), () -> direction(true));
-        button(166, 186, 42, label("cancel"), this::onClose);
-        button(14, 186, 90, Component.translatable("skyrail_on_call.nav.title"), () -> {
+        button(166, ACTION_Y, 42, label("cancel"), this::onClose);
+        button(8, ACTION_Y, 90, Component.translatable("skyrail_on_call.nav.title"), () -> {
             if (minecraft.gameMode != null) minecraft.gameMode.handleInventoryButtonClick(menu.containerId, 0);
         });
-        apply = button(213, 186, 54, label("apply"), () -> {
+        apply = button(213, ACTION_Y, 54, label("apply"), () -> {
             int value = value();
             if (value > 0) {
                 PacketDistributor.sendToServer(new TrainSettingsPayload(menu.containerId, value, skip, reverse));
@@ -119,7 +122,7 @@ final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMen
         panel(g, x + 6, y + 27, 264, 23, BRONZE, true);
         panel(g, x + 6, y + 55, 264, 121, WELL, true);
         panel(g, x + 181, y + 106, 60, 17, 0xFF222221, true);
-        panel(g, x, y + 181, imageWidth, 26, METAL, false);
+        panel(g, x, y + FOOTER_TOP, imageWidth, imageHeight - FOOTER_TOP, METAL, false);
         g.hLine(x + 13, x + 262, y + 73, 0xFF5D5B50);
         g.hLine(x + 13, x + 262, y + 100, 0xFF4D4B43);
         g.hLine(x + 13, x + 262, y + 146, 0xFF4D4B43);
@@ -135,7 +138,7 @@ final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMen
         text(g, font, label(value() == 0 ? "range" : skip ? "skip_hint" : "stop_hint"),
             x + 13, y + 129, 249, MUTED);
         text(g, font, label("direction"), x + 13, y + 158, 118, TEXT);
-        text(g, font, label(menu.claimed() ? "persist" : "session"), x + 8, y + 190, 154, INK);
+        text(g, font, label(menu.claimed() ? "persist" : "session"), x + 8, y + 181, imageWidth - 16, MUTED);
     }
 
     @Override

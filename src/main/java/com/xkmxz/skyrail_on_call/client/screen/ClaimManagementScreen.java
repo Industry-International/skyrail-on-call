@@ -19,6 +19,12 @@ import net.minecraft.world.item.component.ItemLore;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
+    private static final int PAGE_BUTTON_Y = 159;
+    private static final int FIRST_ACTION_Y = 186;
+    private static final int SECOND_ACTION_Y = 208;
+    private static final int ACTION_AREA_TOP = 181;
+    private static final int STATUS_Y = 235;
+
     private record Control(MetalButton button, BooleanSupplier visible, BooleanSupplier active) {}
     private final List<Control> controls = new ArrayList<>();
     private EditBox search;
@@ -44,33 +50,34 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
         control("nearby_short", 72, 31, 63, METAL, () -> send(ClaimMenu.NEARBY), this::browsing, () -> true);
         for (int index = 0; index < ClaimMenu.PAGE_SIZE; index++) {
             int row = index;
-            control("", 8, 69 + row * 19, 126, WELL, () -> send(row),
+            control("", 8, 68 + row * 18, 127, WELL, () -> send(row),
                 () -> !confirming() && !menu.row(row).isEmpty(), () -> true);
         }
-        control("previous_short", 8, 164, 20, METAL, () -> send(ClaimMenu.PREVIOUS),
+        control("previous_short", 8, PAGE_BUTTON_Y, 20, METAL, () -> send(ClaimMenu.PREVIOUS),
             () -> !confirming(), menu::hasPrevious);
-        control("next_short", 114, 164, 20, METAL, () -> send(ClaimMenu.NEXT),
+        control("next_short", 115, PAGE_BUTTON_Y, 20, METAL, () -> send(ClaimMenu.NEXT),
             () -> !confirming(), menu::hasNext);
-        control("refresh", 6, 185, 45, METAL, () -> send(ClaimMenu.BACK), this::browsing, () -> true);
-        control("admin_short", 54, 185, 71, METAL, () -> send(ClaimMenu.ADMIN),
+        control("refresh", 8, FIRST_ACTION_Y, menu.isAdmin() || !menu.showsAdmin() ? 116 : 45, METAL,
+            () -> send(ClaimMenu.BACK), this::browsing, () -> true);
+        control("admin_short", 57, FIRST_ACTION_Y, 67, METAL, () -> send(ClaimMenu.ADMIN),
             () -> browsing() && !menu.isAdmin() && menu.showsAdmin(), () -> true);
-        control("release", 129, 185, 83, METAL, () -> send(ClaimMenu.RELEASE),
+        control("release", 129, FIRST_ACTION_Y, 83, METAL, () -> send(ClaimMenu.RELEASE),
             () -> menu.view() == ClaimMenu.View.LIST, this::hasTrain);
-        control("delete", 216, 185, 86, RED, () -> send(ClaimMenu.DELETE),
+        control("delete", 216, FIRST_ACTION_Y, 84, RED, () -> send(ClaimMenu.DELETE),
             () -> menu.view() == ClaimMenu.View.LIST, this::hasTrain);
-        control("remote_call", 129, 207, 83, AMBER, () -> send(ClaimMenu.REMOTE_CALL),
+        control("remote_call", 129, SECOND_ACTION_Y, 83, AMBER, () -> send(ClaimMenu.REMOTE_CALL),
             this::claimedList, this::hasTrain);
-        control("navigation", 6, 207, 117, AMBER, () -> send(ClaimMenu.NAVIGATION),
+        control("navigation", 8, SECOND_ACTION_Y, 116, AMBER, () -> send(ClaimMenu.NAVIGATION),
             this::claimedList, () -> menu.isAdmin() || hasTrain());
-        control("emergency_stop", 216, 207, 86, RED, () -> send(ClaimMenu.EMERGENCY_STOP),
+        control("emergency_stop", 216, SECOND_ACTION_Y, 84, RED, () -> send(ClaimMenu.EMERGENCY_STOP),
             this::claimedList, this::hasTrain);
-        control("pay", 216, 185, 86, AMBER, () -> send(ClaimMenu.PAY),
+        control("pay", 216, FIRST_ACTION_Y, 84, AMBER, () -> send(ClaimMenu.PAY),
             () -> menu.view() == ClaimMenu.View.NEARBY, this::hasTrain);
-        control("choose_owner", 129, 185, 83, METAL, () -> send(ClaimMenu.CHOOSE_OWNER),
+        control("choose_owner", 129, FIRST_ACTION_Y, 83, METAL, () -> send(ClaimMenu.CHOOSE_OWNER),
             () -> menu.isAdmin() && menu.view() == ClaimMenu.View.NEARBY, this::hasTrain);
-        control("back", 6, 185, 57, METAL, () -> send(ClaimMenu.BACK),
+        control("back", 8, FIRST_ACTION_Y, 57, METAL, () -> send(ClaimMenu.BACK),
             () -> menu.view() == ClaimMenu.View.RECIPIENTS, () -> true);
-        control("assign_confirm", 216, 185, 86, AMBER, () -> send(ClaimMenu.ASSIGN),
+        control("assign_confirm", 216, FIRST_ACTION_Y, 84, AMBER, () -> send(ClaimMenu.ASSIGN),
             () -> menu.view() == ClaimMenu.View.RECIPIENTS, menu::hasRecipient);
         control("cancel", 52, 137, 55, METAL, () -> send(ClaimMenu.BACK), this::confirming, () -> true);
         control("confirm_release", 165, 137, 91, AMBER, () -> send(ClaimMenu.CONFIRM_RELEASE),
@@ -83,7 +90,7 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
     private MetalButton control(String key, int x, int y, int width, int color, Runnable action,
                                 BooleanSupplier visible, BooleanSupplier active) {
         var button = addRenderableWidget(new MetalButton(leftPos + x, topPos + y, width,
-            key.isEmpty() ? 18 : y < 180 ? 17 : 19, key.isEmpty() ? Component.empty() : label(key), color, action));
+            key.isEmpty() ? 17 : y < ACTION_AREA_TOP ? 17 : 19, key.isEmpty() ? Component.empty() : label(key), color, action));
         controls.add(new Control(button, visible, active));
         return button;
     }
@@ -163,9 +170,14 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
 
     @Override
     protected void renderBg(@Nonnull GuiGraphics g, float partialTick, int mouseX, int mouseY) {
-        metalWindow(g, leftPos, topPos, imageWidth, imageHeight, METAL);
+        panel(g, leftPos, topPos, imageWidth, imageHeight, DARK, true);
+        panel(g, leftPos, topPos, imageWidth, 22, METAL, false);
+        panel(g, leftPos + 5, topPos + ACTION_AREA_TOP, imageWidth - 10, imageHeight - ACTION_AREA_TOP - 5,
+            WELL, true);
+        g.hLine(leftPos + 8, leftPos + imageWidth - 9, topPos + STATUS_Y - 4, 0xFF5D5B50);
         panel(g, leftPos + 5, topPos + 27, 133, 152, WELL, true);
         panel(g, leftPos + 142, topPos + 27, 161, 152, WELL, true);
+        g.hLine(leftPos + 8, leftPos + 134, topPos + PAGE_BUTTON_Y - 2, 0xFF5D5B50);
         panel(g, leftPos + 146, topPos + 31, 153, 21, BRONZE, true);
         if (confirming()) {
             g.fill(leftPos, topPos, leftPos + imageWidth, topPos + imageHeight, 0xC0151515);
@@ -195,11 +207,13 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
         if (menu.row(0).isEmpty()) text(g, font, label("empty"), 9, 78, 123, MUTED);
         var footer = menu.footer();
         if (claimedList() && footer.size() > 3) {
-            text(g, font, footer.get(3), 8, 233, 292, TEXT);
+            text(g, font, footer.get(3), 9, STATUS_Y, 290, TEXT);
         }
         if (footer.size() >= 3) {
-            text(g, font, footer.get(1), 52, 169, 61, MUTED);
-            text(g, font, footer.get(0), 149, 167, 145, AMBER);
+            var page = footer.get(1);
+            int pageWidth = Math.min(font.width(page), 82);
+            text(g, font, page, 71 - pageWidth / 2, PAGE_BUTTON_Y + 4, 82, MUTED);
+            text(g, font, footer.get(0), 149, PAGE_BUTTON_Y + 4, 145, AMBER);
         }
         if (!hasTrain()) {
             text(g, font, label("select_train"), 151, 38, 143, AMBER);
