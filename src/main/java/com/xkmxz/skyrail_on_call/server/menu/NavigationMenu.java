@@ -11,6 +11,7 @@ import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
@@ -30,7 +31,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class NavigationMenu extends AbstractContainerMenu {
     public enum Mode { SIGN, PERSONAL, ADMIN, ONBOARD }
-    public enum Action { CALL, PREVIEW_STATION, PREVIEW_COORDINATES, START, CANCEL, RENAME, BACK, PICKUP, SOURCE, CYCLE_TRAIN, CLEAR_DESTINATION }
+    public enum Action { CALL, PREVIEW_STATION, PREVIEW_COORDINATES, START, CANCEL, RENAME, BACK, PICKUP, SOURCE, CYCLE_TRAIN, CLEAR_DESTINATION, FILTER_TRAINS, TRAIN_PAGE, SELECT_TRAIN }
     private enum Source { CLAIMED, EXISTING, NEW }
 
     public final Mode mode;
@@ -39,6 +40,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private Source trainSource = Source.CLAIMED;
     private NavigationStations.Station pickup;
     private int previewVersion;
+    private int trainPage;
+    private String trainQuery = "";
     private final ServerPlayer viewer;
     private GlobalPos target;
     private boolean exact;
@@ -118,10 +121,30 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 int index = request.data().getInt("Source");
                 if (index < 0 || index >= Source.values().length) return;
                 trainSource = Source.values()[index];
+                trainPage = 0;
+                trainQuery = "";
                 if (!eligible(player, train)) {
                     trainId = candidates(player).stream().findFirst().map(value -> value.id).orElse(null);
                 }
                 refreshRegistryPreview(player, Create.RAILWAYS.trains.get(trainId));
+            }
+            case FILTER_TRAINS -> {
+                if (mode != Mode.ADMIN || trainSource == Source.NEW) return;
+                var query = request.data().getString("Query");
+                if (query.length() > 64) return;
+                trainQuery = query.strip().toLowerCase(Locale.ROOT);
+                trainPage = 0;
+            }
+            case TRAIN_PAGE -> {
+                if (!registry() || trainSource == Source.NEW) return;
+                trainPage = Math.max(0, trainPage + (request.data().getBoolean("Previous") ? -1 : 1));
+            }
+            case SELECT_TRAIN -> {
+                if (!registry() || !request.data().hasUUID("Train")) return;
+                var selected = Create.RAILWAYS.trains.get(request.data().getUUID("Train"));
+                if (!eligible(player, selected)) return;
+                trainId = selected.id;
+                refreshRegistryPreview(player, selected);
             }
             case CYCLE_TRAIN -> {
                 if (!registry() || trainSource == Source.NEW) return;
@@ -243,6 +266,42 @@ public final class NavigationMenu extends AbstractContainerMenu {
         return Create.RAILWAYS.trains.values().stream().filter(train -> eligible(player, train))
             .sorted(Comparator.comparing((Train train) -> train.name.getString()).thenComparing(train -> train.id))
             .toList();
+    }
+
+    private String ownerName(ServerPlayer player, Train train) {
+        var owner = TemporaryTrains.data(train).skyrail$claimant();
+        if (owner == null) return "";
+        var cache = player.getServer().getProfileCache();
+        return cache == null ? owner.toString() : cache.get(owner).map(profile -> profile.getName()).orElse(owner.toString());
+    }
+
+    private void syncTrainList(ServerPlayer player, CompoundTag next) {
+        if (trainSource == Source.NEW) return;
+        var entries = candidates(player);
+        if (!trainQuery.isEmpty()) {
+            entries = entries.stream().filter(train -> train.name.getString().toLowerCase(Locale.ROOT).contains(trainQuery)
+                || train.id.toString().contains(trainQuery)
+                || ownerName(player, train).toLowerCase(Locale.ROOT).contains(trainQuery)).toList();
+        }
+        int pageSize = mode == Mode.PERSONAL ? 2 : 3;
+        int lastPage = Math.max(0, (entries.size() - 1) / pageSize);
+        trainPage = Math.min(trainPage, lastPage);
+        next.putInt("TrainPage", trainPage);
+        next.putInt("LastTrainPage", lastPage);
+        var rows = new ListTag();
+        int first = trainPage * pageSize;
+        for (var train : entries.subList(first, Math.min(entries.size(), first + pageSize))) {
+            var row = new CompoundTag();
+            row.putUUID("Train", train.id);
+            row.putString("Name", encode(train.name, player));
+            row.putBoolean("Selected", train.id.equals(trainId));
+            if (mode == Mode.ADMIN) row.putString("Owner", ownerName(player, train));
+            String status = train.navigation.destination != null || NavigationTrips.reserves(train) ? "train_running"
+                : TemporaryTrains.hasPassengers(train) ? "train_occupied" : "train_available";
+            row.putString("Status", encode(NavigationTrips.text(status), player));
+            rows.add(row);
+        }
+        next.put("TrainRows", rows);
     }
 
     private ResourceKey<Level> navigationDimension(ServerPlayer player, Train train) {
@@ -374,7 +433,9 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 next.putBoolean("HasPersonalTrains", personalTrainSelected
                     || Create.RAILWAYS.trains.values().stream().anyMatch(candidate -> eligible(player, candidate)));
             }
+            next.putBoolean("CanChooseStations", trainSource == Source.NEW || eligible(player, Create.RAILWAYS.trains.get(trainId)));
             next.putInt("TrainSource", trainSource.ordinal());
+            if (trip == null || !trip.active()) syncTrainList(player, next);
             next.putInt("PreviewVersion", previewVersion);
             if (pickup != null) {
                 next.put("Pickup", NavigationStations.position(pickup.sign()));
@@ -433,7 +494,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         }
         var plan = showTrip ? trip.plan : preview;
         if (plan != null) {
-            next.putBoolean("Ready", !showTrip && (mode != Mode.PERSONAL || personalTrainSelected));
+            next.putBoolean("Ready", !showTrip && (!registry() || next.getBoolean("CanChooseStations")));
             next.putLong("Parking", BlockPos.containing(plan.end()).asLong());
             next.putDouble("Distance", Math.abs(plan.path().distance));
             next.putLongArray("RouteCurves", !showTrip && callPlan != null ? callPlan.previewGeometry() : plan.geometry());
