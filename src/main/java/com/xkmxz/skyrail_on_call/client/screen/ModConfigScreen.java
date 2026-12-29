@@ -64,6 +64,7 @@ public final class ModConfigScreen extends ConfigScreen {
     private final int left = 96, right = 417, body = 73;
     private String timeout, speed, stop, limit, item, cost;
     private Config.StationMode stationMode = Config.StationMode.AUTO;
+    private boolean blockSummonedTrainDisassembly;
     private Component feedback = Component.empty();
 
     public ModConfigScreen(Screen parent) {
@@ -88,6 +89,7 @@ public final class ModConfigScreen extends ConfigScreen {
                 item = saved.costItem().toString();
                 cost = Integer.toString(saved.costCount());
                 stationMode = saved.stationMode();
+                blockSummonedTrainDisassembly = saved.blockSummonedTrainDisassembly();
                 packs.putAll(saved.generation().packs());
                 groups.putAll(saved.generation().groups());
             }
@@ -295,26 +297,38 @@ public final class ModConfigScreen extends ConfigScreen {
 
     private void run() {
         heading(label("run"), label(editable() ? "run_hint" : "readonly_hint"));
-        setting(0, "timeout", "seconds", timeout, value -> timeout = value);
-        setting(1, "speed", "blocks_per_second", speed, value -> speed = value);
-        setting(2, "stop", "seconds", stop, value -> stop = value);
+        setting(73, 31, "timeout", "seconds", timeout, value -> timeout = value);
+        setting(108, 31, "speed", "blocks_per_second", speed, value -> speed = value);
+        setting(143, 31, "stop", "seconds", stop, value -> stop = value);
+        row(left, 178, right - left, 31, CARD);
+        caption(label("block_disassembly"), left + 7, 184, 185, TEXT);
+        caption(label("block_disassembly_hint"), left + 7, 197, 185, MUTED);
         if (editable()) {
-            row(left, 201, right - left, 31, CARD);
-            caption(label("station_mode"), left + 7, 212, 160, TEXT);
-            button(260, 208, 150, label("station_mode_" + stationMode.name()), METAL, () -> {
+            button(293, 186, 91, label(blockSummonedTrainDisassembly ? "toggle_on" : "toggle_off"),
+                blockSummonedTrainDisassembly ? AMBER : METAL, () -> {
+                    blockSummonedTrainDisassembly = !blockSummonedTrainDisassembly;
+                    redraw();
+                }).describe(label("block_disassembly"));
+        } else {
+            button(293, 186, 91, Component.literal("—"), CARD, () -> {}).active = false;
+        }
+        if (editable()) {
+            row(left, 214, right - left, 29, CARD);
+            caption(label("station_mode"), left + 7, 225, 150, TEXT);
+            button(260, 221, 150, label("station_mode_" + stationMode.name()), METAL, () -> {
                 var modes = Config.StationMode.values();
                 stationMode = modes[(stationMode.ordinal() + 1) % modes.length];
                 redraw();
             });
-        } else notice(201, label("unavailable_values"), label("server_hint"));
+        } else notice(214, label("unavailable_values"), label("server_hint"));
         commonActions();
     }
 
     private void claim() {
         heading(label("claim"), label("claim_hint"));
-        setting(0, "limit", "trains", limit, value -> limit = value);
+        setting(73, 36, "limit", "trains", limit, value -> limit = value);
         claimItemSetting();
-        setting(2, "cost_count", "items", cost, value -> cost = value);
+        setting(154, 36, "cost_count", "items", cost, value -> cost = value);
         if (editable()) {
             row(left, 201, right - left, 31, 0xFF322B20);
             row(left, 201, 2, 31, AMBER);
@@ -346,14 +360,14 @@ public final class ModConfigScreen extends ConfigScreen {
         choice.icon = selected;
     }
 
-    private void setting(int index, String key, String unit, String value, java.util.function.Consumer<String> change) {
-        int py = body + Math.round(index * 40.5f);
-        row(left, py, right - left, 36, CARD);
+    private void setting(int py, int height, String key, String unit, String value, Consumer<String> change) {
+        int fieldY = py + (height - 16) / 2;
+        row(left, py, right - left, height, CARD);
         caption(label(key), left + 7, py + 6, 185, TEXT);
-        caption(label(unit == null ? key + "_hint" : key + "_unit"), left + 7, py + 21, 185, MUTED);
-        if (editable()) field(293, py + 10, 91, label(key), value, 128, change);
-        else button(293, py + 10, 91, Component.literal("—"), CARD, () -> {}).active = false;
-        if (unit != null) caption(label(unit), 388, py + 14, 29, MUTED);
+        caption(label(unit == null ? key + "_hint" : key + "_unit"), left + 7, fieldY + 11, 185, MUTED);
+        if (editable()) field(293, fieldY, 91, label(key), value, 128, change);
+        else button(293, fieldY, 91, Component.literal("—"), CARD, () -> {}).active = false;
+        if (unit != null) caption(label(unit), 388, fieldY + 4, 29, MUTED);
     }
 
     private void commonActions() {
@@ -377,7 +391,8 @@ public final class ModConfigScreen extends ConfigScreen {
                 message(label("invalid_values"));
                 return;
             }
-            var next = new Config.Settings(empty, max, dwell, cap, resource, count, generationDraft(), stationMode);
+            var next = new Config.Settings(empty, max, dwell, cap, resource, count, generationDraft(), stationMode,
+                blockSummonedTrainDisassembly);
             Minecraft minecraft = game();
             var server = minecraft.getSingleplayerServer();
             if (server != null) {

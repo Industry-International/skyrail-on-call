@@ -96,11 +96,28 @@ final class TemplateContraptions {
         return new Snapshot(carriage.writeNBT(level.registryAccess(), false), actors);
     }
 
+    static CarriageContraption captureEdit(ServerLevel level, BlockPos anchor, Direction direction,
+                                           List<BlockPos> positions) throws AssemblyException {
+        var carriage = new TemplateContraption(direction.getOpposite(), positions);
+        if (!carriage.assemble(level, anchor) || carriage.getBlocks().size() != positions.size()) {
+            throw new IllegalStateException("Incomplete edited carriage");
+        }
+        carriage.expandBoundsAroundAxis(Direction.Axis.Y);
+        return carriage;
+    }
+
     private TemplateContraptions() {}
 
     private static final class TemplateContraption extends CarriageContraption {
+        private final List<BlockPos> editPositions;
+
         TemplateContraption(Direction forward) {
+            this(forward, null);
+        }
+
+        TemplateContraption(Direction forward, List<BlockPos> editPositions) {
             super(forward.getOpposite());
+            this.editPositions = editPositions;
         }
 
         // 蓝图已确定车厢范围，按完整选区采集，不依赖世界里的胶水连接。
@@ -108,15 +125,15 @@ final class TemplateContraptions {
         public boolean searchMovedStructure(Level world, BlockPos pos, Direction forcedDirection) {
             anchor = pos;
             bounds = new AABB(BlockPos.ZERO);
-            var schematic = (SchematicLevel) world;
-            captureBlock(schematic, pos);
-            for (BlockPos block : schematic.getAllPositions()) {
-                if (!block.equals(pos)) captureBlock(schematic, block);
+            captureBlock(world, pos);
+            var positions = editPositions == null ? ((SchematicLevel) world).getAllPositions() : editPositions;
+            for (BlockPos block : positions) {
+                if (!block.equals(pos)) captureBlock(world, block);
             }
             return true;
         }
 
-        private void captureBlock(SchematicLevel world, BlockPos pos) {
+        private void captureBlock(Level world, BlockPos pos) {
             var state = world.getBlockState(pos);
             // Create 滑门及其衍生车门仅在下半部创建方块实体。
             boolean upperSlidingDoor = state.getBlock() instanceof SlidingDoorBlock

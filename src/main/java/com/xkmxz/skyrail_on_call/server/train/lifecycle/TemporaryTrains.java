@@ -325,6 +325,11 @@ public final class TemporaryTrains {
         return train.skyrail$claimant() == null && (train.skyrail$station() != null || train.skyrail$commandSpawned());
     }
 
+    public static boolean isSummoned(Train train) {
+        var data = data(train);
+        return !data.skyrail$templateId().isEmpty() || data.skyrail$station() != null || data.skyrail$commandSpawned();
+    }
+
     public static void tick(ServerTickEvent.Post event) {
         long now = event.getServer().overworld().getGameTime();
         long emptyTimeoutTicks = Config.emptyTimeoutTicks();

@@ -25,6 +25,12 @@ public final class CallSigns {
         () -> new CallSignBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_CYAN).strength(1.5F).noOcclusion()));
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CallSignEntity>> CALL_SIGN_ENTITY =
         BLOCK_ENTITIES.register("call_sign", () -> BlockEntityType.Builder.of(CallSignEntity::new, CALL_SIGN.get()).build(null));
+    public static final DeferredHolder<Block, TrainEditorBlock> TRAIN_EDITOR = BLOCKS.register("train_editor",
+        () -> new TrainEditorBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_CYAN).strength(2, 1200)
+            .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK)));
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity>>
+        TRAIN_EDITOR_ENTITY = BLOCK_ENTITIES.register("train_editor", () -> BlockEntityType.Builder.of(
+            com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity::new, TRAIN_EDITOR.get()).build(null));
 
     static {
         CREATIVE_TABS.register("main", () -> CreativeModeTab.builder()
@@ -32,6 +38,7 @@ public final class CallSigns {
             .icon(() -> new ItemStack(CALL_SIGN.get()))
             .displayItems((parameters, output) -> {
                 output.accept(SkyrailItems.CALL_SIGN.get());
+                output.accept(SkyrailItems.TRAIN_EDITOR.get());
                 output.accept(SkyrailItems.TRAIN_REGISTER.get());
                 if (parameters.hasPermissions()) {
                     output.accept(SkyrailItems.TRAIN_REGISTRY_MANAGER.get());

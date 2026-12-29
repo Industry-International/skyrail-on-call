@@ -4,7 +4,7 @@
   "package": "com.xkmxz.skyrail_on_call.mixin",
   "compatibilityLevel": "JAVA_21",
   "plugin": "com.xkmxz.skyrail_on_call.mixin.tongdarailway.RailwayMixinPlugin",
-  "mixins": ["create.CarriageAccess", "create.ContraptionAccess", "create.CarriageInteractionMixin", "create.CarriageClaimMixin", "create.CarriageDrivingMixin", "tongdarailway.RailwayFeatureMixin", "tongdarailway.OfficialRailwayFeatureMixin", "create.TrainMixin"],
+  "mixins": ["create.OrientedContraptionAccess", "create.StationDisassemblyMixin", "create.CarriageAccess", "create.ContraptionAccess", "create.CarriageInteractionMixin", "create.CarriageClaimMixin", "create.CarriageDrivingMixin", "tongdarailway.RailwayFeatureMixin", "tongdarailway.OfficialRailwayFeatureMixin", "create.TrainMixin"],
   "client": ["client.KeyboardHandlerMixin", "client.ClientLanguageMixin"],
   "injectors": {"defaultRequire": 1}
 }

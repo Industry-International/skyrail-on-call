@@ -12,6 +12,7 @@ public final class Config {
     private static final ModConfigSpec SPEC;
     private static final ModConfigSpec.EnumValue<StationMode> STATION_MODE;
     private static final ModConfigSpec.IntValue EMPTY_TIMEOUT_SECONDS;
+    private static final ModConfigSpec.BooleanValue ALLOW_STANDARD_STATION_DISASSEMBLY;
     private static final ModConfigSpec.DoubleValue MAX_CRUISE_SPEED;
     public static final int MAX_STATION_STOP_SECONDS = 600;
     private static final ModConfigSpec.IntValue STATION_STOP_SECONDS;
@@ -25,7 +26,7 @@ public final class Config {
 
     public record Settings(int emptySeconds, double maxSpeed, int stopSeconds,
                            int claimLimit, ResourceLocation costItem, int costCount, TrainGeneration generation,
-                           StationMode stationMode) {}
+                           StationMode stationMode, boolean blockSummonedTrainDisassembly) {}
 
     static {
         var builder = new ModConfigSpec.Builder();
@@ -40,6 +41,9 @@ public final class Config {
             .defineInRange("maxCruiseSpeed", 12.0, 1.0, 40.0);
         STATION_STOP_SECONDS = builder.translation("skyrail_on_call.configuration.stationStopSeconds")
             .defineInRange("stationStopSeconds", 30, 1, MAX_STATION_STOP_SECONDS);
+        ALLOW_STANDARD_STATION_DISASSEMBLY = builder
+            .comment("设为 true 时，允许机械动力列车站解除组装召唤列车。")
+            .define("allowStandardStationDisassembly", false);
         PACK_WEIGHTS = builder.comment("Pack IDs with a global weight, as pack_id=weight. Omit to weight groups directly.")
             .defineListAllowEmpty("packWeights", List.of(), TrainGeneration::validPack);
         ENABLED_GROUPS = builder.comment("Train groups as template_id=weight or pack_id:series_id=weight. Negative weights keep a group disabled.")
@@ -69,6 +73,10 @@ public final class Config {
         return EMPTY_TIMEOUT_SECONDS.get() * 20L;
     }
 
+    public static boolean allowStandardStationDisassembly() {
+        return ALLOW_STANDARD_STATION_DISASSEMBLY.get();
+    }
+
     public static TrainGeneration generation() {
         var groups = TrainGeneration.decode(ENABLED_GROUPS.get());
         var legacyDefault = groups.remove(TrainTemplates.DEFAULT_ID);
@@ -78,7 +86,8 @@ public final class Config {
 
     public static Settings settings() {
         return new Settings(EMPTY_TIMEOUT_SECONDS.get(), MAX_CRUISE_SPEED.get(), STATION_STOP_SECONDS.get(),
-            CLAIM_LIMIT.get(), claimCostItem(), CLAIM_COST_COUNT.get(), generation(), stationMode());
+            CLAIM_LIMIT.get(), claimCostItem(), CLAIM_COST_COUNT.get(), generation(), stationMode(),
+            !allowStandardStationDisassembly());
     }
 
     public static StationMode stationMode() {
@@ -93,6 +102,7 @@ public final class Config {
         EMPTY_TIMEOUT_SECONDS.set(settings.emptySeconds());
         MAX_CRUISE_SPEED.set(settings.maxSpeed());
         STATION_STOP_SECONDS.set(settings.stopSeconds());
+        ALLOW_STANDARD_STATION_DISASSEMBLY.set(!settings.blockSummonedTrainDisassembly());
         CLAIM_LIMIT.set(settings.claimLimit());
         CLAIM_COST_ITEM.set(settings.costItem().toString());
         CLAIM_COST_COUNT.set(settings.costCount());
