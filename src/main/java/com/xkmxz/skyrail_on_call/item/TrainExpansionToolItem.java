@@ -6,12 +6,14 @@ import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
@@ -24,6 +26,8 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 
 public final class TrainExpansionToolItem extends Item {
+    private static final int MIN_AIR_DISTANCE = 1;
+    private static final int MAX_AIR_DISTANCE = 16;
     private static final String SESSION = "TrainEditorSession";
     private static final String STATION = "TrainEditorStation";
     private static final String DIMENSION = "TrainEditorDimension";
@@ -41,6 +45,7 @@ public final class TrainExpansionToolItem extends Item {
     public void appendHoverText(@Nonnull ItemStack stack, @Nonnull TooltipContext context,
                                 @Nonnull List<Component> tooltip, @Nonnull TooltipFlag flag) {
         tooltip.add(label("expansion_carriage"));
+        tooltip.add(label("expansion_air_hint"));
         tooltip.add(label("expansion_reset_hint"));
     }
 
@@ -107,18 +112,56 @@ public final class TrainExpansionToolItem extends Item {
             return InteractionResult.CONSUME;
         }
 
+        selectCornerOrAdjustPreview(caller, stack, data, pos);
+        return InteractionResult.CONSUME;
+    }
+
+    public static boolean canSelectAirCorner(ItemStack stack, Level level) {
+        var data = data(stack);
+        return data.hasUUID(SESSION) && data.contains(CARRIAGE, Tag.TAG_INT)
+            && data.getString(DIMENSION).equals(level.dimension().location().toString())
+            && !data.contains(PREVIEW, Tag.TAG_LONG_ARRAY);
+    }
+
+    public static double airDistance(Player player, int offset) {
+        return Mth.clamp(player.blockInteractionRange() + offset, MIN_AIR_DISTANCE, MAX_AIR_DISTANCE);
+    }
+
+    @Nullable
+    public static BlockPos airCorner(Player player, int offset) {
+        return TrainCollectorItem.airCorner(player, airDistance(player, offset));
+    }
+
+    public static void selectAirCorner(ServerPlayer caller, ItemStack stack, int offset) {
+        if (caller.isShiftKeyDown()) return;
+        if (!canSelectAirCorner(stack, caller.serverLevel())) {
+            var data = data(stack);
+            if (!data.contains(PREVIEW, Tag.TAG_LONG_ARRAY)) {
+                caller.sendSystemMessage(label("expansion_carriage"));
+            }
+            return;
+        }
+        var pos = airCorner(caller, offset);
+        if (pos == null) {
+            caller.sendSystemMessage(label("expansion_air_unavailable"));
+            return;
+        }
+        selectCornerOrAdjustPreview(caller, stack, data(stack), pos);
+    }
+
+    private static void selectCornerOrAdjustPreview(ServerPlayer caller, ItemStack stack, CompoundTag data,
+                                                    BlockPos pos) {
+        var server = caller.serverLevel();
+        BlockPos stationPos = BlockPos.of(data.getLong(STATION));
         if (!server.hasChunkAt(stationPos)) {
             caller.sendSystemMessage(label("chunk_unloaded", stationPos.toShortString()));
-            return InteractionResult.CONSUME;
+            return;
         }
         if (!(server.getBlockEntity(stationPos) instanceof TrainEditorEntity station)) {
             reset(caller, stack);
-            return InteractionResult.CONSUME;
+            return;
         }
-        if (!matchesSession(caller, station, stack, data)) return InteractionResult.CONSUME;
-
-        handleExpansion(caller, station, stack, data, pos);
-        return InteractionResult.CONSUME;
+        if (matchesSession(caller, station, stack, data)) handleExpansion(caller, station, stack, data, pos);
     }
 
     private static boolean matchesSession(ServerPlayer caller, TrainEditorEntity station, ItemStack stack,

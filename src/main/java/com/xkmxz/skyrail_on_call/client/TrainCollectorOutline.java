@@ -9,6 +9,7 @@ import com.xkmxz.skyrail_on_call.item.TrainCollectorItem;
 import com.xkmxz.skyrail_on_call.item.TrainExpansionToolItem;
 import com.xkmxz.skyrail_on_call.server.train.capture.TrainCapture;
 import com.xkmxz.skyrail_on_call.server.train.capture.TrainCaptureCornerPayload;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainExpansionCornerPayload;
 import java.util.HashSet;
 import java.util.OptionalDouble;
 import javax.annotation.Nullable;
@@ -44,25 +45,61 @@ public final class TrainCollectorOutline {
             .createCompositeState(false));
 
     private static boolean markedThisPress;
+    private static int expansionAirOffset;
 
     @SubscribeEvent
     public static void onUse(InputEvent.InteractionKeyMappingTriggered event) {
         var game = Minecraft.getInstance();
-        if (!event.isUseItem() || game.player == null || game.player.isSpectator() || !controlDown(game)) return;
-        var hand = collectorHand(game.player);
+        if (!event.isUseItem() || game.player == null || game.level == null || game.player.isSpectator()
+            || !controlDown(game)) return;
+        var hand = expansionHand(game.player);
+        if (hand != null && (game.player.isShiftKeyDown()
+            || !TrainExpansionToolItem.canSelectAirCorner(game.player.getItemInHand(hand), game.level))) return;
+        boolean expanding = hand != null;
+        if (!expanding) hand = collectorHand(game.player);
         if (hand == null) return;
 
         event.setCanceled(true);
         event.setSwingHand(false);
         if (markedThisPress) return;
         markedThisPress = true;
-        PacketDistributor.sendToServer(new TrainCaptureCornerPayload(hand == InteractionHand.OFF_HAND));
+        boolean offhand = hand == InteractionHand.OFF_HAND;
+        if (expanding) {
+            PacketDistributor.sendToServer(new TrainExpansionCornerPayload(offhand, expansionAirOffset));
+        } else {
+            PacketDistributor.sendToServer(new TrainCaptureCornerPayload(offhand));
+        }
+    }
+
+    @SubscribeEvent
+    public static void onScroll(InputEvent.MouseScrollingEvent event) {
+        var game = Minecraft.getInstance();
+        var player = game.player;
+        if (player == null || game.level == null || player.isSpectator() || game.screen != null
+            || player.isShiftKeyDown() || !controlDown(game)) return;
+        var hand = expansionHand(player);
+        if (hand == null || !TrainExpansionToolItem.canSelectAirCorner(player.getItemInHand(hand), game.level)) return;
+        double scroll = event.getScrollDeltaY();
+        if (scroll == 0) return;
+        event.setCanceled(true);
+        int next = expansionAirOffset + (scroll > 0 ? 1 : -1);
+        if (TrainExpansionToolItem.airDistance(player, next) != TrainExpansionToolItem.airDistance(player, expansionAirOffset)) {
+            expansionAirOffset = next;
+        }
     }
 
     @SubscribeEvent
     public static void onTick(ClientTickEvent.Post event) {
         var game = Minecraft.getInstance();
         if (!game.options.keyUse.isDown() || !controlDown(game) || game.screen != null) markedThisPress = false;
+        if (game.player == null || game.level == null || game.screen != null || !controlDown(game)) {
+            expansionAirOffset = 0;
+            return;
+        }
+        var hand = expansionHand(game.player);
+        if (hand == null || !TrainExpansionToolItem.canSelectAirCorner(game.player.getItemInHand(hand), game.level)) {
+            expansionAirOffset = 0;
+        }
     }
 
     @SubscribeEvent
@@ -95,23 +132,30 @@ public final class TrainCollectorOutline {
 
     private static void renderExpansion(RenderLevelStageEvent event, Minecraft game) {
         var player = game.player;
-        var tool = SkyrailItems.TRAIN_EXPANSION_TOOL.get();
-        var stack = player.getMainHandItem().is(tool) ? player.getMainHandItem() : player.getOffhandItem();
-        if (!stack.is(tool)) return;
+        var hand = expansionHand(player);
+        if (hand == null) return;
+        var stack = player.getItemInHand(hand);
         var outline = TrainExpansionToolItem.expansionOutline(stack, game.level.dimension().location().toString());
-        if (outline == null) return;
-        var end = outline.second();
-        if (end == null) {
-            end = game.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
-                ? hit.getBlockPos() : outline.first();
-        }
+        boolean air = controlDown(game) && !player.isShiftKeyDown()
+            && TrainExpansionToolItem.canSelectAirCorner(stack, game.level);
+        var target = air ? TrainExpansionToolItem.airCorner(player, expansionAirOffset)
+            : game.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
+                ? hit.getBlockPos() : null;
+        if (outline == null && (!air || target == null)) return;
+        var first = outline == null ? target : outline.first();
+        var end = outline != null && outline.second() != null ? outline.second() : target;
+        if (end == null) end = first;
         var camera = event.getCamera().getPosition();
         var buffers = game.renderBuffers().bufferSource();
         var lines = RenderType.lines();
         var vertices = buffers.getBuffer(lines);
         LevelRenderer.renderLineBox(event.getPoseStack(), vertices,
-            new AABB(outline.first()).minmax(new AABB(end)).inflate(0.01).move(-camera.x, -camera.y, -camera.z),
+            new AABB(first).minmax(new AABB(end)).inflate(0.01).move(-camera.x, -camera.y, -camera.z),
             1f, 0.72f, 0.28f, 1f);
+        if (outline == null) {
+            buffers.endBatch(lines);
+            return;
+        }
         var excluded = new HashSet<Long>();
         for (long packed : outline.excluded()) excluded.add(packed);
         for (long packed : outline.blocks()) {
@@ -142,6 +186,13 @@ public final class TrainCollectorOutline {
         vertices.addVertex(pose.last(), x, y, z).setColor(0.18f, 0.85f, 1f, 1f).setNormal(pose.last(), 0, 1, 0);
         vertices.addVertex(pose.last(), x, y + 4, z).setColor(0.18f, 0.85f, 1f, 1f).setNormal(pose.last(), 0, 1, 0);
         buffers.endBatch(CONFIRMATION_LINES);
+    }
+
+    @Nullable
+    private static InteractionHand expansionHand(Player player) {
+        var tool = SkyrailItems.TRAIN_EXPANSION_TOOL.get();
+        if (player.getMainHandItem().is(tool)) return InteractionHand.MAIN_HAND;
+        return player.getOffhandItem().is(tool) ? InteractionHand.OFF_HAND : null;
     }
 
     @Nullable

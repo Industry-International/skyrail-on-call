@@ -73,6 +73,8 @@
   "skyrail_on_call.train_editor.expansion_no_carriage": "该方块不属于已加载的可扩建列车。请右键拆开后车厢上的原有方块。",
   "skyrail_on_call.train_editor.expansion_ambiguous": "位置 %s 对应多节正在编辑的车厢，无法确定归属。",
   "skyrail_on_call.train_editor.expansion_select_corners": "请先右键选区的两个对角，再回来确认。",
+  "skyrail_on_call.train_editor.expansion_air_hint": "按住 Ctrl 并滚动滚轮调整空气选点距离，右键记录角点。",
+  "skyrail_on_call.train_editor.expansion_air_unavailable": "准星方向没有可选的空气方块。",
   "skyrail_on_call.train_editor.expansion_reset_hint": "蹲下右键空气可清空选区并重选。",
   "skyrail_on_call.train_editor.expansion_wrong_station": "请右键坐标 %s 的编辑站确认选区。",
   "skyrail_on_call.train_editor.expansion_carriage": "右键目标车厢上一块原有方块。",

@@ -43,9 +43,14 @@ public final class TrainCollectorItem extends Item {
 
     @Nullable
     public static BlockPos airCorner(Player player) {
+        return airCorner(player, player.blockInteractionRange());
+    }
+
+    @Nullable
+    static BlockPos airCorner(Player player, double distance) {
         var eye = player.getEyePosition();
         var direction = player.getLookAngle();
-        var end = eye.add(direction.scale(player.blockInteractionRange()));
+        var end = eye.add(direction.scale(distance));
         var level = player.level();
         var hit = level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
         var pos = hit.getType() == HitResult.Type.MISS ? BlockPos.containing(end)
