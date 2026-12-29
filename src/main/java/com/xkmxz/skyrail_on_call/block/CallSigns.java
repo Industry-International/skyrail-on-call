@@ -26,7 +26,7 @@ public final class CallSigns {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CallSignEntity>> CALL_SIGN_ENTITY =
         BLOCK_ENTITIES.register("call_sign", () -> BlockEntityType.Builder.of(CallSignEntity::new, CALL_SIGN.get()).build(null));
     public static final DeferredHolder<Block, TrainEditorBlock> TRAIN_EDITOR = BLOCKS.register("train_editor",
-        () -> new TrainEditorBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_CYAN).strength(2, 1200)
+        () -> new TrainEditorBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_CYAN).strength(2, 1200).noOcclusion()
             .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK)));
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity>>
         TRAIN_EDITOR_ENTITY = BLOCK_ENTITIES.register("train_editor", () -> BlockEntityType.Builder.of(
