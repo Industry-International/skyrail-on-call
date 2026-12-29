@@ -17,10 +17,13 @@ import com.xkmxz.skyrail_on_call.mixin.create.OrientedContraptionAccess;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import net.createmod.catnip.platform.CatnipServices;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -47,9 +50,25 @@ public final class TrainEditing {
     private static final int LIFT = 3;
     private static final int RANGE = 8;
     private static final int MAX_EDIT_VOLUME = 64 * 64 * 64;
+    private static final int MAX_EXPANSION_SELECTION = 4096;
     // 拆装在同一刻完成，保留票据供区块管理器在后续刻处理。
     private static final TicketType<UUID> EDIT_TICKET = TicketType.create("skyrail_train_edit", UUID::compareTo, 2);
     private static final int EDIT_TICKET_DISTANCE = 2;
+
+    private static final Map<ServerLevel, Set<BlockPos>> ACTIVE_EDITORS = new WeakHashMap<>();
+
+    public static void trackEditor(ServerLevel level, TrainEditorEntity editor) {
+        if (editor.active()) {
+            ACTIVE_EDITORS.computeIfAbsent(level, key -> new HashSet<>()).add(editor.getBlockPos());
+        } else {
+            untrackEditor(level, editor);
+        }
+    }
+
+    public static void untrackEditor(ServerLevel level, TrainEditorEntity editor) {
+        var editors = ACTIVE_EDITORS.get(level);
+        if (editors != null) editors.remove(editor.getBlockPos());
+    }
 
     public static void use(ServerLevel level, ServerPlayer player, TrainEditorEntity editor) {
         boolean reassembling = editor.active();
@@ -98,11 +117,6 @@ public final class TrainEditing {
                 return true;
             }
             require(carriage >= 0 && !level.getBlockState(reference).isAir(), "assignment_carriage");
-            var selected = Area.read(tags.getCompound(carriage));
-            var box = selected.box;
-            require(target.getX() >= box.minX() - 1 && target.getX() <= box.maxX() + 1
-                && target.getY() >= box.minY() - 1 && target.getY() <= box.maxY() + 1
-                && target.getZ() >= box.minZ() - 1 && target.getZ() <= box.maxZ() + 1, "assignment_range");
             checkPosition(level, target);
             for (int i = 0; i < tags.size(); i++) {
                 var tag = tags.getCompound(i);
@@ -123,6 +137,106 @@ public final class TrainEditing {
 
     private static boolean ownsOriginal(CompoundTag area, BlockPos pos) {
         return Arrays.stream(area.getLongArray("OriginalBlocks")).anyMatch(packed -> packed == pos.asLong());
+    }
+
+    public record ExpansionTarget(BlockPos station, UUID session, int carriage) {}
+
+    public static ExpansionTarget findExpansionTarget(ServerLevel level, ServerPlayer player, BlockPos reference) {
+        TrainEditorEntity match = null;
+        int carriage = -1;
+        if (!level.getBlockState(reference).isAir()) {
+            for (var stationPos : ACTIVE_EDITORS.getOrDefault(level, Set.of())) {
+                if (!level.hasChunkAt(stationPos)
+                    || !(level.getBlockEntity(stationPos) instanceof TrainEditorEntity editor)
+                    || !editor.active() || !editor.session().hasUUID("BlockOwnership")) continue;
+                var areas = editor.session().getList("Areas", Tag.TAG_COMPOUND);
+                for (int i = 0; i < areas.size(); i++) {
+                    if (!ownsOriginal(areas.getCompound(i), reference)) continue;
+                    if (match != null) {
+                        player.sendSystemMessage(message("expansion_ambiguous", reference.toShortString()));
+                        return null;
+                    }
+                    match = editor;
+                    carriage = i;
+                }
+            }
+        }
+        if (match == null) {
+            player.sendSystemMessage(message("expansion_no_carriage"));
+            return null;
+        }
+        UUID session = assignmentSession(player, match);
+        return session == null ? null : new ExpansionTarget(match.getBlockPos(), session, carriage);
+    }
+
+    public static long[] previewExpansion(ServerLevel level, ServerPlayer player, TrainEditorEntity editor,
+                                          BlockPos first, BlockPos second) {
+        try {
+            return expansionBlocks(level, editor, first, second);
+        } catch (EditException failure) {
+            player.sendSystemMessage(failure.message);
+            if (failure.position != null) markBlocked(level, player, failure.position);
+            return null;
+        }
+    }
+
+    public static boolean confirmExpansion(ServerLevel level, ServerPlayer player, TrainEditorEntity editor, int carriage,
+                                           BlockPos first, BlockPos second, long[] preview, long[] excluded) {
+        try {
+            var areas = editor.session().getList("Areas", Tag.TAG_COMPOUND);
+            require(carriage >= 0 && carriage < areas.size(), "assignment_carriage");
+            require(Arrays.equals(preview, expansionBlocks(level, editor, first, second)), "expansion_changed");
+            var removed = positionSet(excluded);
+            var added = positionSet(areas.getCompound(carriage).getLongArray("AddedBlocks"));
+            int count = 0;
+            for (long pos : preview) {
+                if (removed.contains(pos)) continue;
+                var block = BlockPos.of(pos);
+                checkPosition(level, block);
+                var state = level.getBlockState(block);
+                if (!canCapture(level, block, state) || state.getBlock() instanceof AbstractBogeyBlock<?>) {
+                    throw new EditException(message("invalid_block_type", blockId(state), block.toShortString()), block);
+                }
+                if (added.add(pos)) count++;
+            }
+            require(count > 0, "expansion_empty");
+            areas.getCompound(carriage).putLongArray("AddedBlocks", added.stream().mapToLong(Long::longValue).toArray());
+            editor.setChanged();
+            player.sendSystemMessage(message("expansion_done", count, carriage + 1));
+            return true;
+        } catch (EditException failure) {
+            player.sendSystemMessage(failure.message);
+            if (failure.position != null) markBlocked(level, player, failure.position);
+            return false;
+        }
+    }
+
+    private static long[] expansionBlocks(ServerLevel level, TrainEditorEntity editor, BlockPos first, BlockPos second) {
+        var bounds = BoundingBox.fromCorners(first, second);
+        require((long) bounds.getXSpan() * bounds.getYSpan() * bounds.getZSpan() <= MAX_EXPANSION_SELECTION,
+            "expansion_too_large", MAX_EXPANSION_SELECTION);
+        var owned = new HashSet<Long>();
+        var areas = editor.session().getList("Areas", Tag.TAG_COMPOUND);
+        for (int i = 0; i < areas.size(); i++) {
+            var area = areas.getCompound(i);
+            for (long pos : area.getLongArray("OriginalBlocks")) owned.add(pos);
+            for (long pos : area.getLongArray("AddedBlocks")) owned.add(pos);
+        }
+        var positions = new ArrayList<Long>();
+        for (BlockPos pos : BlockPos.betweenClosed(first, second)) {
+            if (pos.equals(editor.getBlockPos()) || owned.contains(pos.asLong())) continue;
+            if (!level.hasChunkAt(pos)) throw blocked("chunk_unloaded", pos.immutable());
+            var state = level.getBlockState(pos);
+            if (state.isAir()) continue;
+            positions.add(pos.asLong());
+        }
+        return positions.stream().mapToLong(Long::longValue).toArray();
+    }
+
+    private static Set<Long> positionSet(long[] positions) {
+        var result = new HashSet<Long>();
+        for (long pos : positions) result.add(pos);
+        return result;
     }
 
     private static void disassemble(ServerLevel level, ServerPlayer player, TrainEditorEntity editor) {
@@ -252,9 +366,10 @@ public final class TrainEditing {
         var areas = session.getList("Areas", Tag.TAG_COMPOUND);
         require(areas.size() == train.carriages.size(), "carriage_count", areas.size(), train.carriages.size());
         var editAreas = areas.stream().map(tag -> Area.read((CompoundTag) tag)).toList();
-        var captured = new HashSet<BlockPos>();
+        var captured = new HashMap<BlockPos, Integer>();
         var carriageBlocks = new ArrayList<List<BlockPos>>();
-        for (Area area : editAreas) {
+        for (int i = 0; i < editAreas.size(); i++) {
+            Area area = editAreas.get(i);
             if (area.blocks == null) checkArea(level, area);
             var positions = new ArrayList<BlockPos>();
             for (BlockPos cursor : area.positions()) {
@@ -271,23 +386,33 @@ public final class TrainEditing {
                 }
                 if (state.isAir()) continue;
                 require(canCapture(level, pos, state), "invalid_block_type", blockId(state), pos.toShortString());
-                if (!captured.add(pos)) throw blocked("overlap", pos);
-                if (occupied(level, new AABB(pos))) throw blocked("entity_obstruction", pos);
+                Integer previous = captured.putIfAbsent(pos, i + 1);
+                if (previous != null) throw carriageCollision(i + 1, previous, pos.below(LIFT));
+                if (occupied(level, new AABB(pos))) throw carriageFailure(i + 1, blocked("entity_obstruction", pos));
                 positions.add(pos);
             }
             carriageBlocks.add(positions);
         }
-        for (BlockPos pos : captured) {
-            var state = level.getBlockState(pos);
-            for (AABB shape : state.getCollisionShape(level, pos).toAabbs()) {
-                AABB atTrack = shape.move(pos.getX(), pos.getY() - LIFT, pos.getZ());
-                BlockPos obstruction = obstructionAfterAssembly(level, atTrack, captured);
-                if (obstruction != null) throw blockObstruction(level, obstruction);
-                if (occupied(level, atTrack)) throw blocked("entity_obstruction", pos.below(LIFT));
+        var shapesByCell = new HashMap<BlockPos, List<CarriageShape>>();
+        for (int i = 0; i < carriageBlocks.size(); i++) {
+            int carriage = i + 1;
+            for (BlockPos pos : carriageBlocks.get(i)) {
+                var state = level.getBlockState(pos);
+                for (AABB shape : state.getCollisionShape(level, pos).toAabbs()) {
+                    AABB atTrack = shape.move(pos.getX(), pos.getY() - LIFT, pos.getZ());
+                    try {
+                        BlockPos obstruction = obstructionAfterAssembly(level, atTrack, captured.keySet());
+                        if (obstruction != null) throw blockObstruction(level, obstruction);
+                        if (occupied(level, atTrack)) throw blocked("entity_obstruction", pos.below(LIFT));
+                    } catch (EditException failure) {
+                        throw carriageFailure(carriage, failure);
+                    }
+                    checkCarriageShape(shapesByCell, carriage, atTrack);
+                }
             }
         }
 
-        withEditChunks(level, editor.getBlockPos(), wheels, captured, () -> {
+        withEditChunks(level, editor.getBlockPos(), wheels, captured.keySet(), () -> {
             var bodies = new ArrayList<CarriageContraption>();
             for (int i = 0; i < editAreas.size(); i++) {
                 Area area = editAreas.get(i);
@@ -371,6 +496,31 @@ public final class TrainEditing {
     private static boolean canCapture(ServerLevel level, BlockPos pos, BlockState state) {
         return !(state.getBlock() instanceof ITrackBlock)
             && BlockMovementChecks.isMovementAllowed(state, level, pos);
+    }
+
+    private record CarriageShape(int carriage, AABB bounds) {}
+
+    private static void checkCarriageShape(Map<BlockPos, List<CarriageShape>> shapesByCell, int carriage, AABB bounds) {
+        var shape = new CarriageShape(carriage, bounds);
+        for (BlockPos cursor : BlockPos.betweenClosed(BlockPos.containing(bounds.minX, bounds.minY, bounds.minZ),
+            BlockPos.containing(Math.nextDown(bounds.maxX), Math.nextDown(bounds.maxY), Math.nextDown(bounds.maxZ)))) {
+            var shapes = shapesByCell.computeIfAbsent(cursor.immutable(), ignored -> new ArrayList<>());
+            for (var other : shapes) {
+                if (other.carriage != carriage && bounds.intersects(other.bounds)) {
+                    throw carriageCollision(carriage, other.carriage,
+                        BlockPos.containing(bounds.intersect(other.bounds).getCenter()));
+                }
+            }
+            shapes.add(shape);
+        }
+    }
+
+    private static EditException carriageCollision(int first, int second, BlockPos pos) {
+        return new EditException(message("carriage_collision", first, second, pos.toShortString()), pos);
+    }
+
+    private static EditException carriageFailure(int carriage, EditException failure) {
+        return new EditException(message("carriage_obstruction", carriage, failure.message), failure.position);
     }
 
     private static boolean occupied(ServerLevel level, AABB bounds) {

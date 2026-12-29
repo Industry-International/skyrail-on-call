@@ -1,0 +1,209 @@
+package com.xkmxz.skyrail_on_call.item;
+
+import com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainEditing;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
+import javax.annotation.Nonnull;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.Level;
+
+public final class TrainExpansionToolItem extends Item {
+    private static final String SESSION = "TrainEditorSession";
+    private static final String STATION = "TrainEditorStation";
+    private static final String DIMENSION = "TrainEditorDimension";
+    private static final String CARRIAGE = "ExpansionCarriage";
+    private static final String FIRST = "ExpansionFirst";
+    private static final String SECOND = "ExpansionSecond";
+    private static final String PREVIEW = "ExpansionPreview";
+    private static final String EXCLUDED = "ExpansionExcluded";
+
+    TrainExpansionToolItem(Properties properties) {
+        super(properties);
+    }
+
+    @Override
+    public void appendHoverText(@Nonnull ItemStack stack, @Nonnull TooltipContext context,
+                                @Nonnull List<Component> tooltip, @Nonnull TooltipFlag flag) {
+        tooltip.add(label("expansion_carriage"));
+        tooltip.add(label("expansion_reset_hint"));
+    }
+
+    @Override
+    @Nonnull
+    public InteractionResultHolder<ItemStack> use(@Nonnull Level level, @Nonnull Player player,
+                                                 @Nonnull InteractionHand hand) {
+        var stack = player.getItemInHand(hand);
+        if (player.isSpectator() || !player.isShiftKeyDown() || !data(stack).hasUUID(SESSION)) {
+            return InteractionResultHolder.pass(stack);
+        }
+        if (player instanceof ServerPlayer caller) reset(caller, stack);
+        return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
+    }
+
+    @Override
+    @Nonnull
+    public InteractionResult onItemUseFirst(@Nonnull ItemStack stack, @Nonnull UseOnContext context) {
+        var level = context.getLevel();
+        var player = context.getPlayer();
+        if (player == null || player.isSpectator()) return InteractionResult.PASS;
+        if (!(player instanceof ServerPlayer caller)) return InteractionResult.sidedSuccess(level.isClientSide);
+
+        var server = caller.serverLevel();
+        var pos = context.getClickedPos();
+        var data = data(stack);
+        String dimension = server.dimension().location().toString();
+        boolean bound = data.hasUUID(SESSION) && data.contains(CARRIAGE, Tag.TAG_INT)
+            && dimension.equals(data.getString(DIMENSION));
+        BlockPos stationPos = BlockPos.of(data.getLong(STATION));
+
+        if (server.getBlockEntity(pos) instanceof TrainEditorEntity clickedStation) {
+            if (!bound) {
+                caller.sendSystemMessage(label("expansion_carriage"));
+            } else if (!pos.equals(stationPos)) {
+                caller.sendSystemMessage(label("expansion_wrong_station", stationPos.toShortString()));
+            } else if (caller.isShiftKeyDown()) {
+                reset(caller, stack);
+            } else if (matchesSession(caller, clickedStation, stack, data)) {
+                if (!data.contains(PREVIEW, Tag.TAG_LONG_ARRAY)) {
+                    caller.sendSystemMessage(label("expansion_select_corners"));
+                } else if (TrainEditing.confirmExpansion(server, caller, clickedStation, data.getInt(CARRIAGE),
+                    BlockPos.of(data.getLong(FIRST)), BlockPos.of(data.getLong(SECOND)),
+                    data.getLongArray(PREVIEW), data.getLongArray(EXCLUDED))) {
+                    reset(caller, stack);
+                }
+            }
+            return InteractionResult.CONSUME;
+        }
+
+        if (!bound) {
+            var target = TrainEditing.findExpansionTarget(server, caller, pos);
+            if (target != null) {
+                CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> {
+                    clearBinding(tag);
+                    tag.putUUID(SESSION, target.session());
+                    tag.putLong(STATION, target.station().asLong());
+                    tag.putString(DIMENSION, dimension);
+                    tag.putInt(CARRIAGE, target.carriage());
+                });
+                caller.sendSystemMessage(label("expansion_first", target.carriage() + 1,
+                    target.station().toShortString()));
+            }
+            return InteractionResult.CONSUME;
+        }
+
+        if (!server.hasChunkAt(stationPos)) {
+            caller.sendSystemMessage(label("chunk_unloaded", stationPos.toShortString()));
+            return InteractionResult.CONSUME;
+        }
+        if (!(server.getBlockEntity(stationPos) instanceof TrainEditorEntity station)) {
+            reset(caller, stack);
+            return InteractionResult.CONSUME;
+        }
+        if (!matchesSession(caller, station, stack, data)) return InteractionResult.CONSUME;
+
+        handleExpansion(caller, station, stack, data, pos);
+        return InteractionResult.CONSUME;
+    }
+
+    private static boolean matchesSession(ServerPlayer caller, TrainEditorEntity station, ItemStack stack,
+                                          CompoundTag data) {
+        var session = TrainEditing.assignmentSession(caller, station);
+        if (data.getUUID(SESSION).equals(session)) return true;
+        reset(caller, stack);
+        return false;
+    }
+
+    private static void reset(ServerPlayer caller, ItemStack stack) {
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, TrainExpansionToolItem::clearBinding);
+        caller.sendSystemMessage(label("expansion_carriage"));
+    }
+
+    private static void clearBinding(CompoundTag tag) {
+        clearSelection(tag);
+        tag.remove(SESSION);
+        tag.remove(STATION);
+        tag.remove(DIMENSION);
+    }
+
+    private static void handleExpansion(ServerPlayer player, TrainEditorEntity station, ItemStack stack,
+                                        CompoundTag data, BlockPos pos) {
+        var level = player.serverLevel();
+        if (data.contains(PREVIEW, Tag.TAG_LONG_ARRAY)) {
+            long[] preview = data.getLongArray(PREVIEW);
+            long[] excluded = data.getLongArray(EXCLUDED);
+            if (player.isShiftKeyDown() && Arrays.stream(preview).anyMatch(value -> value == pos.asLong())) {
+                var selection = new LinkedHashSet<Long>();
+                for (long value : excluded) selection.add(value);
+                if (!selection.remove(pos.asLong())) selection.add(pos.asLong());
+                CustomData.update(DataComponents.CUSTOM_DATA, stack,
+                    tag -> tag.putLongArray(EXCLUDED, selection.stream().mapToLong(Long::longValue).toArray()));
+                player.sendSystemMessage(label("expansion_preview", data.getInt(CARRIAGE) + 1,
+                    preview.length - selection.size()));
+            } else {
+                player.sendSystemMessage(label("expansion_preview", data.getInt(CARRIAGE) + 1,
+                    preview.length - excluded.length));
+            }
+        } else if (!data.contains(FIRST, Tag.TAG_LONG)) {
+            CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.putLong(FIRST, pos.asLong()));
+            player.sendSystemMessage(label("expansion_second", pos.toShortString()));
+        } else {
+            long[] preview = TrainEditing.previewExpansion(level, player, station, BlockPos.of(data.getLong(FIRST)), pos);
+            if (preview == null) return;
+            if (preview.length == 0) {
+                player.sendSystemMessage(label("expansion_empty"));
+                return;
+            }
+            CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> {
+                tag.putLong(SECOND, pos.asLong());
+                tag.putLongArray(PREVIEW, preview);
+            });
+            player.sendSystemMessage(label("expansion_preview", data.getInt(CARRIAGE) + 1, preview.length));
+        }
+    }
+
+    private static void clearSelection(CompoundTag tag) {
+        tag.remove(CARRIAGE);
+        tag.remove(FIRST);
+        tag.remove(SECOND);
+        tag.remove(PREVIEW);
+        tag.remove(EXCLUDED);
+    }
+
+    public record ExpansionOutline(BlockPos first, BlockPos second, long[] blocks, long[] excluded,
+                                   BlockPos confirmationStation) {}
+
+    public static ExpansionOutline expansionOutline(ItemStack stack, String dimension) {
+        var data = data(stack);
+        if (!data.hasUUID(SESSION) || !data.getString(DIMENSION).equals(dimension)
+            || !data.contains(FIRST, Tag.TAG_LONG)) return null;
+        BlockPos confirmationStation = data.contains(PREVIEW, Tag.TAG_LONG_ARRAY)
+            ? BlockPos.of(data.getLong(STATION)) : null;
+        return new ExpansionOutline(BlockPos.of(data.getLong(FIRST)),
+            data.contains(SECOND, Tag.TAG_LONG) ? BlockPos.of(data.getLong(SECOND)) : null,
+            data.getLongArray(PREVIEW), data.getLongArray(EXCLUDED), confirmationStation);
+    }
+
+    private static CompoundTag data(ItemStack stack) {
+        return stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+    }
+
+    private static Component label(String key, Object... args) {
+        return Component.translatable("skyrail_on_call.train_editor." + key, args);
+    }
+}

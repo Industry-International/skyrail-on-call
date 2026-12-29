@@ -6,6 +6,7 @@ import java.util.List;
 import javax.annotation.Nonnull;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -17,12 +18,11 @@ import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Block;
 
-final class TrainEditorItem extends BlockItem {
+public final class TrainEditorItem extends BlockItem {
     private static final String SESSION = "TrainEditorSession";
     private static final String STATION = "TrainEditorStation";
     private static final String DIMENSION = "TrainEditorDimension";
     private static final String TARGET = "TrainEditorTarget";
-
     TrainEditorItem(Block block, Properties properties) {
         super(block, properties);
     }
@@ -92,11 +92,11 @@ final class TrainEditorItem extends BlockItem {
         return InteractionResult.CONSUME;
     }
 
-    private static net.minecraft.nbt.CompoundTag data(ItemStack stack) {
+    private static CompoundTag data(ItemStack stack) {
         return stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
     }
 
-    private static Component label(String key) {
-        return Component.translatable("skyrail_on_call.train_editor." + key);
+    private static Component label(String key, Object... args) {
+        return Component.translatable("skyrail_on_call.train_editor." + key, args);
     }
 }

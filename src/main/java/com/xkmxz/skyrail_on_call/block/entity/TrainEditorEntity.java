@@ -1,10 +1,12 @@
 package com.xkmxz.skyrail_on_call.block.entity;
 
 import com.xkmxz.skyrail_on_call.block.CallSigns;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainEditing;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -25,7 +27,34 @@ public final class TrainEditorEntity extends BlockEntity {
 
     public void session(CompoundTag value) {
         session = value;
+        if (level instanceof ServerLevel server) {
+            TrainEditing.trackEditor(server, this);
+        }
         setChanged();
+    }
+
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        if (level instanceof ServerLevel server) {
+            TrainEditing.trackEditor(server, this);
+        }
+    }
+
+    @Override
+    public void setRemoved() {
+        if (level instanceof ServerLevel server) {
+            TrainEditing.untrackEditor(server, this);
+        }
+        super.setRemoved();
+    }
+
+    @Override
+    public void onChunkUnloaded() {
+        if (level instanceof ServerLevel server) {
+            TrainEditing.untrackEditor(server, this);
+        }
+        super.onChunkUnloaded();
     }
 
     @Override

@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.block;
 
 import com.mojang.serialization.MapCodec;
 import com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity;
+import com.xkmxz.skyrail_on_call.item.SkyrailItems;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainEditing;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -35,6 +36,7 @@ final class TrainEditorBlock extends Block implements EntityBlock {
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
                                                BlockHitResult hit) {
+        if (player.getOffhandItem().is(SkyrailItems.TRAIN_EXPANSION_TOOL.get())) return InteractionResult.PASS;
         if (level instanceof ServerLevel server && player instanceof ServerPlayer caller
             && level.getBlockEntity(pos) instanceof TrainEditorEntity editor) {
             TrainEditing.use(server, caller, editor);

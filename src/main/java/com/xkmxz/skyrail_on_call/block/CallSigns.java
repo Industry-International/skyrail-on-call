@@ -39,6 +39,7 @@ public final class CallSigns {
             .displayItems((parameters, output) -> {
                 output.accept(SkyrailItems.CALL_SIGN.get());
                 output.accept(SkyrailItems.TRAIN_EDITOR.get());
+                output.accept(SkyrailItems.TRAIN_EXPANSION_TOOL.get());
                 output.accept(SkyrailItems.TRAIN_REGISTER.get());
                 if (parameters.hasPermissions()) {
                     output.accept(SkyrailItems.TRAIN_REGISTRY_MANAGER.get());
