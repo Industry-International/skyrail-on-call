@@ -320,16 +320,19 @@ public final class TrainEditing {
             });
             var area = new Area(box, transform.offset, transform.rotateFacing(body.getAssemblyDirection()), bogeys, blocks);
             require(bogeys.contains(Long.toString(area.anchor.asLong())), "bogey_anchor", i + 1, area.anchor.toShortString());
-            for (BlockPos pos : blocks) {
+            int carriageNumber = i + 1;
+            for (var entry : body.getBlocks().entrySet()) {
+                BlockPos pos = transform.apply(entry.getKey());
                 checkPosition(level, pos);
                 if (!destinations.add(pos)) throw blocked("overlap", pos);
-                if (!level.getBlockState(pos).isAir()) throw blockObstruction(level, pos);
-                if (!level.getFluidState(pos).isEmpty()) throw blocked("fluid_obstruction", pos);
-                if (!level.getEntities((Entity) null, new AABB(pos), e -> !e.isSpectator()
-                        && !(e instanceof SuperGlueEntity)
-                        && !(e instanceof CarriageContraptionEntity carriageEntity
-                            && carriageEntity.getCarriage() != null
-                            && carriageEntity.getCarriage().train == train)).isEmpty()) throw blocked("entity_obstruction", pos);
+                try {
+                    var incoming = transform.apply(entry.getValue().state());
+                    checkDisassemblyBlock(level, train, carriageNumber, pos, incoming);
+                    if (!level.getFluidState(pos).isEmpty()) throw blocked("fluid_obstruction", pos);
+                    if (occupied(level, new AABB(pos), train)) throw blocked("entity_obstruction", pos);
+                } catch (EditException failure) {
+                    throw carriageFailure(carriageNumber, failure);
+                }
             }
             areas.add(area);
         }
@@ -365,6 +368,28 @@ public final class TrainEditing {
             TemporaryTrains.remove(train);
         });
         return message("lifted", train.name);
+    }
+
+    private static void checkDisassemblyBlock(ServerLevel level, Train train, int carriage, BlockPos pos,
+                                              BlockState incoming) {
+        BlockState existing = level.getBlockState(pos);
+        // Create places one block per cell and would replace an existing block even if the shapes are disjoint.
+        if (existing.getBlock() instanceof ITrackBlock || existing.getDestroySpeed(level, pos) < 0
+            || !existing.getCollisionShape(level, pos).isEmpty()) {
+            throw disassemblyBlockObstruction(level, train, carriage, pos, pos);
+        }
+        for (AABB shape : incoming.getCollisionShape(level, pos).toAabbs()) {
+            var obstruction = blockCollision(level, shape.move(pos.getX(), pos.getY(), pos.getZ()), Set.of(pos));
+            if (obstruction != null) throw disassemblyBlockObstruction(level, train, carriage, pos, obstruction);
+        }
+    }
+
+    private static EditException disassemblyBlockObstruction(ServerLevel level, Train train, int carriage,
+                                                              BlockPos target, BlockPos obstruction) {
+        LogUtils.getLogger().warn("Train disassembly blocked for {} ({}), carriage {}, in {}: block {} at ({}) obstructs placement at ({})",
+            train.name.getString(), train.id, carriage, level.dimension().location(),
+            blockId(level.getBlockState(obstruction)), obstruction.toShortString(), target.toShortString());
+        return blockObstruction(level, obstruction);
     }
 
     private static Component assemble(ServerLevel level, ServerPlayer player, TrainEditorEntity editor) {
@@ -422,7 +447,7 @@ public final class TrainEditing {
                 require(canCapture(level, pos, state), "invalid_block_type", blockId(state), pos.toShortString());
                 Integer previous = captured.putIfAbsent(pos, i + 1);
                 if (previous != null) throw carriageCollision(i + 1, previous, pos.below(LIFT));
-                if (occupied(level, new AABB(pos))) throw carriageFailure(i + 1, blocked("entity_obstruction", pos));
+                if (occupied(level, new AABB(pos), null)) throw carriageFailure(i + 1, blocked("entity_obstruction", pos));
                 positions.add(pos);
             }
             carriageBlocks.add(positions);
@@ -435,9 +460,9 @@ public final class TrainEditing {
                 for (AABB shape : state.getCollisionShape(level, pos).toAabbs()) {
                     AABB atTrack = shape.move(pos.getX(), pos.getY() - LIFT, pos.getZ());
                     try {
-                        BlockPos obstruction = obstructionAfterAssembly(level, atTrack, captured.keySet());
+                        BlockPos obstruction = blockCollision(level, atTrack, captured.keySet());
                         if (obstruction != null) throw blockObstruction(level, obstruction);
-                        if (occupied(level, atTrack)) throw blocked("entity_obstruction", pos.below(LIFT));
+                        if (occupied(level, atTrack, null)) throw blocked("entity_obstruction", pos.below(LIFT));
                     } catch (EditException failure) {
                         throw carriageFailure(carriage, failure);
                     }
@@ -515,11 +540,11 @@ public final class TrainEditing {
             .mapToDouble(entity -> entity.getBoundingBox().distanceToSqr(center)).min().orElse(Double.POSITIVE_INFINITY);
     }
 
-    private static BlockPos obstructionAfterAssembly(ServerLevel level, AABB target, Set<BlockPos> captured) {
+    private static BlockPos blockCollision(ServerLevel level, AABB target, Set<BlockPos> ignored) {
         var targetShape = Shapes.create(target);
         for (BlockPos pos : BlockPos.betweenClosed(BlockPos.containing(target.minX, target.minY, target.minZ).offset(-1, -1, -1),
             BlockPos.containing(target.maxX, target.maxY, target.maxZ).offset(1, 1, 1))) {
-            if (captured.contains(pos)) continue;
+            if (ignored.contains(pos)) continue;
             if (!level.hasChunkAt(pos)) throw blocked("chunk_unloaded", pos.immutable());
             var shape = level.getBlockState(pos).getCollisionShape(level, pos).move(pos.getX(), pos.getY(), pos.getZ());
             if (Shapes.joinIsNotEmpty(shape, targetShape, BooleanOp.AND)) return pos.immutable();
@@ -557,9 +582,43 @@ public final class TrainEditing {
         return new EditException(message("carriage_obstruction", carriage, failure.message), failure.position, carriage);
     }
 
-    private static boolean occupied(ServerLevel level, AABB bounds) {
-        return !level.getEntities((Entity) null, bounds, e -> !e.isSpectator()
-            && !(e instanceof SuperGlueEntity)).isEmpty();
+    private static boolean occupied(ServerLevel level, AABB bounds, Train ignoredTrain) {
+        for (Entity entity : level.getEntities((Entity) null, bounds, e -> !e.isSpectator()
+            && !(e instanceof SuperGlueEntity))) {
+            if (!(entity instanceof CarriageContraptionEntity carriage)) return true;
+            if (ignoredTrain != null && carriage.getCarriage() != null
+                && carriage.getCarriage().train == ignoredTrain) continue;
+            if (carriageIntersects(carriage, bounds)) return true;
+        }
+        return false;
+    }
+
+    private static boolean carriageIntersects(CarriageContraptionEntity entity, AABB bounds) {
+        var contraption = entity.getContraption();
+        if (contraption == null || contraption.getContraptionWorld() == null) return true;
+        var localBounds = transformBounds(bounds, point -> entity.toLocalVector(point, 1, false));
+        for (var info : contraption.getBlocks().values()) {
+            var pos = info.pos();
+            if (!new AABB(pos).inflate(1).intersects(localBounds)) continue;
+            for (AABB shape : info.state().getCollisionShape(contraption.getContraptionWorld(), pos).toAabbs()) {
+                var localShape = shape.move(pos.getX(), pos.getY(), pos.getZ());
+                if (!localShape.intersects(localBounds)) continue;
+                var worldShape = transformBounds(localShape, point -> entity.toGlobalVector(point, 1, false));
+                if (worldShape.deflate(1e-7).intersects(bounds)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static AABB transformBounds(AABB bounds, java.util.function.UnaryOperator<Vec3> transform) {
+        var first = transform.apply(new Vec3(bounds.minX, bounds.minY, bounds.minZ));
+        var result = new AABB(first, first);
+        for (int corner = 1; corner < 8; corner++) {
+            var point = transform.apply(new Vec3((corner & 1) == 0 ? bounds.minX : bounds.maxX,
+                (corner & 2) == 0 ? bounds.minY : bounds.maxY, (corner & 4) == 0 ? bounds.minZ : bounds.maxZ));
+            result = result.minmax(new AABB(point, point));
+        }
+        return result;
     }
 
     private static void checkPosition(ServerLevel level, BlockPos pos) {
