@@ -4,6 +4,7 @@ import com.xkmxz.skyrail_on_call.client.screen.ClaimGui.MetalButton;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.client.config.ClientConfig;
 import com.xkmxz.skyrail_on_call.config.TrainGeneration;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import com.mojang.logging.LogUtils;
@@ -33,7 +34,7 @@ import org.slf4j.Logger;
 public final class ModConfigScreen extends ConfigScreen {
     enum Page {
         OVERVIEW("overview"), RUN("run"), GENERATION("generation"), CLAIM("claim"),
-        NAMES("names"), STATIONS("station_names"), ASSETS("assets"), TEMPLATES("template_editor"), KEYS("keys");
+        NAMES("names"), STATIONS("station_names"), ASSETS("assets"), TEMPLATES("template_editor"), KEYS("keys"), COMPATIBILITY("compatibility");
 
         final String key;
         Page(String key) { this.key = key; }
@@ -123,6 +124,10 @@ public final class ModConfigScreen extends ConfigScreen {
 
     @Override
     public void onClose() {
+        if (page == Page.COMPATIBILITY) {
+            select(Page.OVERVIEW);
+            return;
+        }
         game().setScreen(parent);
     }
 
@@ -154,6 +159,7 @@ public final class ModConfigScreen extends ConfigScreen {
                 else templates.layout();
             }
             case KEYS -> keys();
+            case COMPATIBILITY -> compatibility();
         }
     }
 
@@ -280,19 +286,108 @@ public final class ModConfigScreen extends ConfigScreen {
 
     private void overview() {
         heading(label("overview"), label("overview_hint"));
-        for (int i = 1; i < Page.values().length; i++) {
+        for (int i = 1; i < Page.COMPATIBILITY.ordinal(); i++) {
             Page target = Page.values()[i];
             int px = left + (i - 1) % 2 * 162;
-            int py = body + (i - 1) / 2 * 42;
-            addRenderableWidget(new ConfigButton(px, py, 158, 39, label(target.key), CARD, () -> select(target), false));
-            row(px, py, 158, 39, CARD);
+            int py = body + (i - 1) / 2 * 38;
+            card(px, py, 158, 36, label(target.key), () -> select(target));
             caption(label(target.key), px + 7, py + 5, 138, TEXT);
             caption(Component.literal("›"), px + 145, py + 5, 9, AMBER);
             caption(label(target.key + "_summary"), px + 7, py + 16, 144, MUTED);
             caption(label(target.key + "_source"), px + 7, py + 27, 144, AMBER);
         }
+        card(left, 227, right - left, 17, label("compatibility"), () -> select(Page.COMPATIBILITY));
+        caption(label("compatibility"), left + 7, 232, 150, TEXT);
+        caption(Component.literal("›"), right - 12, 232, 9, AMBER);
         footerNote(label("config_path"));
         back(this::onClose);
+    }
+
+    private void compatibility() {
+        heading(label("compatibility"), label("compatibility_hint"));
+        caption(label("compatibility_client"), left + 1, 72, 160, AMBER);
+        row(left, 86, right - left, 34, CARD);
+        caption(label("modern_ui_navigation"), left + 7, 90, 220, TEXT);
+        boolean modernAvailable = ModernNavigationText.available();
+        caption(label(modernAvailable ? "modern_ui_navigation_hint"
+            : ModernNavigationText.installed() ? "modern_ui_text_disabled" : "modern_ui_missing"),
+            left + 7, 104, 220, modernAvailable ? MUTED : 0xFFD9A090);
+        compatibilitySwitch(95, "toggle_off", "toggle_on", ClientConfig.modernUiNavigationText(), modernAvailable,
+            ClientConfig::setModernUiNavigationText);
+
+        row(left, 124, right - left, 32, CARD);
+        caption(label("ldlib2_navigation"), left + 7, 128, 220, TEXT);
+        var availability = NavigationSearch.availability();
+        boolean ldlibAvailable = availability == NavigationSearch.Availability.AVAILABLE;
+        boolean auto = ClientConfig.ldlib2NavigationControls();
+        caption(label(switch (availability) {
+            case MISSING -> "ldlib2_missing";
+            case UNSUPPORTED -> "ldlib2_unsupported";
+            case AVAILABLE -> auto ? "ldlib2_enhanced" : "ldlib2_manual";
+        }), left + 7, 142, 220, ldlibAvailable ? MUTED : 0xFFD9A090);
+        compatibilitySwitch(132, "ldlib2_vanilla", "ldlib2_auto", auto, ldlibAvailable,
+            ClientConfig::setLdlib2NavigationControls, true);
+
+        caption(label("compatibility_server"), left + 1, 164, 160, AMBER);
+        caption(editable() ? Component.literal("common.toml") : label("compatibility_server_managed"),
+            365, 164, 51, MUTED);
+        row(left, 177, right - left, 31, CARD);
+        caption(label("block_disassembly"), left + 7, 182, 185, TEXT);
+        caption(label("block_disassembly_hint"), left + 7, 195, 185, MUTED);
+        button(293, 185, 91, label(editable() ? blockSummonedTrainDisassembly ? "toggle_on" : "toggle_off"
+            : "compatibility_unreadable"), editable() && blockSummonedTrainDisassembly ? AMBER : METAL, () -> {
+                blockSummonedTrainDisassembly = !blockSummonedTrainDisassembly;
+                redraw();
+            }).active = editable();
+
+        row(left, 212, right - left, 29, CARD);
+        caption(label("station_mode"), left + 7, 222, 150, TEXT);
+        button(260, 219, 150, label(editable() ? "station_mode_" + stationMode.name()
+            : "compatibility_unreadable"), METAL, () -> {
+                var modes = Config.StationMode.values();
+                stationMode = modes[(stationMode.ordinal() + 1) % modes.length];
+                redraw();
+            }).active = editable();
+        footerNote(label("compatibility_immediate"));
+        if (editable()) {
+            button(325, footer(), 47, label("back"), METAL, () -> select(Page.OVERVIEW));
+            button(375, footer(), 47, label("apply"), AMBER, this::saveCompatibility);
+        } else back(() -> select(Page.OVERVIEW));
+    }
+
+    private void compatibilitySwitch(int y, String off, String on, boolean enabled, boolean available,
+                                     Consumer<Boolean> change) {
+        compatibilitySwitch(y, off, on, enabled, available, change, false);
+    }
+
+    private void compatibilitySwitch(int y, String off, String on, boolean enabled, boolean available,
+                                     Consumer<Boolean> change, boolean autoFirst) {
+        for (int index = 0; index < 2; index++) {
+            boolean target = autoFirst ? index == 0 : index == 1;
+            button(326 + index * 41, y, 40, label(target ? on : off),
+                available && enabled == target ? AMBER : METAL, () -> {
+                    change.accept(target);
+                    redraw();
+                }).active = available;
+        }
+    }
+
+    private void saveCompatibility() {
+        if (!editable()) return;
+        var mode = stationMode;
+        boolean block = blockSummonedTrainDisassembly;
+        var minecraft = game();
+        var server = minecraft.getSingleplayerServer();
+        Runnable save = () -> {
+            try {
+                Config.saveCompatibility(mode, block);
+                minecraft.execute(() -> message(label("saved")));
+            } catch (RuntimeException error) {
+                minecraft.execute(() -> message(label("save_failed")));
+            }
+        };
+        if (server != null) server.execute(save);
+        else save.run();
     }
 
     private void run() {
@@ -300,30 +395,8 @@ public final class ModConfigScreen extends ConfigScreen {
         setting(73, 31, "timeout", "seconds", timeout, value -> timeout = value);
         setting(108, 31, "speed", "blocks_per_second", speed, value -> speed = value);
         setting(143, 31, "stop", "seconds", stop, value -> stop = value);
-        row(left, 178, right - left, 31, CARD);
-        caption(label("block_disassembly"), left + 7, 184, 185, TEXT);
-        caption(label("block_disassembly_hint"), left + 7, 197, 185, MUTED);
-        if (editable()) {
-            button(293, 186, 91, label(blockSummonedTrainDisassembly ? "toggle_on" : "toggle_off"),
-                blockSummonedTrainDisassembly ? AMBER : METAL, () -> {
-                    blockSummonedTrainDisassembly = !blockSummonedTrainDisassembly;
-                    redraw();
-                }).describe(label("block_disassembly"));
-        } else {
-            button(293, 186, 91, Component.literal("—"), CARD, () -> {}).active = false;
-        }
-        if (editable()) {
-            row(left, 214, right - left, 29, CARD);
-            caption(label("station_mode"), left + 7, 225, 150, TEXT);
-            button(260, 221, 150, label("station_mode_" + stationMode.name()), METAL, () -> {
-                var modes = Config.StationMode.values();
-                stationMode = modes[(stationMode.ordinal() + 1) % modes.length];
-                redraw();
-            });
-        } else notice(214, label("unavailable_values"), label("server_hint"));
         commonActions();
     }
-
     private void claim() {
         heading(label("claim"), label("claim_hint"));
         setting(73, 36, "limit", "trains", limit, value -> limit = value);
@@ -391,8 +464,8 @@ public final class ModConfigScreen extends ConfigScreen {
                 message(label("invalid_values"));
                 return;
             }
-            var next = new Config.Settings(empty, max, dwell, cap, resource, count, generationDraft(), stationMode,
-                blockSummonedTrainDisassembly);
+            var next = new Config.Settings(empty, max, dwell, cap, resource, count, generationDraft(),
+                Config.stationMode(), !Config.allowStandardStationDisassembly());
             Minecraft minecraft = game();
             var server = minecraft.getSingleplayerServer();
             if (server != null) {

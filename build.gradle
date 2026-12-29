@@ -94,12 +94,12 @@ configurations {
     }
 }
 
-// Create 运行时由 NeoForge 加载内嵌库，编译时由 Gradle 解包。
+// 运行时由 NeoForge 加载模组内嵌库，编译时由 Gradle 解包。
 def extractNestedCompileLibraries = tasks.register('extractNestedCompileLibraries', Sync) {
     from(configurations.nestedCompileDistributions.elements.map { artifacts ->
         artifacts.collect { zipTree(it.asFile) }
     }) {
-        include 'META-INF/jarjar/Registrate-*.jar', 'META-INF/jarjar/ponder-*.jar', 'META-INF/jarjar/flywheel-neoforge-*.jar'
+        include 'META-INF/jarjar/Registrate-*.jar', 'META-INF/jarjar/ponder-*.jar', 'META-INF/jarjar/flywheel-neoforge-*.jar', 'META-INF/jarjar/taffy-*.jar', 'META-INF/jarjar/yoga-*.jar'
         eachFile { path = name }
         includeEmptyDirs = false
     }
@@ -148,6 +148,22 @@ dependencies {
 
     runtimeOnly 'maven.modrinth:xaeros-minimap:Q1tuMQBB' // 26.5.0
     runtimeOnly 'maven.modrinth:xaeros-world-map:9Ckiihkz' // 1.46.0
+    def ldlib2 = 'maven.modrinth:ldlib:Wb3n7vF2' // 2.2.53
+    compileOnly ldlib2
+    def ldlib2RuntimeVersion = providers.gradleProperty('ldlib2RuntimeVersion').orElse('Wb3n7vF2')
+    if (!providers.gradleProperty('withoutLdlib2').isPresent()) {
+        devClientRuntimeOnly "maven.modrinth:ldlib:${ldlib2RuntimeVersion.get()}"
+    }
+    add('nestedCompileDistributions', ldlib2)
+    compileOnly files(
+        extractNestedCompileLibraries.map { new File(it.destinationDir, 'taffy-1.1.5.jar') },
+        extractNestedCompileLibraries.map { new File(it.destinationDir, 'yoga-1.0.0.jar') }
+    )
+    def modernUi = 'maven.modrinth:modern-ui:eMf1VSQd' // 3.13.0.1
+    compileOnly modernUi
+    if (!providers.gradleProperty('withoutModernUi').isPresent()) {
+        devClientRuntimeOnly modernUi
+    }
     devClientRuntimeOnly 'maven.modrinth:imblocker-original:gom4UX66' // 5.5.4
     devClientRuntimeOnly 'maven.modrinth:mcpfabric:ZIeJL3fu' // 1.2.0
 }

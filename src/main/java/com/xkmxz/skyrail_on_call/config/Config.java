@@ -98,6 +98,12 @@ public final class Config {
         return SPEC.isLoaded();
     }
 
+    public static void saveCompatibility(StationMode mode, boolean blockSummonedTrainDisassembly) {
+        STATION_MODE.set(mode);
+        ALLOW_STANDARD_STATION_DISASSEMBLY.set(!blockSummonedTrainDisassembly);
+        SPEC.save();
+    }
+
     public static void save(Settings settings) {
         EMPTY_TIMEOUT_SECONDS.set(settings.emptySeconds());
         MAX_CRUISE_SPEED.set(settings.maxSpeed());

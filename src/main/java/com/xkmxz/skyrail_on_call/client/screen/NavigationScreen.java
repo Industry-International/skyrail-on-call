@@ -12,6 +12,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.BlockPos;
@@ -22,8 +23,9 @@ import net.minecraft.world.entity.player.Inventory;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
-    private static final int MAP_WIDTH = 282;
-    private static final int MAP_HEIGHT = 198;
+    private static final int MAP_WIDTH = 572;
+    private static final int MAP_HEIGHT = 401;
+    private static final double MAP_DRAG_THRESHOLD = 6;
     private static final ResourceLocation MAP_BACKGROUND =
         ResourceLocation.fromNamespaceAndPath("skyrail_on_call", "textures/gui/navigation_background.png");
     private static final int GOLD = 0xFFF1C46D;
@@ -36,17 +38,18 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private final List<CompoundTag> stations = new ArrayList<>();
     private EditBox search;
     private EditBox rename;
-    private MetalButton primary;
-    private MetalButton call;
-    private MetalButton coordinateTab;
-    private MetalButton saveName;
-    private MetalButton back;
-    private MetalButton fit;
-    private MetalButton plus;
-    private MetalButton minus;
+    private NavigationButton primary;
+    private Button call;
+    private Button coordinateTab;
+    private Button saveName;
+    private NavigationSearch enhancedSearch;
+    private String searchText = "";
     private CompoundTag previous;
     private boolean coordinates;
+    private boolean mapPressed;
     private boolean dragging;
+    private double mapPressX;
+    private double mapPressY;
     private boolean fitted;
     private double centerX;
     private double centerZ;
@@ -60,33 +63,45 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     NavigationScreen(NavigationMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
-        imageWidth = 424;
-        imageHeight = 263;
+        imageWidth = 864;
+        imageHeight = 546;
     }
 
     @Override
     protected void init() {
         NavigationMapCache.get().update(minecraft);
         super.init();
-        guiScale = Math.min(2f, Math.min((width - 12f) / imageWidth, (height - 12f) / imageHeight));
+        guiScale = Math.min(Math.max(1, width - 12f) / imageWidth, Math.max(1, height - 12f) / imageHeight);
         guiX = (width - guiScale * imageWidth) / 2;
         guiY = (height - guiScale * imageHeight) / 2;
         leftPos = 0;
         topPos = 0;
-        search = edit(14, 45, 117, "search", 64);
-        search.setResponder(value -> stations(menu.snapshot()));
-        rename = edit(301, 174, 110, "rename", 64);
-        for (int i = 0; i < axes.length; i++) {
-            axes[i] = edit(300 + i * 39, 109, 37, new String[]{"X", "Y", "Z"}[i], 9);
-            axes[i].setFilter(value -> value.matches("-?[0-9]*"));
+        mapPressed = false;
+        dragging = false;
+        if (enhancedSearch != null) enhancedSearch.remove();
+        var renameText = rename == null ? "" : rename.getValue();
+        enhancedSearch = NavigationSearch.create(this, minecraft.player, imageWidth, imageHeight,
+            34, 95, 174, caption("search"), searchText, this::updateSearch);
+        search = enhancedSearch == null ? edit(34, 95, 174, "search", 64) : null;
+        if (search != null) {
+            search.setValue(searchText);
+            search.setResponder(this::updateSearch);
+        } else addWidget(enhancedSearch);
+        rename = edit(620, 350, 208, "rename", 64);
+        rename.setValue(renameText);
+                for (int i = 0; i < axes.length; i++) {
+            var coordinateText = axes[i] == null ? "" : axes[i].getValue();
+            axes[i] = edit(620 + i * 70, 190, 66, new String[]{"X", "Y", "Z"}[i], 9);
+            axes[i].setFilter(value -> value.matches("-?[0-9]{0,8}"));
+            axes[i].setValue(coordinateText);
             axes[i].setResponder(value -> {
                 coordinateRevision++;
                 localFeedback = null;
             });
         }
-        primary = button(301, 213, 110, "start", AMBER, this::primary);
-        call = button(301, 192, 110, "call", METAL, () -> send(Action.CALL));
-        coordinateTab = button(308, 12, 83, "coordinates", METAL, () -> {
+        primary = button(620, 425, 208, 40, "start", AMBER, this::primary);
+        call = button(620, 377, 208, 27, "call", METAL, () -> send(Action.CALL));
+        coordinateTab = button(650, 25, 130, 32, "coordinates", METAL, () -> {
             coordinates = !coordinates;
             coordinateRevision++;
             localFeedback = null;
@@ -98,34 +113,86 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             }
             updateControls();
         });
-        saveName = button(301, 154, 110, "rename", METAL, () -> {
+        saveName = button(620, 313, 208, 32, "rename", METAL, () -> {
             var data = new CompoundTag();
             data.putString("Name", rename.getValue());
             send(Action.RENAME, data);
             rename.setValue("");
         });
-        back = button(10, 239, 45, "back", METAL, () -> {
+        button(20, 497, 58, 32, "back", METAL, () -> {
             if (menu.mode == NavigationMenu.Mode.SIGN) onClose();
             else send(Action.BACK);
         });
-        fit = button(254, 208, 33, "fit", WELL, () -> fit(menu.snapshot()));
-        plus = button(264, 171, 23, "+", WELL, () -> zoom(1.35, mapX() + MAP_WIDTH / 2d, mapY() + MAP_HEIGHT / 2d));
-        minus = button(264, 189, 23, "−", WELL, () -> zoom(1 / 1.35, mapX() + MAP_WIDTH / 2d, mapY() + MAP_HEIGHT / 2d));
+        button(535, 422, 46, 28, "fit", WELL, () -> fit(menu.snapshot()));
+        button(541, 352, 34, 30, "+", WELL, () -> zoom(1.35, mapX() + MAP_WIDTH / 2d, mapY() + MAP_HEIGHT / 2d));
+        button(541, 383, 34, 30, "−", WELL, () -> zoom(1 / 1.35, mapX() + MAP_WIDTH / 2d, mapY() + MAP_HEIGHT / 2d));
         stations(menu.snapshot());
         updateControls();
     }
 
-    private EditBox edit(int x, int y, int w, String key, int max) {
-        var field = new EditBox(font, leftPos + x, topPos + y, w, 14, caption(key));
+    private void updateSearch(String value) {
+        searchText = value;
+        stations(menu.snapshot());
+    }
+
+    private EditBox edit(int x, int y, int fieldWidth, String key, int max) {
+        var field = new EditBox(font, x + 12, y + 11, fieldWidth - 20, 14, caption(key)) {
+            @Override
+            public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partial) {
+                bevel(g, x, y, fieldWidth, 32, isFocused() ? 0xFF987743 : 0xFF716E5D,
+                    0xFFF5EFDD, 0xFFF5EFDD, 1);
+                super.renderWidget(g, mouseX, mouseY, partial);
+            }
+
+            @Override
+            public boolean isMouseOver(double mouseX, double mouseY) {
+                return visible && mouseX >= x && mouseX < x + fieldWidth && mouseY >= y && mouseY < y + 32;
+            }
+
+            @Override
+            protected boolean clicked(double mouseX, double mouseY) {
+                return active && isMouseOver(mouseX, mouseY);
+            }
+        };
+        field.setBordered(false);
         field.setMaxLength(max);
         field.setHint(caption(key));
+        field.setTextColor(0xFF565747);
         return addRenderableWidget(field);
     }
 
-    private MetalButton button(int x, int y, int w, String key, int color, Runnable action) {
-        return addRenderableWidget(new MetalButton(leftPos + x, topPos + y, w, 16, caption(key), color, action));
+    private NavigationButton button(int x, int y, int width, int height, String key, int color, Runnable action) {
+        return addRenderableWidget(new NavigationButton(x, y, width, height, caption(key), color == AMBER, action));
     }
 
+    private final class NavigationButton extends Button {
+        private boolean gold;
+
+        private NavigationButton(int x, int y, int width, int height, Component title, boolean gold, Runnable action) {
+            super(x, y, width, height, title, button -> action.run(), DEFAULT_NARRATION);
+            this.gold = gold;
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partial) {
+            boolean highlighted = isHoveredOrFocused() && active;
+            int face = !active ? 0xFF38352E : gold ? (highlighted ? 0xFFF1C879 : 0xFFE7BA67)
+                : (highlighted ? 0xFF555044 : 0xFF444138);
+            bevel(g, getX(), getY(), getWidth(), getHeight(), gold ? 0xFF775934 : 0xFF14130F,
+                face, gold && active ? 0xFFF3D491 : 0xFF676156, 2);
+            String title = getMessage().getString();
+            int textWidth = Math.round(font.width(title) * 14 / 9f);
+            label(g, getMessage(), getX() + Math.max(5, (getWidth() - textWidth) / 2),
+                getY() + (getHeight() - 14) / 2, 14, getWidth() - 10,
+                !active ? 0xFFA69E8C : gold ? 0xFF171511 : 0xFFF2E9D7);
+        }
+    }
+
+    static void bevel(GuiGraphics g, int x, int y, int width, int height, int border, int face, int top, int inset) {
+        g.fill(x, y, x + width, y + height, border);
+        g.fill(x + inset, y + inset, x + width - inset, y + height - inset, face);
+        g.fill(x + inset, y + inset, x + width - inset, y + inset + 1, top);
+    }
     private static Component caption(String key, Object... args) {
         return key.length() == 1 ? Component.literal(key) : Component.translatable("skyrail_on_call.nav." + key, args);
     }
@@ -138,7 +205,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     private void stations(CompoundTag state) {
         stations.clear();
-        var query = search.getValue().toLowerCase(Locale.ROOT).strip();
+        var query = searchText.toLowerCase(Locale.ROOT).strip();
         for (var tag : state.getList("Stations", 10)) {
             var station = (CompoundTag) tag;
             if (!station.getString("Dimension").equals(state.getString("Dimension"))) continue;
@@ -152,17 +219,18 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         var state = menu.snapshot();
         boolean active = state.getBoolean("Active");
         boolean sign = menu.mode == NavigationMenu.Mode.SIGN;
-        search.setVisible(!coordinates);
-        for (var axis : axes) axis.setVisible(coordinates && !active);
+        if (search != null) search.visible = !coordinates;
+        if (enhancedSearch != null) enhancedSearch.setVisible(!coordinates);
+        for (var axis : axes) axis.visible = coordinates && !active;
         call.visible = sign && !active;
-        rename.setVisible(sign && !active && state.getBoolean("Rename") && !state.contains("Target"));
-        saveName.visible = rename.isVisible();
+        rename.visible = sign && !active && state.getBoolean("Rename") && !state.contains("Target");
+        saveName.visible = rename.visible;
         saveName.active = !rename.getValue().isBlank();
         coordinateTab.visible = menu.coordinatesAllowed() && !active;
         coordinateTab.setMessage(caption(coordinates ? "title" : "coordinates"));
         primary.setMessage(caption(active ? "cancel" : coordinates && !coordinatesReady(state) ? "check"
             : sign ? "call_to" : "start"));
-        primary.color = active ? WELL : AMBER;
+        primary.gold = !active;
         primary.active = active || coordinates || state.getBoolean("Ready") && state.contains("Selected");
     }
 
@@ -252,8 +320,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         tracks = lines;
     }
 
-    private int mapX() { return leftPos + 9; }
-    private int mapY() { return topPos + 39; }
+    private int mapX() { return 20; }
+    private int mapY() { return 81; }
     private int px(double x) { return (int) Math.round(mapX() + MAP_WIDTH / 2d + (x - centerX) * scale); }
     private int py(double z) { return (int) Math.round(mapY() + MAP_HEIGHT / 2d + (z - centerZ) * scale); }
 
@@ -287,52 +355,67 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     @Override
     protected void renderBg(GuiGraphics g, float partial, int mouseX, int mouseY) {
         var state = visibleState();
-        int x = leftPos, y = topPos;
-        panel(g, x, y, imageWidth, imageHeight, 0xFF171511, false);
-        panel(g, x + 9, y + 9, 406, 23, 0xFFD0A25D, false);
-        text(g, font, caption("title"), x + 16, y + 17, 90, INK);
-        text(g, font, component(state, state.contains("Source") ? "Source" : "Train"), x + 108, y + 17, 190, INK);
-        text(g, font, Component.literal("Esc"), x + 395, y + 17, 19, INK);
-        renderMap(g, state);
-        panel(g, x + 296, y + 39, 119, 198, 0xFF282620, true);
+        g.fill(0, 0, imageWidth, imageHeight, 0xFF171511);
+        g.fill(10, 10, 854, 12, 0xFFE8E3D5);
+        g.fill(10, 12, 12, 533, 0xFFBAB9B0);
+        g.fill(852, 12, 854, 533, 0xFF77746A);
+        g.fill(10, 533, 854, 535, 0xFF77746A);
+        g.fill(20, 20, 844, 63, 0xFFD0A25D);
+        g.fill(20, 20, 844, 22, 0xFFF0CC8A);
         boolean active = state.getBoolean("Active");
-        boolean selected = state.contains("Target");
-        text(g, font, caption(active ? "journey" : coordinates ? "coordinates" : "review"), x + 302, y + 48, 109, GOLD);
-        var destination = destination(state);
-        if (selected) {
-            text(g, font, destination, x + 302, y + 64, 108, TEXT);
+        label(g, caption("title"), 34, 29, 19, 122, 0xFF171511);
+        label(g, component(state, state.contains("Source") ? "Source" : "Train"), 164, 33, 13, 460, 0xFF4D3823);
+        label(g, Component.literal("Esc"), 798, 32, 15, 42, 0xFF171511);
+        renderMap(g, state);
+        g.fill(604, 81, 844, 482, 0xFF666255);
+        g.fill(606, 83, 842, 480, 0xFF282620);
+        g.fill(620, 189, 828, 190, 0xFF5C5548);
+        g.fill(620, 404, 828, 405, 0xFF5C5548);
+        label(g, caption(active ? "journey" : coordinates ? "coordinates" : "review"),
+            620, 96, 14, 208, 0xFFE6BC6B);
+        if (state.contains("Target")) {
+            label(g, destination(state), 620, 123, 26, 208, 0xFFF2E9D7);
             var point = BlockPos.of(state.getLong("Target"));
-            text(g, font, Component.literal(point.toShortString()), x + 302, y + 80, 108, MUTED);
+            label(g, Component.literal("X  " + point.getX() + "   Y  " + point.getY() + "   Z  " + point.getZ()),
+                620, 162, 12, 208, 0xFFC0B6A0);
         } else {
-            text(g, font, caption(coordinates ? "input" : "choose"), x + 302, y + 65, 108, MUTED);
+            label(g, caption(coordinates ? "input" : "choose"), 620, 123, 16, 208, 0xFFC0B6A0);
         }
-        if (localFeedback != null || state.contains("Phase") || state.contains("Feedback")) {
-            var feedback = localFeedback != null && !state.contains("Phase") ? localFeedback
-                : state.contains("Failure") ? component(state, "Failure")
-                : state.contains("Phase") ? caption(state.getString("Phase")) : component(state, "Feedback");
-            int lineY = coordinates && !active ? 129 : 96;
-            for (var line : font.split(feedback, 106)) {
-                if (lineY > (coordinates && !active ? 144 : 116)) break;
-                g.drawString(font, line, x + 302, y + lineY, state.contains("Failure") || state.getString("Phase").equals("interrupted") ? 0xFFE49F90 : TEXT, false);
-                lineY += 10;
-            }
+        var feedback = localFeedback != null && !state.contains("Phase") ? localFeedback
+            : state.contains("Failure") ? component(state, "Failure")
+            : state.contains("Phase") ? caption(state.getString("Phase")) : component(state, "Feedback");
+        label(g, feedback, 620, 228, 16, 208,
+            state.contains("Failure") || !state.getBoolean("Ready") && !active ? 0xFFE49F90 : 0xFFB1D18D);
+        if (state.contains("Source") && !active) {
+            label(g, component(state, "Source"), 620, 266, 14, 208, 0xFFF2E9D7);
         }
         if (state.contains("Parking")) {
             var parking = BlockPos.of(state.getLong("Parking"));
             double distance = state.getDouble("Distance");
-            int detailY = coordinates && !active ? 155 : 127;
-            text(g, font, caption("parking"), x + 302, y + detailY, 108, MUTED);
-            text(g, font, Component.literal(parking.toShortString()), x + 302, y + detailY + 12, 108, TEXT);
-            text(g, font, caption("distance", (int) Math.round(distance)), x + 302, y + detailY + 27, 108, TEXT);
+            label(g, caption("parking").copy().append("  " + parking.toShortString()), 620, 292, 13, 208, 0xFFC0B6A0);
+            label(g, caption("distance", (int) Math.round(distance)), 620, 328, 13, 208, 0xFFF2E9D7);
             if (active && state.contains("Remaining")) {
-                text(g, font, caption("next", destination), x + 302, y + 173, 108, TEXT);
-                g.fill(x + 302, y + 192, x + 409, y + 195, 0xFF554D3C);
-                int done = (int) (107 * progress(state));
-                g.fill(x + 302, y + 192, x + 302 + done, y + 195, GREEN);
+                label(g, caption("next", destination(state)), 620, 266, 14, 208, 0xFFF2E9D7);
+                g.fill(620, 355, 828, 361, 0xFF514A3E);
+                g.fill(620, 355, 620 + (int) (208 * progress(state)), 361, 0xFFA5BF80);
             }
         }
-        text(g, font, caption("map_hint"), x + 65, y + 244, 224, MUTED);
-        text(g, font, caption("legend"), x + 300, y + 244, 110, MUTED);
+        g.fill(20, 493, 844, 494, 0xFF5C5548);
+        label(g, caption("map_hint"), 91, 505, 12, 470, 0xFFC0B6A0);
+        label(g, caption("legend"), 594, 505, 12, 250, 0xFFC0B6A0);
+    }
+
+    private void label(GuiGraphics g, Component text, int x, int y, int size, int width, int color) {
+        float factor = size / 9f;
+        g.pose().pushPose();
+        g.pose().translate(x, y, 0);
+        g.pose().scale(factor, factor, 1);
+        int room = (int) (width / factor);
+        var line = font.width(text) <= room ? text.getVisualOrderText()
+            : Component.literal(font.plainSubstrByWidth(text.getString(), Math.max(0, room - font.width("…"))) + "…")
+                .getVisualOrderText();
+        ModernNavigationText.draw(g, font, line, color);
+        g.pose().popPose();
     }
 
     private Component destination(CompoundTag state) {
@@ -351,7 +434,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             (int) (guiX + (x + MAP_WIDTH) * guiScale), (int) (guiY + (y + MAP_HEIGHT) * guiScale));
         boolean localDimension = minecraft.level != null
             && minecraft.level.dimension().location().toString().equals(state.getString("Dimension"));
-        g.blit(MAP_BACKGROUND, x, y, 0, 0, MAP_WIDTH, MAP_HEIGHT, MAP_WIDTH, MAP_HEIGHT);
+        g.blit(MAP_BACKGROUND, x, y, MAP_WIDTH, MAP_HEIGHT, 0, 0, 282, 198, 282, 198);
         if (localDimension) {
             var terrain = NavigationMapCache.get().texture(minecraft, centerX, centerZ, scale, MAP_WIDTH, MAP_HEIGHT);
             if (terrain != null) {
@@ -360,7 +443,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                 g.blit(terrain, x, y, 0, 0, MAP_WIDTH, MAP_HEIGHT, MAP_WIDTH, MAP_HEIGHT);
                 RenderSystem.disableBlend();
             }
-            for (var track : tracks) line(g, px(track.ax), py(track.az), px(track.bx), py(track.bz), 1, 0xFFA2A296);
+            for (var track : tracks) line(g, px(track.ax), py(track.az), px(track.bx), py(track.bz), 5, 0xFF848675);
         }
         long[] route = state.getLongArray("Route");
         drawRoute(g, route, state);
@@ -380,22 +463,41 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             g.fill(vx - 4, vy - 4, vx + 5, vy + 5, MAP_INK);
             g.fill(vx - 2, vy - 2, vx + 3, vy + 2, 0xFFFFE8A4);
         }
-        int blocks = Math.max(1, (int) Math.round(32 / scale));
-        g.fill(x + 6, y + 181, x + 86, y + 195, 0xFFF1EBD7);
-        g.fill(x + 10, y + 190, x + 42, y + 191, MAP_INK);
-        text(g, font, caption("scale", blocks), x + 46, y + 184, 68, MAP_INK);
+        int blocks = Math.max(1, (int) Math.round(35 / scale));
+        g.fill(x + 14, y + 367, x + 118, y + 390, 0xFFF5EFDD);
+        g.fill(x + 22, y + 382, x + 57, y + 384, 0xFF43483D);
+        label(g, caption("scale", blocks), x + 61, y + 371, 10, 54, MAP_INK);
         g.disableScissor();
     }
 
     private void marker(GuiGraphics g, BlockPos point, Component name, int color) {
         int x = px(point.getX()), y = py(point.getZ());
         if (x < mapX() || x > mapX() + MAP_WIDTH || y < mapY() || y > mapY() + MAP_HEIGHT) return;
-        int width = Math.min(75, font.width(name));
-        g.fill(x - 4, y - 4, x + 5, y + 5, MAP_INK);
-        g.fill(x - 2, y - 2, x + 3, y + 3, color);
-        int lx = Math.clamp(x + 6, mapX() + 3, mapX() + MAP_WIDTH - width - 4);
-        g.fill(lx - 1, y - 6, lx + width + 2, y + 5, 0xFFF2EBD8);
-        text(g, font, name, lx, y - 4, width, MAP_INK);
+        var plate = stationPlate(x, y, name);
+        int outer = color == GOLD ? 0xFF795722 : color == 0xFF9BC8AB ? 0xFF285650 : 0xFF54594D;
+        disc(g, x, y, 7, outer);
+        disc(g, x, y, 5, color);
+        g.fill(plate.x, plate.y, plate.x + plate.width, plate.y + 32,
+            color == GOLD ? 0xFFF2DA9B : 0xFFF5F1E1);
+        label(g, name, plate.x + 8, plate.y + 7, 13, plate.width - 16, 0xFF2F382F);
+    }
+
+    private static void disc(GuiGraphics g, int x, int y, int radius, int color) {
+        for (int dy = -radius; dy <= radius; dy++) {
+            int span = (int) Math.sqrt(radius * radius - dy * dy);
+            g.fill(x - span, y + dy, x + span + 1, y + dy + 1, color);
+        }
+    }
+
+    private record StationPlate(int x, int y, int width) {
+        boolean contains(double mouseX, double mouseY) {
+            return mouseX >= x - 4 && mouseX < x + width + 4 && mouseY >= y - 4 && mouseY < y + 36;
+        }
+    }
+
+    private StationPlate stationPlate(int x, int y, Component name) {
+        int width = Math.clamp((int) Math.ceil(font.width(name) * 13 / 9f) + 16, 76, 208);
+        return new StationPlate(Math.clamp(x + 12, mapX() + 4, mapX() + MAP_WIDTH - width - 4), y - 16, width);
     }
 
     private static double progress(CompoundTag state) {
@@ -414,12 +516,12 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             var b = BlockPos.of(route[i]);
             double length = Math.sqrt(a.distSqr(b));
             int ax = px(a.getX()), ay = py(a.getZ()), bx = px(b.getX()), by = py(b.getZ());
-            line(g, ax, ay, bx, by, 4, 0xFF624E31);
-            line(g, ax, ay, bx, by, 2, GOLD);
+            line(g, ax, ay, bx, by, 10, 0xFF5E4B2F);
+            line(g, ax, ay, bx, by, 5, GOLD);
             if (completed > 0 && length > 0) {
                 double fraction = Math.min(1, completed / length);
                 line(g, ax, ay, (int) Math.round(ax + (bx - ax) * fraction),
-                    (int) Math.round(ay + (by - ay) * fraction), 2, 0xFF79975F);
+                    (int) Math.round(ay + (by - ay) * fraction), 5, 0xFFA5BF80);
             }
             completed -= length;
         }
@@ -465,26 +567,39 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     public boolean mouseClicked(double x, double y, int button) {
         x = (x - guiX) / guiScale;
         y = (y - guiY) / guiScale;
-        if (super.mouseClicked(x, y, button)) return true;
-        if (button != 0 || !inMap(x, y)) return false;
+        if (button != 0 || !inMap(x, y) || isOverControl(x, y)) {
+            return super.mouseClicked(x, y, button);
+        }
+        setFocused(null);
+        mapPressed = true;
+        dragging = false;
+        mapPressX = x;
+        mapPressY = y;
+        return true;
+    }
+
+    private boolean isOverControl(double x, double y) {
+        return children().stream().anyMatch(child -> child.isMouseOver(x, y));
+    }
+
+    private void selectStationAt(double x, double y) {
         if (!coordinates && !menu.snapshot().getBoolean("Active")) {
             for (var station : stations) {
                 var p = BlockPos.of(station.getLong("Track"));
                 var name = component(station, "Name");
-                if (y >= py(p.getZ()) - 6 && y <= py(p.getZ()) + 6 && x >= px(p.getX()) - 5
-                    && x <= px(p.getX()) + 6 + Math.min(75, font.width(name))) {
+                int sx = px(p.getX()), sy = py(p.getZ());
+                if (!inMap(sx, sy)) continue;
+                if (Math.hypot(x - sx, y - sy) <= 14 || stationPlate(sx, sy, name).contains(x, y)) {
                     if (station.getBoolean("Available")) {
                         var data = new CompoundTag();
                         data.putLong("Pos", station.getLong("Pos"));
                         data.putString("Dimension", station.getString("Dimension"));
                         send(Action.PREVIEW_STATION, data);
                     }
-                    return true;
+                    return;
                 }
             }
         }
-        dragging = true;
-        return true;
     }
 
     @Override
@@ -493,7 +608,13 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         y = (y - guiY) / guiScale;
         dx /= guiScale;
         dy /= guiScale;
-        if (!dragging) return super.mouseDragged(x, y, button, dx, dy);
+        if (button != 0 || !mapPressed) return super.mouseDragged(x, y, button, dx, dy);
+        if (!dragging) {
+            dx = x - mapPressX;
+            dy = y - mapPressY;
+            if (Math.hypot(dx, dy) < MAP_DRAG_THRESHOLD) return true;
+            dragging = true;
+        }
         centerX -= dx / scale;
         centerZ -= dy / scale;
         return true;
@@ -501,15 +622,26 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     @Override
     public boolean mouseReleased(double x, double y, int button) {
+        x = (x - guiX) / guiScale;
+        y = (y - guiY) / guiScale;
+        if (button != 0 || !mapPressed) {
+            return super.mouseReleased(x, y, button);
+        }
+        mapPressed = false;
+        if (!dragging && inMap(x, y) && Math.hypot(x - mapPressX, y - mapPressY) < MAP_DRAG_THRESHOLD) {
+            selectStationAt(mapPressX, mapPressY);
+        }
         dragging = false;
-        return super.mouseReleased((x - guiX) / guiScale, (y - guiY) / guiScale, button);
+        return true;
     }
 
     @Override
     public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         x = (x - guiX) / guiScale;
         y = (y - guiY) / guiScale;
-        if (!inMap(x, y)) return super.mouseScrolled(x, y, horizontal, vertical);
+        if (!inMap(x, y) || isOverControl(x, y)) {
+            return super.mouseScrolled(x, y, horizontal, vertical);
+        }
         zoom(Math.pow(1.25, vertical), x, y);
         return true;
     }
@@ -522,11 +654,10 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     }
 
     @Override
-    public void renderBackground(GuiGraphics g, int x, int y, float partial) {
-        renderBg(g, partial, x, y);
+    public void removed() {
+        if (enhancedSearch != null) enhancedSearch.remove();
+        super.removed();
     }
-
-    @Override protected void renderLabels(GuiGraphics g, int x, int y) {}
 
     @Override
     public void render(GuiGraphics g, int x, int y, float partial) {
@@ -534,7 +665,15 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         g.pose().pushPose();
         g.pose().translate(guiX, guiY, 0);
         g.pose().scale(guiScale, guiScale, 1);
-        super.render(g, (int) ((x - guiX) / guiScale), (int) ((y - guiY) / guiScale), partial);
+        renderBg(g, partial, x, y);
+        int localX = (int) ((x - guiX) / guiScale);
+        int localY = (int) ((y - guiY) / guiScale);
+        for (var child : children()) {
+            if (child instanceof net.minecraft.client.gui.components.Renderable drawable && child != enhancedSearch) {
+                drawable.render(g, localX, localY, partial);
+            }
+        }
+        if (enhancedSearch != null) enhancedSearch.render(g, x, y, partial);
         g.pose().popPose();
     }
 }
