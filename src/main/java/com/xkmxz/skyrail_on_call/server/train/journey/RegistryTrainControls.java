@@ -32,7 +32,8 @@ public final class RegistryTrainControls {
             return TrainClaims.message("remote_unavailable");
         }
         if (TemporaryTrains.hasPassengers(train) || CallJourney.hasDriver(train)
-            || train.navigation.destination != null || NavigationTrips.busy(player, train.id)) {
+            || train.navigation.destination != null || NavigationTrips.busy(player, train.id)
+            || NavigationTrips.holdForBoarding(train)) {
             return TrainClaims.message("remote_busy");
         }
         Vec3 position = player.position();
@@ -156,6 +157,7 @@ public final class RegistryTrainControls {
     }
 
     public static Component emergencyStop(Train train) {
+        NavigationTrips.interruptTemporary(train);
         train.runtime.paused = true;
         train.navigation.cancelNavigation();
         DriverCruise.end(train);

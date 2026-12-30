@@ -161,6 +161,16 @@ public final class NavigationTrips {
         Create.RAILWAYS.markTracksDirty();
     }
 
+    public static void interruptTemporary(Train train) {
+        if (!TemporaryTrains.isTemporary(TemporaryTrains.data(train))) return;
+        cancelCollection(train);
+        var trip = activeByTrain(train.id);
+        if (trip != null) {
+            release(train, trip);
+            finish(null, trip, "interrupted");
+        }
+    }
+
     private static void cancelCollection(Train train) {
         var run = COLLECTIONS.remove(train.id);
         if (run != null) release(train, run.trip);
@@ -445,6 +455,7 @@ public final class NavigationTrips {
     }
 
     static void recordRemoteCall(ServerPlayer player, Train train, GlobalPos target, Plan plan) {
+        if (TemporaryTrains.isTemporary(TemporaryTrains.data(train))) cancelCollection(train);
         var name = Component.literal(target.pos().toShortString());
         var trip = new Trip(null, target, name, train.id, plan == null ? "arrived" : "travel", Long.MAX_VALUE);
         trip.plan = plan;

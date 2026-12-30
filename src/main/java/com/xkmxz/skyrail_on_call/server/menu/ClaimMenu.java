@@ -50,6 +50,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
     private List<UUID> visible = List.of();
     private List<UUID> recipients = List.of();
     private UUID selected;
+    private boolean deletingNearby;
     private UUID recipient;
     private Component trainActionFeedback;
     private int page;
@@ -103,7 +104,13 @@ public final class ClaimMenu extends AbstractContainerMenu {
     public boolean showsAdmin() { return showsAdmin; }
     public String search() { return search; }
     public View view() { return View.values()[view.get()]; }
-    public boolean nearby() { return view() == View.NEARBY || view() == View.RECIPIENTS; }
+    public boolean nearby() {
+        return view() == View.NEARBY || view() == View.RECIPIENTS || view() == View.DELETE && deletingNearby;
+    }
+    public boolean showsTrainControls() {
+        return view() == View.LIST || admin && view() == View.NEARBY;
+    }
+
     public int selectedRow() { return rowSelection.get() - 1; }
     public boolean hasPrevious() { return (pageFlags.get() & 1) != 0; }
     public boolean hasNext() { return (pageFlags.get() & 2) != 0; }
@@ -153,7 +160,8 @@ public final class ClaimMenu extends AbstractContainerMenu {
             }
             case BACK -> {
                 switch (view()) {
-                    case RELEASE, DELETE -> view.set(View.LIST.ordinal());
+                    case RELEASE -> view.set(View.LIST.ordinal());
+                    case DELETE -> view.set((deletingNearby ? View.NEARBY : View.LIST).ordinal());
                     case RECIPIENTS -> {
                         page = 0;
                         recipient = null;
@@ -174,7 +182,9 @@ public final class ClaimMenu extends AbstractContainerMenu {
                 view.set(View.RECIPIENTS.ordinal());
             }
             case RELEASE, DELETE -> {
-                if (view() != View.LIST || !canPreview(player, train)) return false;
+                if (action == RELEASE && view() != View.LIST) return false;
+                if (!showsTrainControls() || !canPreview(player, train)) return false;
+                deletingNearby = view() == View.NEARBY;
                 view.set((action == RELEASE ? View.RELEASE : View.DELETE).ordinal());
             }
             case CONFIRM_RELEASE -> {
@@ -183,7 +193,9 @@ public final class ClaimMenu extends AbstractContainerMenu {
             }
             case CONFIRM_DELETE -> {
                 if (view() != View.DELETE) return false;
-                if (TrainClaims.delete(player, train, admin)) reset(View.LIST);
+                if (deletingNearby) {
+                    if (admin && TrainClaims.deleteNearby(player, train)) reset(View.NEARBY);
+                } else if (TrainClaims.delete(player, train, admin)) reset(View.LIST);
             }
             case NAVIGATION -> {
                 if (view() != View.LIST && (admin || view() != View.NEARBY)) return false;
@@ -196,7 +208,12 @@ public final class ClaimMenu extends AbstractContainerMenu {
                 return trip != null && NavigationMenu.openRemoteJourney(player, admin, trip, search, page);
             }
             case REMOTE_CALL, EMERGENCY_STOP -> {
-                if (view() != View.LIST || !canPreview(player, train) || train.invalid) return false;
+                if (!showsTrainControls()) return false;
+                if (!canPreview(player, train) || train.invalid) {
+                    player.sendSystemMessage(TrainClaims.message("unavailable"));
+                    refresh(player);
+                    return false;
+                }
                 trainActionFeedback = action == REMOTE_CALL
                     ? RegistryTrainControls.call(player, train) : RegistryTrainControls.emergencyStop(train);
                 player.sendSystemMessage(trainActionFeedback);
@@ -226,6 +243,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
 
     private void reset(View next) {
         selected = null;
+        deletingNearby = false;
         recipient = null;
         trainActionFeedback = null;
         page = 0;

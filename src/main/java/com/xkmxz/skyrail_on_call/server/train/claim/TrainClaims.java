@@ -110,9 +110,21 @@ public final class TrainClaims {
         if (!canManage(player, train, admin)) {
             return feedback(player, "unavailable");
         }
+        return deleteEmpty(player, train);
+    }
+
+    public static boolean deleteNearby(ServerPlayer player, Train train) {
+        if (!player.hasPermissions(2) || !isNearbyTemporary(player.serverLevel(), player.position(), train)) {
+            return feedback(player, "unavailable");
+        }
+        return deleteEmpty(player, train);
+    }
+
+    private static boolean deleteEmpty(ServerPlayer player, Train train) {
         if (TemporaryTrains.hasPassengers(train)) {
             return feedback(player, "occupied");
         }
+        NavigationTrips.interruptTemporary(train);
         TemporaryTrains.remove(train);
         player.sendSystemMessage(message("deleted", train.name));
         return true;

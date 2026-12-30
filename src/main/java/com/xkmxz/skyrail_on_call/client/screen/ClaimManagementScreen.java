@@ -75,10 +75,12 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
             () -> menu.view() == ClaimMenu.View.LIST, this::hasTrain);
         control("delete", 216, FIRST_ACTION_Y, 84, RED, () -> send(ClaimMenu.DELETE),
             () -> menu.view() == ClaimMenu.View.LIST, this::hasTrain);
+        control("delete", 8, SECOND_ACTION_Y, 116, RED, () -> send(ClaimMenu.DELETE),
+            () -> menu.isAdmin() && menu.view() == ClaimMenu.View.NEARBY, this::hasTrain);
         control("remote_call", 129, SECOND_ACTION_Y, ACTION_BUTTON_WIDTH, AMBER, () -> send(ClaimMenu.REMOTE_CALL),
-            this::claimedList, this::hasTrain);
+            menu::showsTrainControls, this::hasTrain);
         control("emergency_stop", 216, SECOND_ACTION_Y, ACTION_BUTTON_WIDTH, RED, () -> send(ClaimMenu.EMERGENCY_STOP),
-            this::claimedList, this::hasTrain);
+            menu::showsTrainControls, this::hasTrain);
         control("navigation", 8, SECOND_ACTION_Y, NAVIGATION_BUTTON_WIDTH, AMBER, () -> send(ClaimMenu.NAVIGATION),
             () -> menu.isAdmin() ? claimedList() : browsing(), () -> true);
         var journey = control("view_journey", JOURNEY_BUTTON_X, STATUS_DIVIDER_Y + 2, ACTION_BUTTON_WIDTH,
@@ -224,7 +226,7 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
         }
         if (menu.row(0).isEmpty()) text(g, font, label("empty"), 9, 78, 123, MUTED);
         var footer = menu.footer();
-        if (claimedList() && footer.size() > 3) {
+        if (menu.showsTrainControls() && footer.size() > 3) {
             int statusRight = menu.hasRemoteJourney() ? JOURNEY_BUTTON_X - 4 : imageWidth - 9;
             text(g, font, footer.get(3), STATUS_TEXT_X, STATUS_TEXT_Y, statusRight - STATUS_TEXT_X, TEXT);
         }
