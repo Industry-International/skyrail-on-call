@@ -62,7 +62,7 @@ final class CallSignBlock extends Block implements EntityBlock {
                             @Nullable LivingEntity placer, @Nonnull ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
         if (level instanceof ServerLevel server && server.getBlockEntity(pos) instanceof CallSignEntity sign) {
-            CallSignActions.assignPlacementName(server, sign);
+            CallSignActions.assignPlacementName(server, sign, placer instanceof Player player ? player : null);
         }
     }
 

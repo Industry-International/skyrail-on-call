@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.block.entity;
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.server.callsign.BoundCallStops;
 import com.xkmxz.skyrail_on_call.train.template.StationNameGroup.StationName;
+import java.util.UUID;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import net.minecraft.server.level.ServerLevel;
@@ -15,7 +16,8 @@ import net.minecraft.world.level.block.state.BlockState;
 
 public final class CallSignEntity extends BlockEntity {
     private BlockPos track;
-    private StationName placementName;
+    private StationName localName;
+    private UUID nameOwner;
 
     public CallSignEntity(BlockPos pos, BlockState state) {
         super(CallSigns.CALL_SIGN_ENTITY.get(), pos, state);
@@ -26,13 +28,25 @@ public final class CallSignEntity extends BlockEntity {
     }
 
     @Nullable
-    public StationName placementName() {
-        return placementName;
+    public StationName localName() {
+        return localName;
     }
 
-    public void setPlacementName(StationName name) {
-        placementName = name;
+    public void setLocalName(StationName name) {
+        localName = name;
         setChanged();
+    }
+
+    @Nullable
+    public UUID nameOwner() {
+        return nameOwner;
+    }
+
+    public void claimName(UUID player) {
+        if (nameOwner == null) {
+            nameOwner = player;
+            setChanged();
+        }
     }
 
     public void bind(BlockPos pos) {
@@ -76,17 +90,19 @@ public final class CallSignEntity extends BlockEntity {
         if (track != null) {
             tag.putLong("Track", track.asLong());
         }
-        if (placementName != null) tag.putString("PlacementName", placementName.json());
+        if (localName != null) tag.putString("PlacementName", localName.json());
+        if (nameOwner != null) tag.putUUID("NameOwner", nameOwner);
     }
 
     @Override
     protected void loadAdditional(@Nonnull CompoundTag tag, @Nonnull HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         track = tag.contains("Track", Tag.TAG_LONG) ? BlockPos.of(tag.getLong("Track")) : null;
-        placementName = null;
+        nameOwner = tag.hasUUID("NameOwner") ? tag.getUUID("NameOwner") : null;
+        localName = null;
         if (tag.contains("PlacementName", Tag.TAG_STRING)) {
             try {
-                placementName = new StationName(tag.getString("PlacementName"));
+                localName = new StationName(tag.getString("PlacementName"));
             } catch (RuntimeException invalid) {
                 // Invalid optional name data must not prevent the sign from loading.
             }

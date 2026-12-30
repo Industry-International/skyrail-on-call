@@ -4,6 +4,7 @@ import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
+import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
 import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
 import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
@@ -293,8 +294,14 @@ public final class NavigationMenu extends AbstractContainerMenu {
             }
             case RENAME -> {
                 String name = request.data().getString("Name").strip();
-                if (source != null && canRename(player, source) && TrainTemplates.validStationName(name)) {
+                if (!TrainTemplates.validStationName(name)) return;
+                if (source != null && canRename(player, source)) {
                     CallStopNames.rename(player.serverLevel(), source.track(), name);
+                    feedback = NavigationTrips.text("renamed");
+                } else if (mode == Mode.SIGN
+                    && player.serverLevel().getBlockEntity(origin.pos()) instanceof CallSignEntity sign
+                    && CallSignActions.canRenameUnbound(player, sign)) {
+                    CallSignActions.rename(player.serverLevel(), sign, name, player);
                     feedback = NavigationTrips.text("renamed");
                 }
             }
@@ -676,12 +683,14 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 next.putString("PickupName", next.getString("Source"));
             }
             next.putBoolean("Rename", canRename(player, source));
-        } else if (mode == Mode.SIGN && origin != null
-            && player.serverLevel().getBlockEntity(origin.pos()) instanceof CallSignEntity sign
-            && sign.placementName() != null) {
-            String name = encode(sign.placementName().component(player.registryAccess()), player);
-            next.putString("Source", name);
-            next.putString("PickupName", name);
+        } else if (mode == Mode.SIGN && origin != null && origin.dimension().equals(player.serverLevel().dimension())
+            && player.serverLevel().getBlockEntity(origin.pos()) instanceof CallSignEntity sign && sign.track() == null) {
+            if (sign.localName() != null) {
+                String name = encode(sign.localName().component(player.registryAccess()), player);
+                next.putString("Source", name);
+                next.putString("PickupName", name);
+            }
+            next.putBoolean("Rename", CallSignActions.canRenameUnbound(player, sign));
         }
         if (train != null) {
             next.putString("Train", encode(train.name, player));

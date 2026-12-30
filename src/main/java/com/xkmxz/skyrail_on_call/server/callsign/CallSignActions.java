@@ -5,6 +5,8 @@ import com.xkmxz.skyrail_on_call.item.CallSignItem;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationMenu;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.train.template.StationNameGroup.StationName;
+import javax.annotation.Nullable;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
@@ -19,12 +21,29 @@ import net.minecraft.world.item.component.CustomData;
 public final class CallSignActions {
     public static final int MAX_BIND_DISTANCE = 16;
 
-    public static void assignPlacementName(ServerLevel level, CallSignEntity sign) {
+    public static void assignPlacementName(ServerLevel level, CallSignEntity sign, @Nullable Player placer) {
         if (sign.track() != null) {
             CallStopNames.assignedName(level, sign.track());
-        } else if (sign.placementName() == null) {
+            return;
+        }
+        if (placer != null) sign.claimName(placer.getUUID());
+        if (sign.localName() == null) {
             var name = CallStopNames.randomName();
-            if (name != null) sign.setPlacementName(name);
+            if (name != null) sign.setLocalName(name);
+        }
+    }
+
+    public static boolean canRenameUnbound(ServerPlayer player, CallSignEntity sign) {
+        return sign.track() == null && (sign.nameOwner() == null || player.hasPermissions(2)
+            || player.getUUID().equals(sign.nameOwner()));
+    }
+
+    public static void rename(ServerLevel level, CallSignEntity sign, String name, @Nullable Player editor) {
+        if (sign.track() != null) {
+            CallStopNames.rename(level, sign.track(), name);
+        } else {
+            if (editor != null) sign.claimName(editor.getUUID());
+            sign.setLocalName(StationName.legacy(name));
         }
     }
 

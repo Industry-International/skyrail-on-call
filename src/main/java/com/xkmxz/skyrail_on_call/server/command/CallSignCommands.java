@@ -9,7 +9,6 @@ import com.mojang.brigadier.tree.CommandNode;
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
-import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
@@ -255,17 +254,12 @@ public final class CallSignCommands {
             source.sendFailure(Component.translatable("skyrail_on_call.no_sign"));
             return 0;
         }
-        BlockPos track = sign.track();
-        if (track == null) {
-            source.sendFailure(Component.translatable("skyrail_on_call.command.stationname_unbound"));
-            return 0;
-        }
         String name = StringArgumentType.getString(context, "name").strip();
         if (!TrainTemplates.validStationName(name)) {
             source.sendFailure(Component.translatable("skyrail_on_call.command.stationname_invalid"));
             return 0;
         }
-        CallStopNames.rename(level, track, name);
+        CallSignActions.rename(level, sign, name, source.getPlayer());
         source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.stationname_saved", name), true);
         return 1;
     }
