@@ -3,9 +3,7 @@ package com.xkmxz.skyrail_on_call.server.train.journey;
 import static com.xkmxz.skyrail_on_call.server.train.journey.PhysicsDrivePayload.*;
 
 import com.crystaelix.simurail.config.SimurailConfig;
-import com.crystaelix.simurail.content.bogey.PhysicsBogeyAxle;
 import com.crystaelix.simurail.content.bogey.PhysicsBogeyBlockEntity;
-import com.mojang.logging.LogUtils;
 import com.simibubi.create.infrastructure.config.AllConfigs;
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.config.Config;
@@ -28,36 +26,18 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Vector3d;
-import org.slf4j.Logger;
 
 // Loaded only when Simurail and Sable are installed.
 public final class PhysicsDriving {
-    private static final Logger LOGGER = LogUtils.getLogger();
     private static final int GEARS = 5;
     private static final int FULL = 15;
     private static final int COAST_BRAKE = 3;
     private static final double INTERACTION_DISTANCE = 8;
-    private static final int DIAGNOSTIC_SAMPLES = 8;
-    private static final int DIAGNOSTIC_INTERVAL_TICKS = 20;
     private static final Map<UUID, Session> DRIVERS = new HashMap<>();
     private static final Map<ServerSubLevel, PhysicsStationCruise> PREFERENCES = new WeakHashMap<>();
-    private static final Map<PhysicsBogeyBlockEntity, AxleCommand> VIRTUAL_RPM = new ConcurrentHashMap<>();
-    private static final Map<PhysicsBogeyAxle, AxlePhysicsSample> AXLE_PHYSICS = new ConcurrentHashMap<>();
+    private static final Map<PhysicsBogeyBlockEntity, Float> VIRTUAL_RPM = new ConcurrentHashMap<>();
     private static final Map<ServerSubLevel, Session> STOPPING = new HashMap<>();
     private static int nextSession;
-
-    private record AxlePhysicsSample(boolean front, double targetSpeed, double actualSpeed, double slipSpeed,
-                                     double tractionForce, double adhesionLimit, double effectiveNormalMass,
-                                     boolean onTrack) {}
-
-    private static final class AxleCommand {
-        final float rpm;
-        volatile boolean consumed;
-
-        AxleCommand(float rpm) {
-            this.rpm = rpm;
-        }
-    }
 
     private static final class Session {
         final int id = ++nextSession;
@@ -66,15 +46,11 @@ public final class PhysicsDriving {
         final Direction forward;
         final List<PhysicsBogeyBlockEntity> bogeys;
         final PhysicsStationCruise stations;
+        final PhysicsCruiseController cruise = new PhysicsCruiseController();
         long lastInput;
         int keys;
         int gear;
         long stopUntil;
-        int lastDiagnosticGear = -1;
-        int lastDiagnosticDrive;
-        double lastDiagnosticMaximum;
-        int diagnosticSamples;
-        long nextDiagnosticTick;
 
         Session(ServerSubLevel vehicle, BlockPos console, Direction forward, List<PhysicsBogeyBlockEntity> bogeys) {
             this.vehicle = vehicle;
@@ -99,7 +75,7 @@ public final class PhysicsDriving {
             for (var bogey : bogeys) {
                 if (bogey.isRemoved()) continue;
                 int alignment = bogey.getFacing() == forward ? 1 : -1;
-                if (!bogey.isUnpowered()) VIRTUAL_RPM.put(bogey, new AxleCommand(rpm));
+                if (!bogey.isUnpowered()) VIRTUAL_RPM.put(bogey, rpm);
                 bogey.setRemoteReverse(console, drive * alignment * Math.signum(bogey.getOptions().getStress()) < 0);
                 bogey.setRemoteStrengthOverride(console, strength);
                 bogey.setRemoteBrakeOverride(console, brake);
@@ -111,8 +87,6 @@ public final class PhysicsDriving {
         void clearOverrides() {
             for (var bogey : bogeys) {
                 VIRTUAL_RPM.remove(bogey);
-                AXLE_PHYSICS.remove(bogey.getAxle(true));
-                AXLE_PHYSICS.remove(bogey.getAxle(false));
                 if (!bogey.isRemoved()) bogey.removeRemoteController(console);
             }
         }
@@ -124,27 +98,11 @@ public final class PhysicsDriving {
                 : Component.translatable("skyrail_on_call.cruise.active", gear,
                     Math.round(cruiseTarget(Config.maxPhysicsCruiseSpeed(), gear) * 10) / 10.0, key), true);
         }
-
-        boolean sampleDrive(int drive, double configuredMaximum) {
-            if (lastDiagnosticGear != gear || lastDiagnosticDrive != drive
-                || lastDiagnosticMaximum != configuredMaximum) {
-                lastDiagnosticGear = gear;
-                lastDiagnosticDrive = drive;
-                lastDiagnosticMaximum = configuredMaximum;
-                diagnosticSamples = DIAGNOSTIC_SAMPLES;
-            }
-            long now = vehicle.getLevel().getGameTime();
-            if (diagnosticSamples == 0 || now < nextDiagnosticTick) return false;
-            diagnosticSamples--;
-            nextDiagnosticTick = now + DIAGNOSTIC_INTERVAL_TICKS;
-            return true;
-        }
     }
 
     public static String use(ServerPlayer player, BlockPos console, Direction forward) {
         var level = player.serverLevel();
         var vehicle = PhysicsTrainIdentity.find(level, console);
-        LOGGER.info("[SimurailCruise] console={} recognized={}", console.toShortString(), vehicle != null);
         if (vehicle == null) return "skyrail_on_call.physics_console.unrecognized";
         var current = DRIVERS.get(player.getUUID());
         if (current != null && current.vehicle == vehicle && current.console.equals(console)) {
@@ -206,13 +164,16 @@ public final class PhysicsDriving {
 
     public static boolean configure(ServerPlayer player, int sessionId, int seconds, boolean skip, boolean reverse) {
         if (!canConfigure(player, sessionId) || seconds < 1 || seconds > Config.MAX_STATION_STOP_SECONDS) return false;
-        DRIVERS.get(player.getUUID()).stations.configure(seconds, skip, reverse);
+        var session = DRIVERS.get(player.getUUID());
+        if (session.stations.reverse != reverse) session.cruise.reset();
+        session.stations.configure(seconds, skip, reverse);
         player.displayClientMessage(Component.translatable("skyrail_on_call.station.saved"), true);
         return true;
     }
 
     private static void setGear(ServerPlayer player, Session session, int gear) {
         if (session.gear == gear) return;
+        session.cruise.reset();
         if (gear == 0) session.stations.end();
         session.gear = gear;
         session.sync(player);
@@ -249,78 +210,47 @@ public final class PhysicsDriving {
         boolean braking = (keys & BRAKE) != 0;
         double speed = session.vehicle.latestLinearVelocity.length();
         double configuredMaximum = Config.maxPhysicsCruiseSpeed();
-        double requested;
         double target;
-        String limitReason;
-        int strength;
         var movement = session.vehicle.logicalPose().orientation()
             .transform(new Vector3d(session.forward.getStepX(), 0, session.forward.getStepZ()));
         if (session.gear > 0) {
             drive = session.stations.reverse ? -1 : 1;
-            requested = cruiseTarget(configuredMaximum, session.gear);
+            double requested = cruiseTarget(configuredMaximum, session.gear);
             var bogey = session.bogeys.stream().max(java.util.Comparator.comparingInt(candidate -> {
                 var pos = candidate.getBlockPos();
                 return driveProjection(session, pos);
             })).orElseThrow();
-            var limit = session.stations.limit(player, session.vehicle, bogey, drive, session.forward, movement, speed,
+            target = session.stations.limit(player, session.vehicle, bogey, drive, session.forward, movement, speed,
                 requested);
-            target = limit.speed();
-            limitReason = limit.reason().name();
-            strength = (int) Math.clamp(Math.round((target - speed) * 8), 0, FULL);
         } else {
-            requested = drive == 0 ? 0 : configuredMaximum;
             target = drive == 0 ? 0 : manualSpeedLimit(session.bogeys, configuredMaximum);
-            limitReason = target < requested ? "CURVE" : "MANUAL";
-            strength = drive == 0 ? 0 : FULL;
         }
         if (drive != 0) {
             braking |= target <= 0 || speed > target + 0.15
                 || session.vehicle.latestLinearVelocity.dot(movement) * drive < -0.2;
         }
-        double speedPerRpm = SimurailConfig.server().physics.axleTargetSpeedFactor.get();
-        float rpm = braking || speedPerRpm <= 0 ? 0 : (float) Math.min(256, target / speedPerRpm);
-        int brake = braking ? FULL : drive == 0 ? COAST_BRAKE : 0;
-        int appliedStrength = braking ? 0 : strength;
-        if (session.sampleDrive(drive, configuredMaximum)) {
-            LOGGER.info("[SimurailCruise] session={} mode={} gear={} direction={} configuredBlocksPerSec={} "
-                    + "requestedBlocksPerSec={} limitedBlocksPerSec={} limit={} actualBlocksPerSec={} "
-                    + "commandRpm={} speedPerRpm={} throttle={} brake={} vehicleMass={} previousAxles={} axlePhysics={}",
-                session.id, session.gear == 0 ? "manual" : "cruise", session.gear, drive, configuredMaximum,
-                requested, target, limitReason, speed, rpm, speedPerRpm, appliedStrength, brake,
-                session.vehicle.getMassTracker().getMass(),
-                session.bogeys.stream().map(PhysicsDriving::describeAxleCommand).toList(),
-                session.bogeys.stream().flatMap(bogey -> java.util.stream.Stream.of(
-                    describeAxlePhysics(bogey, true), describeAxlePhysics(bogey, false))).toList());
+        var physics = SimurailConfig.server().physics;
+        double speedPerRpm = physics.axleTargetSpeedFactor.get();
+        double mass = session.vehicle.getMassTracker().getMass();
+        float rpm;
+        if (braking || speedPerRpm <= 0) {
+            session.cruise.reset();
+            rpm = 0;
+        } else if (session.gear > 0) {
+            // 满油门下每个动力转向架有两根轴，统一用虚拟转速调节牵引力。
+            double stress = 0;
+            for (var bogey : session.bogeys) {
+                if (!bogey.isUnpowered() && bogey.getOptions().enabled && bogey.hasTrack()) {
+                    stress += 2 * Math.abs(bogey.getOptions().getStress());
+                }
+            }
+            rpm = session.cruise.update(target, speed, mass, stress * physics.axleDriveForceFactor.get(), speedPerRpm);
+        } else {
+            rpm = (float) Math.min(256, target / speedPerRpm);
         }
+        int brake = braking ? FULL : drive == 0 ? COAST_BRAKE : 0;
+        int appliedStrength = rpm > 0 ? FULL : 0;
         session.apply(drive, appliedStrength, brake, steer, rpm);
-    }
-
-    private static String describeAxleCommand(PhysicsBogeyBlockEntity bogey) {
-        var command = VIRTUAL_RPM.get(bogey);
-        String override = command == null ? "none" : command.rpm + ", consumed=" + command.consumed;
-        return bogey.getBlockPos().toShortString() + " [powered=" + !bogey.isUnpowered()
-            + ", enabled=" + bogey.getOptions().enabled + ", onTrack=" + bogey.hasTrack()
-            + ", nativeRpm=" + bogey.getSpeed() + ", overrideRpm=" + override
-            + ", effectiveBrake=" + bogey.getGroupBrakeStrength() + ", brakeSource=" + bogey.getBrakeSource() + "]";
-    }
-
-    private static String describeAxlePhysics(PhysicsBogeyBlockEntity bogey, boolean front) {
-        var axle = bogey.getAxle(front);
-        var sample = AXLE_PHYSICS.get(axle);
-        if (sample == null) return bogey.getBlockPos().toShortString() + " [axle=" + (front ? "front" : "back")
-            + ", physics=unavailable]";
-        return bogey.getBlockPos().toShortString() + " [axle=" + (sample.front ? "front" : "back")
-            + ", onTrack=" + sample.onTrack + ", targetSpeed=" + sample.targetSpeed
-            + ", actualSpeed=" + sample.actualSpeed + ", slipSpeed=" + sample.slipSpeed
-            + ", tractionForce=" + sample.tractionForce + ", adhesionLimit=" + sample.adhesionLimit
-            + ", effectiveNormalMass=" + sample.effectiveNormalMass + "]";
-    }
-
-    public static void recordAxlePhysics(PhysicsBogeyAxle axle, boolean front, double targetSpeed,
-                                         double actualSpeed, double slipSpeed, double tractionForce,
-                                         double adhesionLimit, double effectiveNormalMass, boolean onTrack) {
-        AXLE_PHYSICS.put(axle, new AxlePhysicsSample(front, targetSpeed, actualSpeed, slipSpeed,
-            tractionForce, adhesionLimit, effectiveNormalMass, onTrack));
     }
 
     private static double cruiseTarget(double maximum, int gear) {
@@ -363,14 +293,11 @@ public final class PhysicsDriving {
         PREFERENCES.clear();
         STOPPING.clear();
         VIRTUAL_RPM.clear();
-        AXLE_PHYSICS.clear();
     }
 
     public static float axleDriveSpeed(PhysicsBogeyBlockEntity bogey) {
-        var command = VIRTUAL_RPM.get(bogey);
-        if (command == null) return bogey.getSpeed();
-        command.consumed = true;
-        return command.rpm;
+        Float rpm = VIRTUAL_RPM.get(bogey);
+        return rpm == null ? bogey.getSpeed() : rpm;
     }
 
     private PhysicsDriving() {}
