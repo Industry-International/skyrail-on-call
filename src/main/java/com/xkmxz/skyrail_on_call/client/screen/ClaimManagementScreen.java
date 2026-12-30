@@ -21,13 +21,16 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
     private static final int PAGE_BUTTON_Y = 159;
-    private static final int FIRST_ACTION_Y = 186;
-    private static final int SECOND_ACTION_Y = 208;
-    private static final int JOURNEY_ACTION_Y = 230;
     private static final int ACTION_AREA_TOP = 181;
+    private static final int ACTION_AREA_HEIGHT = 65;
+    private static final int FIRST_ACTION_Y = ACTION_AREA_TOP + 5;
+    private static final int SECOND_ACTION_Y = ACTION_AREA_TOP + 27;
+    private static final int STATUS_DIVIDER_Y = ACTION_AREA_TOP + 50;
+    private static final int STATUS_TEXT_X = 9;
+    private static final int STATUS_TEXT_Y = STATUS_DIVIDER_Y + 5;
+    private static final int JOURNEY_BUTTON_X = 216;
     private static final int ACTION_BUTTON_WIDTH = 83;
     private static final int NAVIGATION_BUTTON_WIDTH = 116;
-    private static final int STATUS_Y = 257;
 
     private record Control(MetalButton button, BooleanSupplier visible, BooleanSupplier active) {}
     private final List<Control> controls = new ArrayList<>();
@@ -39,7 +42,7 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
     ClaimManagementScreen(ClaimMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         imageWidth = 308;
-        imageHeight = 272;
+        imageHeight = ACTION_AREA_TOP + ACTION_AREA_HEIGHT + 5;
     }
 
     @Override
@@ -78,8 +81,9 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
             this::claimedList, this::hasTrain);
         control("navigation", 8, SECOND_ACTION_Y, NAVIGATION_BUTTON_WIDTH, AMBER, () -> send(ClaimMenu.NAVIGATION),
             () -> menu.isAdmin() ? claimedList() : browsing(), () -> true);
-        control("view_journey", 8, JOURNEY_ACTION_Y, ACTION_BUTTON_WIDTH, AMBER, () -> send(ClaimMenu.VIEW_JOURNEY),
-            () -> claimedList() && menu.hasRemoteJourney(), () -> true);
+        var journey = control("view_journey", JOURNEY_BUTTON_X, STATUS_DIVIDER_Y + 2, ACTION_BUTTON_WIDTH,
+            AMBER, () -> send(ClaimMenu.VIEW_JOURNEY), () -> claimedList() && menu.hasRemoteJourney(), () -> true);
+        journey.setHeight(12);
         control("pay", 216, FIRST_ACTION_Y, 84, AMBER, () -> send(ClaimMenu.PAY),
             () -> menu.view() == ClaimMenu.View.NEARBY, this::hasTrain);
         control("choose_owner", 129, FIRST_ACTION_Y, 83, METAL, () -> send(ClaimMenu.CHOOSE_OWNER),
@@ -185,9 +189,9 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
     protected void renderBg(@Nonnull GuiGraphics g, float partialTick, int mouseX, int mouseY) {
         panel(g, leftPos, topPos, imageWidth, imageHeight, DARK, true);
         panel(g, leftPos, topPos, imageWidth, 22, METAL, false);
-        panel(g, leftPos + 5, topPos + ACTION_AREA_TOP, imageWidth - 10, imageHeight - ACTION_AREA_TOP - 5,
+        panel(g, leftPos + 5, topPos + ACTION_AREA_TOP, imageWidth - 10, ACTION_AREA_HEIGHT,
             WELL, true);
-        g.hLine(leftPos + 8, leftPos + imageWidth - 9, topPos + STATUS_Y - 4, 0xFF5D5B50);
+        g.hLine(leftPos + 8, leftPos + imageWidth - 9, topPos + STATUS_DIVIDER_Y, 0xFF5D5B50);
         panel(g, leftPos + 5, topPos + 27, 133, 152, WELL, true);
         panel(g, leftPos + 142, topPos + 27, 161, 152, WELL, true);
         g.hLine(leftPos + 8, leftPos + 134, topPos + PAGE_BUTTON_Y - 2, 0xFF5D5B50);
@@ -221,7 +225,8 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
         if (menu.row(0).isEmpty()) text(g, font, label("empty"), 9, 78, 123, MUTED);
         var footer = menu.footer();
         if (claimedList() && footer.size() > 3) {
-            text(g, font, footer.get(3), 9, STATUS_Y, 290, TEXT);
+            int statusRight = menu.hasRemoteJourney() ? JOURNEY_BUTTON_X - 4 : imageWidth - 9;
+            text(g, font, footer.get(3), STATUS_TEXT_X, STATUS_TEXT_Y, statusRight - STATUS_TEXT_X, TEXT);
         }
         if (footer.size() >= 3) {
             var page = footer.get(1);
