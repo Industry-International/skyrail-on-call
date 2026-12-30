@@ -19,6 +19,15 @@ import net.minecraft.world.item.component.CustomData;
 public final class CallSignActions {
     public static final int MAX_BIND_DISTANCE = 16;
 
+    public static void assignPlacementName(ServerLevel level, CallSignEntity sign) {
+        if (sign.track() != null) {
+            CallStopNames.assignedName(level, sign.track());
+        } else if (sign.placementName() == null) {
+            var name = CallStopNames.randomName();
+            if (name != null) sign.setPlacementName(name);
+        }
+    }
+
     public static void open(ServerLevel level, ServerPlayer player, BlockPos pos) {
         if (!player.canInteractWithBlock(pos, 0) || !pos.closerToCenterThan(player.getEyePosition(), 6)
             || !(level.getBlockEntity(pos) instanceof CallSignEntity sign)) return;

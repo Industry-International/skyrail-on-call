@@ -26,13 +26,15 @@ public final class CallStopNames extends SavedData {
         if (saved != null) {
             return saved;
         }
-        var pool = TrainTemplates.stationNames();
-        if (pool.isEmpty()) {
-            return null;
-        }
-        StationName name = pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
-        data.put(track, name);
+        StationName name = randomName();
+        if (name != null) data.put(track, name);
         return name;
+    }
+
+    @Nullable
+    static StationName randomName() {
+        var pool = TrainTemplates.stationNames();
+        return pool.isEmpty() ? null : pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
     }
 
     public static void rename(ServerLevel level, BlockPos track, String name) {

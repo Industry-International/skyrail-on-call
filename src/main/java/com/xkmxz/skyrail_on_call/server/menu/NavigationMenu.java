@@ -676,6 +676,12 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 next.putString("PickupName", next.getString("Source"));
             }
             next.putBoolean("Rename", canRename(player, source));
+        } else if (mode == Mode.SIGN && origin != null
+            && player.serverLevel().getBlockEntity(origin.pos()) instanceof CallSignEntity sign
+            && sign.placementName() != null) {
+            String name = encode(sign.placementName().component(player.registryAccess()), player);
+            next.putString("Source", name);
+            next.putString("PickupName", name);
         }
         if (train != null) {
             next.putString("Train", encode(train.name, player));

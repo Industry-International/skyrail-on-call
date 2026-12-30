@@ -4,11 +4,14 @@ import com.mojang.serialization.MapCodec;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -52,6 +55,15 @@ final class CallSignBlock extends Block implements EntityBlock {
     @Nonnull
     public CallSignEntity newBlockEntity(@Nonnull BlockPos pos, @Nonnull BlockState state) {
         return new CallSignEntity(pos, state);
+    }
+
+    @Override
+    public void setPlacedBy(@Nonnull Level level, @Nonnull BlockPos pos, @Nonnull BlockState state,
+                            @Nullable LivingEntity placer, @Nonnull ItemStack stack) {
+        super.setPlacedBy(level, pos, state, placer, stack);
+        if (level instanceof ServerLevel server && server.getBlockEntity(pos) instanceof CallSignEntity sign) {
+            CallSignActions.assignPlacementName(server, sign);
+        }
     }
 
     @Override
