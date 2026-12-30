@@ -31,9 +31,8 @@ public final class CallSignActions {
             }
             var station = stations.discover(player, sign);
             player.displayClientMessage(NavigationTrips.text("discovered", station.name(player)), true);
-            return;
         }
-        NavigationMenu.open(player, NavigationMenu.Mode.SIGN, GlobalPos.of(level.dimension(), pos), null);
+        NavigationMenu.open(player, NavigationMenu.Mode.SIGN, key, null);
     }
 
     public static void call(ServerLevel server, ServerPlayer caller, BlockPos pos) {

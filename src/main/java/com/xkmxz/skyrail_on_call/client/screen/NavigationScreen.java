@@ -1132,7 +1132,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         panel(g, 20, 493, 290, 106);
         panel(g, 322, 493, 522, 106);
         boolean active = state.getBoolean("Active");
-        label(g, caption("current_station"), 36, 505, 14, 258, 0xFFE6BC6B);
+        label(g, caption("boarding_station"), 36, 505, 14, 258, 0xFFE6BC6B);
         label(g, component(state, "Source"), 36, 527, 14, 258, 0xFFF2E9D7);
         label(g, caption(active ? "journey" : "dispatch_layout"), 338, 505, 14, 490, 0xFFE6BC6B);
         var summary = state.contains("Target") ? destination(state).copy() : caption("no_destination").copy();
@@ -1166,7 +1166,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         label(g, feedback(state), 620, 228, 16, 208,
             state.contains("Failure") || !state.getBoolean("Ready") && !active ? 0xFFE49F90 : 0xFFB1D18D);
         if (state.contains("Source") && !active) {
-            label(g, component(state, "Source"), 620, state.contains("Target") ? 266 : 281, 14, 208, 0xFFF2E9D7);
+            label(g, caption("map_boarding_summary", component(state, "PickupName")), 620,
+                state.contains("Target") ? 266 : 281, 14, 208, 0xFFF2E9D7);
         }
         if (view == View.GENERATION && state.contains("PickupTrack")) {
             var point = BlockPos.of(state.getLong("PickupTrack"));
@@ -1336,8 +1337,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                 ? BlockPos.of(state.getLong("Vehicle")) : null;
             return new RouteEnds(start, BlockPos.of(state.getLong("PickupTrack")));
         }
-        String origin = menu.mode == NavigationMenu.Mode.SIGN ? "Center" : "PickupTrack";
-        return new RouteEnds(state.contains(origin) ? BlockPos.of(state.getLong(origin)) : null,
+        return new RouteEnds(state.contains("PickupTrack") ? BlockPos.of(state.getLong("PickupTrack")) : null,
             state.contains("Target") ? routeTarget(state) : null);
     }
 
@@ -1488,14 +1488,15 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                         var data = new CompoundTag();
                         data.putLong("Pos", station.getLong("Pos"));
                         data.putString("Dimension", station.getString("Dimension"));
-                        if (view == View.PICKUP) {
-                            pickupCandidate = data;
-                        } else if (view == View.SELECT) {
-                            destinationCandidate = data;
-                            mapCoordinates = null;
-                        } else {
+                        if (!registry()) {
                             send(Action.PREVIEW_STATION, data);
                             return;
+                        }
+                        if (view == View.PICKUP) {
+                            pickupCandidate = data;
+                        } else {
+                            destinationCandidate = data;
+                            mapCoordinates = null;
                         }
                         dirtyMap();
                     }

@@ -670,6 +670,11 @@ public final class NavigationMenu extends AbstractContainerMenu {
         if (source != null) {
             next.putLong("Center", source.track().asLong());
             next.putString("Source", encode(source.name(player), player));
+            if (mode == Mode.SIGN) {
+                next.put("Pickup", NavigationStations.position(source.sign()));
+                next.putLong("PickupTrack", source.track().asLong());
+                next.putString("PickupName", next.getString("Source"));
+            }
             next.putBoolean("Rename", canRename(player, source));
         }
         if (train != null) {
@@ -690,7 +695,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
             tag.putLong("Track", station.track().asLong());
             tag.putString("Name", encode(station.name(player), player));
             var level = player.getServer().getLevel(pos.dimension());
-            tag.putBoolean("Available", !pos.equals(origin) && dimension.equals(pos.dimension())
+            tag.putBoolean("Available", (mode != Mode.SIGN || source != null && !source.track().equals(station.track()))
+                && dimension.equals(pos.dimension())
                 && level != null && (!level.hasChunkAt(station.track()) || TemporaryTrains.isCallStop(level, station.track())));
             list.add(tag);
         }
@@ -703,6 +709,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
             }
         }
         if (feedback != null) next.putString("Feedback", encode(feedback, player));
+        else if (mode == Mode.SIGN && source == null && !showTrip)
+            next.putString("Feedback", encode(Component.translatable("skyrail_on_call.unbound"), player));
         if (target != null && !showTrip) {
             next.putLong("Target", target.pos().asLong());
             if (exact) next.put("Selected", NavigationStations.position(selectedStation));
