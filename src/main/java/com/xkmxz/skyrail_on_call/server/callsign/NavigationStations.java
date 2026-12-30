@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.callsign;
 
+import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
+
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -58,7 +60,7 @@ public final class NavigationStations extends SavedData {
         var station = stations.get(key);
         if (station == null) return null;
         var level = player.getServer().getLevel(key.dimension());
-        if (level != null && level.hasChunkAt(key.pos())) {
+        if (level != null && hasLoadedChunk(level, key.pos())) {
             if (!(level.getBlockEntity(key.pos()) instanceof CallSignEntity sign) || sign.track() == null) return null;
             if (!station.track().equals(sign.track())) {
                 station = new Station(key, sign.track(), station.owner());

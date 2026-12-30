@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
+import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
+
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageBogey;
@@ -62,7 +64,7 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
     public record TrackAnchor(TrackGraph graph, Direction forward, TravellingPoint point) {}
 
     public static TrackAnchor trackAnchor(ServerLevel level, BlockPos trackPos) {
-        if (!level.hasChunkAt(trackPos)) {
+        if (!hasLoadedChunk(level, trackPos)) {
             return null;
         }
         var state = level.getBlockState(trackPos);

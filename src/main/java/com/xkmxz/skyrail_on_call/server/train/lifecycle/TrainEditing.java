@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
+import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
+
 import com.simibubi.create.Create;
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.api.contraption.BlockMovementChecks;
@@ -182,7 +184,7 @@ public final class TrainEditing {
         int carriage = -1;
         if (!level.getBlockState(reference).isAir()) {
             for (var stationPos : ACTIVE_EDITORS.getOrDefault(level, Set.of())) {
-                if (!level.hasChunkAt(stationPos)
+                if (!hasLoadedChunk(level, stationPos)
                     || !(level.getBlockEntity(stationPos) instanceof TrainEditorEntity editor)
                     || !editor.active() || !editor.session().hasUUID("BlockOwnership")) continue;
                 var areas = editor.session().getList("Areas", Tag.TAG_COMPOUND);
@@ -258,7 +260,7 @@ public final class TrainEditing {
         var positions = new ArrayList<Long>();
         for (BlockPos pos : BlockPos.betweenClosed(first, second)) {
             if (pos.equals(editor.getBlockPos()) || owned.contains(pos.asLong())) continue;
-            if (!level.hasChunkAt(pos)) throw blocked("chunk_unloaded", pos.immutable());
+            if (!hasLoadedChunk(level, pos)) throw blocked("chunk_unloaded", pos.immutable());
             var state = level.getBlockState(pos);
             if (state.isAir()) continue;
             positions.add(pos.asLong());
@@ -545,7 +547,7 @@ public final class TrainEditing {
         for (BlockPos pos : BlockPos.betweenClosed(BlockPos.containing(target.minX, target.minY, target.minZ).offset(-1, -1, -1),
             BlockPos.containing(target.maxX, target.maxY, target.maxZ).offset(1, 1, 1))) {
             if (ignored.contains(pos)) continue;
-            if (!level.hasChunkAt(pos)) throw blocked("chunk_unloaded", pos.immutable());
+            if (!hasLoadedChunk(level, pos)) throw blocked("chunk_unloaded", pos.immutable());
             var shape = level.getBlockState(pos).getCollisionShape(level, pos).move(pos.getX(), pos.getY(), pos.getZ());
             if (Shapes.joinIsNotEmpty(shape, targetShape, BooleanOp.AND)) return pos.immutable();
         }
@@ -622,7 +624,7 @@ public final class TrainEditing {
     }
 
     private static void checkPosition(ServerLevel level, BlockPos pos) {
-        if (!level.hasChunkAt(pos)) throw blocked("chunk_unloaded", pos);
+        if (!hasLoadedChunk(level, pos)) throw blocked("chunk_unloaded", pos);
         if (!level.getWorldBorder().isWithinBounds(pos)) throw blocked("world_border", pos);
         if (level.isOutsideBuildHeight(pos)) throw blocked("build_height", pos);
         if (level.isOutsideBuildHeight(pos.below(LIFT))) throw blocked("build_height", pos.below(LIFT));
@@ -655,7 +657,7 @@ public final class TrainEditing {
             Vec3 pos = point.getPosition(train.graph);
             var track = BlockPos.containing(pos.subtract(0, 0.01, 0));
             require(!point.edge.isTurn(), "wheel_curve", wheel, track.toShortString());
-            if (!level.hasChunkAt(track)) throw blocked("chunk_unloaded", track);
+            if (!hasLoadedChunk(level, track)) throw blocked("chunk_unloaded", track);
             if (!(level.getBlockState(track).getBlock() instanceof ITrackBlock)) throw blocked("track_missing", track);
             points.add(pos);
         });

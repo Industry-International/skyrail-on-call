@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
+import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
+
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.track.TrackBlockEntity;
 import com.simibubi.create.content.trains.track.TrackPropagator;
@@ -32,10 +34,10 @@ public final class TrackConnections {
             if (pending.getFirst().due > event.getServer().getTickCount()) break;
             var check = pending.removeFirst();
             var level = check.level;
-            if (!level.hasChunkAt(check.pos) || !(level.getBlockEntity(check.pos) instanceof TrackBlockEntity track)) continue;
+            if (!hasLoadedChunk(level, check.pos) || !(level.getBlockEntity(check.pos) instanceof TrackBlockEntity track)) continue;
             for (var curve : List.copyOf(track.getConnections().values())) {
                 var end = curve.bePositions.getSecond();
-                if (!level.hasChunkAt(end) || !(level.getBlockEntity(end) instanceof TrackBlockEntity other)) continue;
+                if (!hasLoadedChunk(level, end) || !(level.getBlockEntity(end) instanceof TrackBlockEntity other)) continue;
                 var reverse = other.getConnections().get(check.pos);
                 if (reverse == null || !curve.secondary().equalsSansMaterial(reverse)) continue;
                 var from = TrainPlacement.trackAnchor(level, check.pos);

@@ -52,9 +52,10 @@ public final class Config {
             .comment("设为 true 时，允许机械动力列车站解除组装召唤列车。")
             .define("allowStandardStationDisassembly", false);
         PACK_WEIGHTS = builder.comment("Pack IDs with a global weight, as pack_id=weight. Omit to weight groups directly.")
-            .defineListAllowEmpty("packWeights", List.of(), TrainGeneration::validPack);
+            .defineListAllowEmpty("packWeights", List.of(), null, TrainGeneration::validPack);
         ENABLED_GROUPS = builder.comment("Train groups as template_id=weight or pack_id:series_id=weight. Negative weights keep a group disabled.")
-            .defineListAllowEmpty("enabledGroups", List.of(TrainTemplates.EXAMPLE_SERIES + "=1"), TrainGeneration::validGroup);
+            .defineListAllowEmpty("enabledGroups", List.of(TrainTemplates.EXAMPLE_SERIES + "=1"),
+                null, TrainGeneration::validGroup);
         builder.pop();
         builder.translation("skyrail_on_call.configuration.trainClaims").push("trainClaims");
         CLAIM_LIMIT = builder.translation("skyrail_on_call.configuration.claimLimit")

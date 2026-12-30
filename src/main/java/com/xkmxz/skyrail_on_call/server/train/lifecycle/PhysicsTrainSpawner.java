@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
+import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
+
 import com.crystaelix.simurail.api.bogey.BogeySubtype;
 import com.crystaelix.simurail.api.bogey.BogeyType;
 import com.crystaelix.simurail.api.track.TrackTypeOverrides;
@@ -51,7 +53,7 @@ final class PhysicsTrainSpawner {
             int max = template.maxTrackOffset();
             for (int i = min; i <= max; i++) {
                 var pos = front.relative(forward, i);
-                if (!level.hasChunkAt(pos) || !level.getBlockState(pos).equals(state)) break;
+                if (!hasLoadedChunk(level, pos) || !level.getBlockState(pos).equals(state)) break;
                 path.add(Vec3.atBottomCenterOf(pos));
             }
             if (path.size() != max - min + 1) continue;
@@ -59,7 +61,7 @@ final class PhysicsTrainSpawner {
             var space = template.space(front.above(), forward).move(0, height - center.getY() - 1.5, 0);
             if (!level.getWorldBorder().isWithinBounds(space) || space.maxY > level.getMaxBuildHeight()
                 || BlockPos.betweenClosedStream(space.deflate(0.01)).anyMatch(pos ->
-                    !level.hasChunkAt(pos) || !level.isEmptyBlock(pos))
+                    !hasLoadedChunk(level, pos) || !level.isEmptyBlock(pos))
                 || !level.getEntities(null, space).isEmpty()
                 || container.queryIntersecting(new BoundingBox3d(space)).iterator().hasNext()
                 || !RailTraffic.canSpawn(level, path)) {

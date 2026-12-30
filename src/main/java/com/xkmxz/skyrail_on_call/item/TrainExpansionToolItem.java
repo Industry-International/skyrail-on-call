@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.item;
 
+import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
+
 import com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainEditing;
 import com.xkmxz.skyrail_on_call.server.menu.TrainEditorMenu;
@@ -144,7 +146,7 @@ public final class TrainExpansionToolItem extends Item {
                                                     BlockPos pos) {
         var server = caller.serverLevel();
         BlockPos stationPos = BlockPos.of(data.getLong(STATION));
-        if (!server.hasChunkAt(stationPos)) {
+        if (!hasLoadedChunk(server, stationPos)) {
             caller.displayClientMessage(label("chunk_unloaded", stationPos.toShortString()), true);
             return;
         }

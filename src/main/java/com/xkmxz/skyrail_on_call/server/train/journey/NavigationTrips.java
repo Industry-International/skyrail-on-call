@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.journey;
 
+import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
+
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageBogey;
@@ -351,7 +353,7 @@ public final class NavigationTrips {
         Vec3 point = Vec3.atBottomCenterOf(target.pos());
         var level = server.getLevel(target.dimension());
         if (level == null) return null;
-        boolean bound = exact && level.hasChunkAt(target.pos());
+        boolean bound = exact && hasLoadedChunk(level, target.pos());
         List<RemoteTrackDestination> candidates;
         if (bound) {
             var anchor = TrainPlacement.trackAnchor(level, target.pos());

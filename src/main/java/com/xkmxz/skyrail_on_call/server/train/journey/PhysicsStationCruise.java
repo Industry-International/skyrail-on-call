@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.journey;
 
+import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
+
 import com.crystaelix.simurail.content.bogey.PhysicsBogeyBlockEntity;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.station.GlobalStation;
@@ -125,7 +127,7 @@ final class PhysicsStationCruise {
             if (reason != CallJourney.StopReason.NONE) break;
             Vec3 to = scout.getPosition(graph);
             BlockPos pos = BlockPos.containing(to);
-            if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) break;
+            if (!hasLoadedChunk(level, pos) || !level.getWorldBorder().isWithinBounds(pos)) break;
             // 只复用本次前探中确认无其他载具的区域，弯道超出范围时重新查询。
             if (emptyArea == null || !emptyArea.contains(from) || !emptyArea.contains(to)) {
                 emptyArea = null;

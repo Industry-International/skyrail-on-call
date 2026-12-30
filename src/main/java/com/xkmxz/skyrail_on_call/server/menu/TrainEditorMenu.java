@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.menu;
 
+import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
+
 import com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity;
 import com.xkmxz.skyrail_on_call.item.TrainExpansionToolItem;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainEditing;
@@ -74,7 +76,7 @@ public final class TrainEditorMenu extends AbstractContainerMenu {
     @Override
     public boolean stillValid(@Nonnull Player player) {
         return editor == null || !player.isSpectator() && editor.getLevel() == player.level()
-            && player.level().hasChunkAt(editor.getBlockPos())
+            && hasLoadedChunk(player.level(), editor.getBlockPos())
             && player.level().getBlockEntity(editor.getBlockPos()) == editor
             && player.canInteractWithBlock(editor.getBlockPos(), 0);
     }

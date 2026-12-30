@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.menu;
 
+import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
+
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
@@ -471,7 +473,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             && !pickup.sign().equals(selectedStation)) {
             if (trainSource == Source.NEW) {
                 if (exact && pickup.sign().dimension().equals(player.serverLevel().dimension())
-                    && player.serverLevel().hasChunkAt(pickup.sign().pos())) {
+                    && hasLoadedChunk(player.serverLevel(), pickup.sign().pos())) {
                     callPlan = TemporaryTrains.previewNavigation(player, pickup.track(), target);
                     if (callPlan != null) preview = callPlan.plan();
                 }
@@ -519,7 +521,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         if (check) {
             if (boarding == null || requested == null || boarding.sign().equals(destinationKey)) return;
             if (trainSource == Source.NEW) {
-                if (!dimension.equals(player.serverLevel().dimension()) || !player.serverLevel().hasChunkAt(boarding.sign().pos())) return;
+                if (!dimension.equals(player.serverLevel().dimension()) || !hasLoadedChunk(player.serverLevel(), boarding.sign().pos())) return;
                 var call = TemporaryTrains.previewNavigation(player, boarding.track(), requested);
                 if (call != null) mapCheck.putLongArray("RouteCurves", call.previewGeometry());
             } else {
@@ -554,7 +556,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         var name = station == null ? Component.literal(target.pos().toShortString()) : station.name(player);
         if (trainSource == Source.NEW) {
             if (mode != Mode.ADMIN || callPlan == null || !pickup.sign().dimension().equals(player.serverLevel().dimension())
-                || !player.serverLevel().hasChunkAt(pickup.sign().pos())) {
+                || !hasLoadedChunk(player.serverLevel(), pickup.sign().pos())) {
                 feedback = NavigationTrips.text("no_route");
                 return;
             }
@@ -718,7 +720,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             String name = assigned == null ? null : assigned.json();
             boolean available = (mode != Mode.SIGN || source != null && !source.track().equals(station.track()))
                 && dimension.equals(pos.dimension())
-                && level != null && (!level.hasChunkAt(station.track()) || TemporaryTrains.isCallStop(level, station.track()));
+                && level != null && (!hasLoadedChunk(level, station.track()) || TemporaryTrains.isCallStop(level, station.track()));
             var old = count < stationRows.size() ? stationRows.get(count) : null;
             if (old == null || !old.station.equals(station) || !Objects.equals(old.name, name) || old.available != available) {
                 var tag = NavigationStations.position(pos);

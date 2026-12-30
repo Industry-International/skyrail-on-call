@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
+import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
+
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
@@ -62,7 +64,7 @@ final class CallDispatch {
         }
 
         boolean active(ServerPlayer player) {
-            return player != null && player.serverLevel() == level && level.hasChunkAt(station.pos())
+            return player != null && player.serverLevel() == level && hasLoadedChunk(level, station.pos())
                 && level.getBlockEntity(station.pos()) instanceof CallSignEntity sign
                 && (sign.track() == null || stop.equals(sign.track()))
                 && NavigationTrips.authorizedCall(player, station);
@@ -171,7 +173,7 @@ final class CallDispatch {
                 var occupancy = data.skyrail$occupancy();
                 if (occupancy != null && occupancy.holds(stop)) return true;
                 if ((occupancy == null || !occupancy.released()) && journey != null && stop.equals(journey.stop())) return true;
-                if ((occupancy == null || !occupancy.released()) && level.hasChunkAt(station.pos())
+                if ((occupancy == null || !occupancy.released()) && hasLoadedChunk(level, station.pos())
                     && level.getBlockEntity(station.pos()) instanceof CallSignEntity sign && stop.equals(sign.track())) return true;
             }
             // 使用车轮位置判断停车点占用，列车驶离后即可再次叫车。

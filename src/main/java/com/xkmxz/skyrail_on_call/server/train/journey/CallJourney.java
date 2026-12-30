@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.journey;
 
+import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
+
 import com.simibubi.create.Create;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.trains.entity.Train;
@@ -294,7 +296,7 @@ public final class CallJourney {
             }
             Vec3 to = scout.getPosition(train.graph);
             BlockPos position = BlockPos.containing(to);
-            if (!level.hasChunkAt(position)) {
+            if (!hasLoadedChunk(level, position)) {
                 reason = StopReason.UNLOADED;
                 break;
             }

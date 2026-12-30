@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.item;
 
+import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
+
 import com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainEditing;
 import java.util.List;
@@ -73,7 +75,7 @@ public final class TrainEditorItem extends BlockItem {
             return InteractionResult.CONSUME;
         }
         BlockPos stationPos = BlockPos.of(data.getLong(STATION));
-        if (!dimension.equals(data.getString(DIMENSION)) || !server.hasChunkAt(stationPos)
+        if (!dimension.equals(data.getString(DIMENSION)) || !hasLoadedChunk(server, stationPos)
             || !(server.getBlockEntity(stationPos) instanceof TrainEditorEntity station)
             || !data.getUUID(SESSION).equals(TrainEditing.assignmentSession(caller, station))) {
             caller.sendSystemMessage(label("assignment_rebind"));
@@ -81,9 +83,9 @@ public final class TrainEditorItem extends BlockItem {
         }
         if (data.contains(TARGET, Tag.TAG_LONG)) {
             var target = BlockPos.of(data.getLong(TARGET));
-            if (server.hasChunkAt(target) && TrainEditing.assignBlock(server, caller, station, target, pos)) {
+            if (hasLoadedChunk(server, target) && TrainEditing.assignBlock(server, caller, station, target, pos)) {
                 CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.remove(TARGET));
-            } else if (!server.hasChunkAt(target)) {
+            } else if (!hasLoadedChunk(server, target)) {
                 caller.sendSystemMessage(label("not_ready"));
             }
         } else if (TrainEditing.assignBlock(server, caller, station, pos, null)) {

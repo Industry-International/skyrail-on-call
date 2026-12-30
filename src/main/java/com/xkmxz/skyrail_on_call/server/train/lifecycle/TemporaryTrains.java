@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
+import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
+
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.Create;
@@ -142,8 +144,7 @@ public final class TemporaryTrains {
             var controls = AllBlocks.TRAIN_CONTROLS.get();
             var settings = new StructurePlaceSettings();
             boolean rearCab = rear.structure().filterBlocks(BlockPos.ZERO, settings, controls).stream()
-                .anyMatch(block -> block.state().rotate(rear.rotation()).getValue(
-                    ControlsBlock.FACING) == Direction.WEST);
+                .anyMatch(block -> rear.rotation().rotate(block.state().getValue(ControlsBlock.FACING)) == Direction.WEST);
             var plan = NavigationTrips.plan(player.getServer(), train, target, true, rearCab);
             if (plan == null) continue;
             var geometry = plan.geometry();
@@ -334,10 +335,6 @@ public final class TemporaryTrains {
     private static boolean hasClearSpace(ServerLevel level, TrainPlacement placement) {
         return placement.route().stream().allMatch(pos -> hasLoadedChunk(level, BlockPos.containing(pos)))
             && placement.spaces().stream().allMatch(space -> hasClearSpace(level, space));
-    }
-
-    private static boolean hasLoadedChunk(ServerLevel level, BlockPos pos) {
-        return level.hasChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()));
     }
 
     private static boolean hasLoadedChunks(ServerLevel level, AABB space) {
