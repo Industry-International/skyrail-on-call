@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.command;
 
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
@@ -61,18 +62,12 @@ public final class CallSignCommands {
                 .executes(context -> spawn(context.getSource(), TemporaryTrains.MAX_SPAWN_RADIUS))
                 .then(Commands.argument("radius", IntegerArgumentType.integer(1, TemporaryTrains.MAX_SPAWN_RADIUS))
                     .executes(context -> spawn(context.getSource(), IntegerArgumentType.getInteger(context, "radius"))))
-                .then(Commands.literal("pack").then(Commands.argument("pack", StringArgumentType.word())
-                    .suggests((context, builder) -> SharedSuggestionProvider.suggest(TrainTemplates.seriesIds().stream()
-                        .map(id -> id.substring(0, id.indexOf(':'))).distinct(), builder))
-                    .executes(context -> spawnFromPack(context.getSource(), StringArgumentType.getString(context, "pack")))
-                    .then(Commands.argument("series", StringArgumentType.word())
-                        .suggests((context, builder) -> {
-                            String pack = StringArgumentType.getString(context, "pack");
-                            return SharedSuggestionProvider.suggest(seriesInPack(pack).stream()
-                                .map(id -> id.substring(pack.length() + 1)), builder);
-                        })
-                        .executes(context -> spawnSeries(context.getSource(), StringArgumentType.getString(context, "pack")
-                            + ":" + StringArgumentType.getString(context, "series")))))))
+                .then(packOptions(false))
+                .then(Commands.literal("at")
+                    .then(Commands.argument("track", BlockPosArgument.blockPos())
+                        .executes(context -> queueSpawn(context.getSource(), TemporaryTrains.MAX_SPAWN_RADIUS,
+                            selectedTrack(context), TrainTemplates::selected, Component.translatable("skyrail_on_call.command.spawned")))
+                        .then(packOptions(true)))))
             .then(Commands.literal("query")
                 .requires(source -> source.hasPermission(2))
                 .then(Commands.literal("train")
@@ -100,6 +95,7 @@ public final class CallSignCommands {
         }
         if (skyrail.getChild("spawn").canUse(source) && source.getEntity() instanceof ServerPlayer) {
             sendHelp(source, "spawn", "/skyrail spawn [radius]", TemporaryTrains.MAX_SPAWN_RADIUS);
+            sendHelp(source, "spawn_at", "/skyrail spawn at <x> <y> <z> [pack <pack_id> [series_id]]");
             sendHelp(source, "spawn_pack", "/skyrail spawn pack <pack_id> [series_id]", TemporaryTrains.MAX_SPAWN_RADIUS);
         }
         if (skyrail.getChild("clear").canUse(source)) {
@@ -151,7 +147,7 @@ public final class CallSignCommands {
     }
 
     private static int spawn(CommandSourceStack source, int radius) throws CommandSyntaxException {
-        return queueSpawn(source, source.getPlayerOrException(), radius, TrainTemplates::selected,
+        return queueSpawn(source, radius, null, TrainTemplates::selected,
             Component.translatable("skyrail_on_call.command.spawned"));
     }
 
@@ -160,17 +156,45 @@ public final class CallSignCommands {
         return TrainTemplates.seriesIds().stream().filter(id -> id.startsWith(prefix)).toList();
     }
 
-    private static int spawnFromPack(CommandSourceStack source, String pack) throws CommandSyntaxException {
-        List<String> ids = seriesInPack(pack);
-        if (ids.isEmpty()) {
-            source.sendFailure(Component.translatable("skyrail_on_call.command.spawn_unknown_pack", pack));
-            return 0;
+    private static BlockPos selectedTrack(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        var source = context.getSource();
+        if (source.getPlayerOrException().serverLevel() != source.getLevel()) {
+            throw new com.mojang.brigadier.exceptions.SimpleCommandExceptionType(
+                Component.translatable("skyrail_on_call.command.spawn_dimension")).create();
         }
-        return spawnSeries(source, ids.get(ThreadLocalRandom.current().nextInt(ids.size())));
+        return BlockPosArgument.getLoadedBlockPos(context, "track");
     }
 
-    private static int spawnSeries(CommandSourceStack source, String id) throws CommandSyntaxException {
-        ServerPlayer player = source.getPlayerOrException();
+    private static LiteralArgumentBuilder<CommandSourceStack> packOptions(boolean atTrack) {
+        return Commands.literal("pack").then(Commands.argument("pack", StringArgumentType.word())
+            .suggests((context, builder) -> SharedSuggestionProvider.suggest(TrainTemplates.seriesIds().stream()
+                .map(id -> id.substring(0, id.indexOf(':'))).distinct(), builder))
+            .executes(context -> spawnFromPack(context, atTrack, null))
+            .then(Commands.argument("series", StringArgumentType.word())
+                .suggests((context, builder) -> {
+                    String pack = StringArgumentType.getString(context, "pack");
+                    return SharedSuggestionProvider.suggest(seriesInPack(pack).stream()
+                        .map(id -> id.substring(pack.length() + 1)), builder);
+                })
+                .executes(context -> spawnFromPack(context, atTrack, StringArgumentType.getString(context, "series")))));
+    }
+
+    private static int spawnFromPack(CommandContext<CommandSourceStack> context, boolean atTrack, String name)
+        throws CommandSyntaxException {
+        var source = context.getSource();
+        BlockPos track = atTrack ? selectedTrack(context) : null;
+        String pack = StringArgumentType.getString(context, "pack");
+        String id;
+        if (name == null) {
+            List<String> ids = seriesInPack(pack);
+            if (ids.isEmpty()) {
+                source.sendFailure(Component.translatable("skyrail_on_call.command.spawn_unknown_pack", pack));
+                return 0;
+            }
+            id = ids.get(ThreadLocalRandom.current().nextInt(ids.size()));
+        } else {
+            id = pack + ":" + name;
+        }
         TrainSeries series = TrainTemplates.series(id);
         if (series == null) {
             var missing = TrainTemplates.requiredMods(id).stream().filter(mod -> !mod.installed())
@@ -180,19 +204,22 @@ public final class CallSignCommands {
                 : Component.translatable("skyrail_on_call.template.missing_required_mods", String.join(", ", missing)));
             return 0;
         }
-        return queueSpawn(source, player, TemporaryTrains.MAX_SPAWN_RADIUS, () -> series,
+        return queueSpawn(source, TemporaryTrains.MAX_SPAWN_RADIUS, track, () -> series,
             Component.translatable("skyrail_on_call.command.spawned_series", series.label(), id));
     }
 
-    private static int queueSpawn(CommandSourceStack source, ServerPlayer player, int radius,
-                                  java.util.function.Supplier<TrainSeries> series, Component success) {
-        String result = TemporaryTrains.spawnNearest(player, radius, series, status -> {
+    private static int queueSpawn(CommandSourceStack source, int radius, BlockPos track,
+                                  java.util.function.Supplier<TrainSeries> series, Component success) throws CommandSyntaxException {
+        var player = source.getPlayerOrException();
+        java.util.function.Consumer<String> completed = status -> {
             if ("called".equals(status)) {
                 source.sendSuccess(() -> success, true);
             } else {
                 source.sendFailure(Component.translatable("skyrail_on_call." + status));
             }
-        });
+        };
+        String result = track == null ? TemporaryTrains.spawnNearest(player, radius, series, completed)
+            : TemporaryTrains.spawnAt(player, track, series, completed);
         if ("preparing_spawn".equals(result)) {
             source.sendSuccess(() -> Component.translatable("skyrail_on_call.preparing_spawn"), false);
             return 1;

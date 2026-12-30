@@ -188,6 +188,20 @@ public final class TemporaryTrains {
             return "command.no_track";
         }
         points.sort(Comparator.comparingDouble(SpawnPoint::distanceSquared));
+        return spawn(player, points, null, selectSeries, completed);
+    }
+
+    public static String spawnAt(ServerPlayer player, BlockPos track, Supplier<TrainSeries> selectSeries,
+                                 Consumer<String> completed) {
+        var anchor = TrainPlacement.trackAnchor(player.serverLevel(), track);
+        if (anchor == null) return "command.invalid_spawn_track";
+        var point = new SpawnPoint(anchor.graph(), anchor.point(), 0);
+        return spawn(player, List.of(point), track, selectSeries, completed);
+    }
+
+    private static String spawn(ServerPlayer player, List<SpawnPoint> points, BlockPos track,
+                                Supplier<TrainSeries> selectSeries, Consumer<String> completed) {
+        var level = player.serverLevel();
         TrainSeries series = selectSeries.get();
         if (series == null) {
             return "invalid_template";
@@ -210,7 +224,15 @@ public final class TemporaryTrains {
                     }
                     return TrainPreparation.queue(level, player, () -> level.getServer().getPlayerList().getPlayer(player.getUUID()) == player
                         && player.serverLevel() == level, formation,
-                        () -> TrainPlacement.resolve(level, candidate.graph(), point, formation, layout),
+                        () -> {
+                            if (track != null) {
+                                var current = TrainPlacement.trackAnchor(level, track);
+                                if (current == null || current.graph() != candidate.graph()
+                                    || current.point().edge != candidate.point().edge
+                                    || Math.abs(current.point().position - candidate.point().position) > 1e-6) return null;
+                            }
+                            return TrainPlacement.resolve(level, candidate.graph(), point, formation, layout);
+                        },
                         null, () -> null, series, resultAfterPreparation -> completed.accept(resultAfterPreparation.status()))
                         ? "preparing_spawn" : "call_busy";
                 }
@@ -223,9 +245,9 @@ public final class TemporaryTrains {
                 }
             }
         }
-        if (obstructed == 0) return "command.no_track";
+        if (obstructed == 0) return track == null ? "command.no_track" : "command.invalid_spawn_track";
         LOGGER.info("Skipped {} obstructed spawn placements for {} in {} near {}",
-            obstructed, series.id(), level.dimension().location(), player.blockPosition());
+            obstructed, series.id(), level.dimension().location(), track == null ? player.blockPosition() : track);
         return "obstructed";
     }
 
