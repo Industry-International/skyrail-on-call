@@ -19,6 +19,11 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3dc;
 
 final class PhysicsStationCruise {
+    enum LimitReason { CRUISE_GEAR, WAITING_AT_STATION, NO_TRACK, INVALID_TRACK_GRAPH, OCCUPIED_PATH,
+        REACHED_STATION, APPROACHING_STATION, CLEAR_TRACK_LENGTH, CURVE }
+
+    record SpeedLimit(double speed, LimitReason reason) {}
+
     private static final String TEXT = "skyrail_on_call.station.";
     private static final double STEP = 0.5;
     private static final double STOP_RANGE = 0.5;
@@ -67,8 +72,8 @@ final class PhysicsStationCruise {
         skipNext = false;
     }
 
-    double limit(ServerPlayer player, ServerSubLevel vehicle, PhysicsBogeyBlockEntity bogey, int drive, Direction forward,
-                 Vector3dc worldForward, double speed, double speedLimit) {
+    SpeedLimit limit(ServerPlayer player, ServerSubLevel vehicle, PhysicsBogeyBlockEntity bogey, int drive,
+                     Direction forward, Vector3dc worldForward, double speed, double speedLimit) {
         var level = player.serverLevel();
         if (waitingAt != null) {
             long remaining = departure - level.getGameTime();
@@ -77,17 +82,19 @@ final class PhysicsStationCruise {
                     player.displayClientMessage(Component.translatable(TEXT + "holding", waitingAt.displayName(),
                         (remaining + 19) / 20), true);
                 }
-                return 0;
+                return new SpeedLimit(0, LimitReason.WAITING_AT_STATION);
             }
             depart();
         }
-        if (bogey.isDerailed() || !bogey.hasTrack()) return 0;
+        if (bogey.isDerailed() || !bogey.hasTrack()) return new SpeedLimit(0, LimitReason.NO_TRACK);
         boolean front = (bogey.getFacing() == forward) == (drive > 0);
         var axle = bogey.getAxle(front);
         var graph = axle.getTrackGraph();
         var point = axle.getTrackPoint();
         if (graph == null || point == null || point.edge == null || point.edge.isInterDimensional()
-            || !point.node1.getLocation().getDimension().equals(level.dimension())) return 0;
+            || !point.node1.getLocation().getDimension().equals(level.dimension())) {
+            return new SpeedLimit(0, LimitReason.INVALID_TRACK_GRAPH);
+        }
 
         Vec3 origin = point.getPosition(graph);
         if (bypassed != null && bypassed.distanceToSqr(origin) > 16) bypassed = null;
@@ -95,7 +102,9 @@ final class PhysicsStationCruise {
         var tangent = scout.edge.getDirectionAt(scout.position);
         int direction = tangent.dot(new Vec3(worldForward.x(), worldForward.y(), worldForward.z())) * drive >= 0
             ? 1 : -1;
-        double lookAhead = Math.clamp(speed * speed / (2 * BRAKING_DECELERATION) + speed / 10 + 3, 6, 256);
+        double planningSpeed = Math.max(speed, speedLimit);
+        double lookAhead = Math.clamp(planningSpeed * planningSpeed / (2 * BRAKING_DECELERATION)
+            + planningSpeed / 10 + 3, 6, 256);
         double clear = 0;
         double curve = point.edge.isTurn() ? 0 : Double.POSITIVE_INFINITY;
         var path = new ArrayList<Vec3>();
@@ -133,7 +142,7 @@ final class PhysicsStationCruise {
             path.add(to);
             clear += STEP;
         }
-        if (!RailTraffic.canSpawn(level, path)) return 0;
+        if (!RailTraffic.canSpawn(level, path)) return new SpeedLimit(0, LimitReason.OCCUPIED_PATH);
         double stationLimit = Double.POSITIVE_INFINITY;
         if (stop != null) {
             if (skipNext) {
@@ -149,15 +158,19 @@ final class PhysicsStationCruise {
                         player.displayClientMessage(Component.translatable(TEXT + "holding", stop.displayName(),
                             seconds()), true);
                     }
-                    return 0;
+                    return new SpeedLimit(0, LimitReason.REACHED_STATION);
                 }
                 stationLimit = Math.sqrt(2 * BRAKING_DECELERATION * (stop.distance() - STOP_RANGE / 2));
             }
         }
-        double target = Math.min(Math.min(speedLimit, stationLimit),
-            Math.sqrt(2 * BRAKING_DECELERATION * Math.max(0, clear - 0.25)));
+        double clearTrackLimit = Math.sqrt(2 * BRAKING_DECELERATION * Math.max(0, clear - 0.25));
         double turnSpeed = Math.min(speedLimit, AllConfigs.server().trains.trainTurningTopSpeed.get());
-        return Math.min(target, Math.sqrt(turnSpeed * turnSpeed + 2 * BRAKING_DECELERATION * curve));
+        double curveLimit = Math.sqrt(turnSpeed * turnSpeed + 2 * BRAKING_DECELERATION * curve);
+        double target = Math.min(Math.min(speedLimit, stationLimit), Math.min(clearTrackLimit, curveLimit));
+        if (target == speedLimit) return new SpeedLimit(target, LimitReason.CRUISE_GEAR);
+        if (target == stationLimit) return new SpeedLimit(target, LimitReason.APPROACHING_STATION);
+        if (target == clearTrackLimit) return new SpeedLimit(target, LimitReason.CLEAR_TRACK_LENGTH);
+        return new SpeedLimit(target, LimitReason.CURVE);
     }
 
     private boolean accepts(Vec3 position) {

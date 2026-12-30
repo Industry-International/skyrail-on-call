@@ -405,7 +405,7 @@
   "skyrail_on_call.configuration.maxCruiseSpeed": "Maximum Cruise Speed (blocks/s)",
   "skyrail_on_call.configuration.maxCruiseSpeed.tooltip": "Speed limit for automatic cruising on clear, straight track. Gear 5 uses this limit. Defaults to 12, with a range of 1 to 40.",
   "skyrail_on_call.configuration.maxPhysicsCruiseSpeed": "Physics Train Maximum Cruise Speed (blocks/s)",
-  "skyrail_on_call.configuration.maxPhysicsCruiseSpeed.tooltip": "Gear 5 target speed for physics trains on clear, straight track. Defaults to 6, with a range of 1 to 40.",
+  "skyrail_on_call.configuration.maxPhysicsCruiseSpeed.tooltip": "Gear 5 cruise target and maximum manual driving speed for physics trains. Defaults to 6, with a range of 1 to 40.",
   "key.categories.skyrail_on_call": "Skyrail On Call",
   "key.skyrail_on_call.cruise": "Toggle Train Cruise",
   "skyrail_on_call.cruise.manual": "Manual driving · Press %s to cruise",

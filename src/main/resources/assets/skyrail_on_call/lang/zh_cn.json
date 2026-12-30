@@ -405,7 +405,7 @@
   "skyrail_on_call.configuration.maxCruiseSpeed": "最高巡航速度（格/秒）",
   "skyrail_on_call.configuration.maxCruiseSpeed.tooltip": "列车在畅通直轨上的自动巡航速度上限，驾驶台五挡使用此上限。默认 12，可设为 1 至 40。",
   "skyrail_on_call.configuration.maxPhysicsCruiseSpeed": "航空学列车最高巡航速度（格/秒）",
-  "skyrail_on_call.configuration.maxPhysicsCruiseSpeed.tooltip": "航空学列车在畅通直轨上使用五挡时的目标速度。默认 6，可设为 1 至 40。",
+  "skyrail_on_call.configuration.maxPhysicsCruiseSpeed.tooltip": "航空学列车的五挡巡航目标，也是手动驾驶的最高速度。默认 6，可设为 1 至 40。",
   "key.categories.skyrail_on_call": "云轨应召",
   "key.skyrail_on_call.cruise": "切换列车自动巡航",
   "skyrail_on_call.cruise.manual": "手动驾驶 · 按 %s 开启自动巡航",

@@ -43,7 +43,7 @@ public final class Config {
             .translation("skyrail_on_call.configuration.maxCruiseSpeed")
             .defineInRange("maxCruiseSpeed", 12.0, MIN_CRUISE_SPEED, CRUISE_SPEED_LIMIT);
         MAX_PHYSICS_CRUISE_SPEED = builder
-            .comment("航空学列车自动巡航的最高速度，单位为格/秒。驾驶台的五挡使用此上限。")
+            .comment("航空学列车的最高速度，单位为格/秒。自动巡航五挡和手动驾驶共用此上限。")
             .translation("skyrail_on_call.configuration.maxPhysicsCruiseSpeed")
             .defineInRange("maxPhysicsCruiseSpeed", 6.0, MIN_CRUISE_SPEED, CRUISE_SPEED_LIMIT);
         STATION_STOP_SECONDS = builder.translation("skyrail_on_call.configuration.stationStopSeconds")
