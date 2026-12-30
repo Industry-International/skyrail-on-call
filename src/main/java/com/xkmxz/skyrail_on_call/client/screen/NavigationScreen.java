@@ -1121,6 +1121,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     private Component feedback(CompoundTag state) {
         return localFeedback != null && !state.contains("Phase") ? localFeedback
+            : state.getInt("QueuePosition") > 0 ? caption("queued", state.getInt("QueuePosition"))
             : state.getBoolean("TrafficWait") ? caption("traffic_wait")
             : state.contains("Failure") ? component(state, "Failure")
             : state.contains("Phase") ? caption(state.getString("Phase")) : component(state, "Feedback");

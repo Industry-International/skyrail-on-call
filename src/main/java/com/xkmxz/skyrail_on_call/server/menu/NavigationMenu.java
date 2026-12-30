@@ -276,7 +276,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 if (mode == Mode.SIGN) {
                     String result = TemporaryTrains.callNavigation(player, origin, source.track(), callPlan);
                     feedback = Component.translatable("skyrail_on_call." + result);
-                    if ("preparing_call".equals(result)) {
+                    if (TemporaryTrains.accepted(result)) {
                         NavigationTrips.waitForTrain(player, origin, target, selectedStation, name, preview);
                     }
                 } else {
@@ -547,7 +547,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             }
             String result = TemporaryTrains.callNavigation(player, pickup.sign(), pickup.track(), callPlan);
             feedback = Component.translatable("skyrail_on_call." + result);
-            if ("preparing_call".equals(result)) {
+            if (TemporaryTrains.accepted(result)) {
                 NavigationTrips.waitForTrain(player, pickup.sign(), target, selectedStation, name, preview, true);
                 pendingSpawn = NavigationTrips.registryTrip(player);
             }
@@ -709,7 +709,10 @@ public final class NavigationMenu extends AbstractContainerMenu {
             else next.putInt("Revision", coordinateRevision);
         }
         if (showTrip) {
-            if (trip.train == null && trip.active()) next.putBoolean("AwaitingTrain", true);
+            if (trip.train == null && trip.active()) {
+                next.putBoolean("AwaitingTrain", true);
+                next.putInt("QueuePosition", TemporaryTrains.queuePosition(trip.origin, player.getUUID()));
+            }
             if (trip.phase.equals("arrived")) next.putDouble("Remaining", 0);
             next.putString("Phase", trip.phase);
             if (trip.active() && train != null && com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic.waiting(train))

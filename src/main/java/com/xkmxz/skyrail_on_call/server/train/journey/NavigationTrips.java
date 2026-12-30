@@ -294,6 +294,36 @@ public final class NavigationTrips {
         Create.RAILWAYS.markTracksDirty();
     }
 
+    static boolean reroute(Train train, Vec3 blocked) {
+        var trip = activeTrip(train);
+        if (trip == null || trip.plan == null || train.derailed || CallJourney.hasDriver(train)
+            || train.navigation.waitingForSignal != null || train.navigation.destination != trip.plan.destination
+            || !trip.plan.destination.isOn(train.graph)) return false;
+        var old = trip.plan;
+        boolean forward = !train.navigation.destinationBehindTrain;
+        var path = old.destination.detour(train, forward, blocked);
+        if (path == null) return false;
+        var geometry = route(old.destination, path, CallJourney.front(train, forward ? 1 : -1));
+        if (geometry.length == 0) return false;
+        var points = new ArrayList<Vec3>();
+        for (var curve : TrackGeometry.decode(geometry)) {
+            points.clear();
+            curve.sample(0.15, points::add);
+            for (int i = 1; i < points.size(); i++) {
+                var from = points.get(i - 1);
+                var delta = points.get(i).subtract(from);
+                double t = blocked.subtract(from).dot(delta) / Math.max(1e-9, delta.lengthSqr());
+                if (from.add(delta.scale(Math.clamp(t, 0, 1))).distanceToSqr(blocked) <= 6.25) return false;
+            }
+        }
+        // Same destination instance: Create replaces the path in place without cancelling the trip.
+        if (old.destination.withEdgePoint(() -> train.navigation.startNavigation(path)) < 0) return false;
+        trip.plan = new Plan(old.destination, path, geometry, old.station, old.arrivalEnd);
+        RailTraffic.register(train, trip.plan);
+        Create.RAILWAYS.markTracksDirty();
+        return true;
+    }
+
     private static boolean start(Train train, Plan plan) {
         if (plan == null || !plan.destination.isOn(train.graph) || plan.alreadyThere()
             || train.navigation.destination != null || CallJourney.hasDriver(train)) return false;
@@ -322,6 +352,11 @@ public final class NavigationTrips {
         trip.administrator = administrator;
         trip.destinationSign = destinationSign;
         TRIPS.put(player.getUUID(), trip);
+    }
+
+    public static boolean authorizedCall(ServerPlayer player, GlobalPos station) {
+        var trip = get(player, station, null);
+        return trip == null || !trip.phase.equals("preparing") || !trip.administrator || player.hasPermissions(2);
     }
 
     public static boolean holdForBoarding(Train train) {
@@ -361,6 +396,10 @@ public final class NavigationTrips {
                 }
                 continue;
             }
+            if (trip.train == null && trip.origin != null && TemporaryTrains.navigationPending(trip.origin, entry.getKey())) {
+                trip.deadline++;
+                continue;
+            }
             if (now > trip.deadline || trip.administrator && !player.hasPermissions(2)) {
                 if (trip.origin != null) TemporaryTrains.cancelNavigationCall(trip.origin, entry.getKey());
                 finish(player, trip, "interrupted");
@@ -374,7 +413,7 @@ public final class NavigationTrips {
                 var level = server.getLevel(trip.origin.dimension());
                 train = level == null ? null : TemporaryTrains.find(level, trip.origin.pos());
                 if (train == null || !entry.getKey().equals(train.owner)) {
-                    if (!TemporaryTrains.navigationPending(trip.origin, entry.getKey())) finish(player, trip, "interrupted");
+                    finish(player, trip, "interrupted");
                     continue;
                 }
                 trip.train = train.id;

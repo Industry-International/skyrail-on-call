@@ -1,4 +1,6 @@
 {
+  "skyrail_on_call.call_queued": "已加入叫车队列，线路空闲后自动发车。",
+  "skyrail_on_call.nav.queued": "正在排队叫车，当前第 %s 位",
   "skyrail_on_call.nav.traffic_wait": "正在等待前方线路空闲",
   "skyrail_on_call.nav.other_navigation": "导航中",
   "skyrail_on_call.nav.view_trip": "查看行程",

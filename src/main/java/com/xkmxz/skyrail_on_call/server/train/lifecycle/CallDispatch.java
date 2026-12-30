@@ -41,23 +41,54 @@ final class CallDispatch {
     private static final int MAX_REQUESTS = 8;
     private static final int MIN_APPROACH = 24;
     private static final int PREFERRED_APPROACH = 48;
+    private static final List<Call> QUEUE = new ArrayList<>();
     private static final Map<GlobalPos, Request> PENDING = new HashMap<>();
     private static final Map<UUID, Tickets> APPROACHING = new HashMap<>();
     private static final TicketType<UUID> TICKET = TicketType.create("skyrail_call", UUID::compareTo);
 
     private record Candidate(TravellingPoint start, int arrivalSide, int distance, Set<ChunkPos> approach) {}
 
+    // Keep the original order even when an approach becomes blocked during preparation.
+    private record Call(ServerLevel level, UUID caller, GlobalPos station, BlockPos stop,
+                        List<TrainTemplate> formation, TrainSeries series, int side) {
+        boolean matches(GlobalPos sign, UUID player) {
+            return station.equals(sign) && caller.equals(player);
+        }
+
+        boolean sharesStop(GlobalPos sign, BlockPos track) {
+            return station.equals(sign) || station.dimension().equals(sign.dimension()) && stop.equals(track);
+        }
+
+        boolean active(ServerPlayer player) {
+            return player != null && player.serverLevel() == level && level.hasChunkAt(station.pos())
+                && level.getBlockEntity(station.pos()) instanceof CallSignEntity sign
+                && (sign.track() == null || stop.equals(sign.track()))
+                && NavigationTrips.authorizedCall(player, station);
+        }
+    }
+
     static boolean pending(GlobalPos station) {
-        return PENDING.containsKey(station);
+        return QUEUE.stream().anyMatch(call -> call.station.equals(station));
     }
 
     static boolean pending(GlobalPos station, UUID caller) {
-        var request = PENDING.get(station);
-        return request != null && request.caller.equals(caller);
+        return QUEUE.stream().anyMatch(call -> call.matches(station, caller));
+    }
+
+    static int position(GlobalPos station, UUID caller) {
+        int position = 0;
+        for (var call : QUEUE) {
+            if (PENDING.containsKey(call.station) && PENDING.get(call.station).call == call) continue;
+            position++;
+            if (call.matches(station, caller)) return position;
+        }
+        return 0;
     }
 
     static void cancel(GlobalPos station, UUID caller) {
-        if (pending(station, caller)) PENDING.remove(station).tickets.close();
+        QUEUE.removeIf(call -> call.matches(station, caller));
+        var request = PENDING.get(station);
+        if (request != null && request.caller.equals(caller)) PENDING.remove(station).tickets.close();
     }
 
     static String queue(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos stop,
@@ -67,28 +98,35 @@ final class CallDispatch {
 
     static String queue(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos stop,
                         List<TrainTemplate> formation, TrainSeries series, int arrivalSide) {
-        if (PENDING.values().stream().anyMatch(request ->
-            request.station.dimension().equals(level.dimension()) && request.stop.equals(stop))) {
-            return "already_called";
+        UUID id = caller.getUUID();
+        var existing = TemporaryTrains.find(level, station.pos());
+        if (existing != null && id.equals(existing.owner) || QUEUE.stream().anyMatch(call ->
+            call.caller.equals(id) && call.sharesStop(station, stop))) return "already_called";
+        if (QUEUE.size() >= 64) return "call_busy";
+        var call = new Call(level, id, station, stop, formation, series, arrivalSide);
+        String status = promote(call);
+        if (TemporaryTrains.accepted(status)) QUEUE.add(call);
+        return status;
+    }
+
+    private static String promote(Call call) {
+        for (var earlier : QUEUE) {
+            if (earlier == call) break;
+            if (earlier.sharesStop(call.station, call.stop)) return "call_queued";
         }
-        var anchor = TrainPlacement.trackAnchor(level, stop);
-        if (anchor == null) {
-            return "invalid_track";
+        if (PENDING.size() + APPROACHING.size() >= MAX_REQUESTS
+            || TemporaryTrains.find(call.level, call.station.pos()) != null) return "call_queued";
+        var anchor = TrainPlacement.trackAnchor(call.level, call.stop);
+        if (anchor == null) return "invalid_track";
+        var point = anchor.point().getPosition(anchor.graph());
+        if (stopOccupied(call.level, call.stop, point) || !RailTraffic.canSpawn(call.level, List.of(point))) {
+            return "call_queued";
         }
-        if (stopOccupied(level, stop, anchor.point().getPosition(anchor.graph()))) {
-            return "already_called";
-        }
-        if (PENDING.size() + APPROACHING.size() >= MAX_REQUESTS) {
-            return "call_busy";
-        }
-        List<Candidate> candidates = candidates(level, anchor);
-        if (arrivalSide != 0) candidates.removeIf(candidate -> candidate.arrivalSide() != arrivalSide);
-        if (candidates.isEmpty()) {
-            return "no_approach";
-        }
+        var candidates = candidates(call.level, anchor);
+        if (call.side != 0) candidates.removeIf(candidate -> candidate.arrivalSide() != call.side);
+        if (candidates.isEmpty()) return "no_approach";
         candidates.sort(Comparator.comparingInt(candidate -> Math.abs(candidate.distance() - PREFERRED_APPROACH)));
-        PENDING.put(station, new Request(level, caller.getUUID(), station, stop, anchor,
-            formation, series, candidates));
+        PENDING.put(call.station, new Request(call, anchor, candidates));
         return "preparing_call";
     }
 
@@ -100,9 +138,12 @@ final class CallDispatch {
             var data = TemporaryTrains.data(train);
             var station = data.skyrail$station();
             var journey = data.skyrail$journey();
-            if (station != null && station.dimension().equals(level.dimension()) && journey != null
-                && journey.phase() == JourneyState.Phase.APPROACH && journey.stop().equals(stop)) {
-                return true;
+            if (station != null && station.dimension().equals(level.dimension())) {
+                var occupancy = data.skyrail$occupancy();
+                if (occupancy != null && occupancy.holds(stop)) return true;
+                if ((occupancy == null || !occupancy.released()) && journey != null && stop.equals(journey.stop())) return true;
+                if ((occupancy == null || !occupancy.released()) && level.hasChunkAt(station.pos())
+                    && level.getBlockEntity(station.pos()) instanceof CallSignEntity sign && stop.equals(sign.track())) return true;
             }
             // 使用车轮位置判断停车点占用，列车驶离后即可再次叫车。
             for (var carriage : train.carriages) {
@@ -180,6 +221,33 @@ final class CallDispatch {
             }
             request.tickets.close();
             pending.remove();
+            if (!request.retry) QUEUE.remove(request.call);
+        }
+        if (now % 20 != 0) return;
+        var waiting = QUEUE.iterator();
+        while (waiting.hasNext()) {
+            var call = waiting.next();
+            var current = PENDING.get(call.station);
+            if (current != null && current.call == call) continue;
+            var player = call.level.getServer().getPlayerList().getPlayer(call.caller);
+            if (!call.active(player)) {
+                waiting.remove();
+                continue;
+            }
+            String status;
+            try {
+                status = promote(call);
+            } catch (RuntimeException error) {
+                LogUtils.getLogger().error("Could not promote queued call at {}", call.station, error);
+                status = "spawn_failed";
+            }
+            if (!TemporaryTrains.accepted(status)) {
+                waiting.remove();
+                NavigationTrips.dispatchFailed(call.caller, call.station, status);
+            }
+            if (!"call_queued".equals(status)) {
+                player.displayClientMessage(Component.translatable("skyrail_on_call." + status), true);
+            }
         }
     }
 
@@ -210,6 +278,7 @@ final class CallDispatch {
     static void reset() {
         PENDING.values().forEach(request -> request.tickets.close());
         APPROACHING.values().forEach(Tickets::close);
+        QUEUE.clear();
         PENDING.clear();
         APPROACHING.clear();
     }
@@ -237,17 +306,21 @@ final class CallDispatch {
         private boolean retryingSlowCandidate;
         private long nextLoadedCandidateCheck;
 
-        Request(ServerLevel level, UUID caller, GlobalPos station, BlockPos stop, TrainPlacement.TrackAnchor anchor,
-                List<TrainTemplate> formation, TrainSeries series, List<Candidate> candidates) {
-            this.level = level;
-            this.caller = caller;
-            this.station = station;
-            this.stop = stop;
+        private final Call call;
+        private boolean retry;
+        private boolean traffic;
+
+        Request(Call call, TrainPlacement.TrackAnchor anchor, List<Candidate> candidates) {
+            this.call = call;
+            this.level = call.level;
+            this.caller = call.caller;
+            this.station = call.station;
+            this.stop = call.stop;
+            this.formation = call.formation;
+            this.series = call.series;
             this.axis = anchor.forward();
             this.graph = anchor.graph();
             this.layout = TrainPlacement.layout(level, formation);
-            this.formation = formation;
-            this.series = series;
             this.candidates = new ArrayDeque<>(candidates);
             loadDeadline = level.getServer().overworld().getGameTime() + LOAD_TIMEOUT;
             tickets = new Tickets(level);
@@ -264,7 +337,7 @@ final class CallDispatch {
                 return true;
             }
             if (stopOccupied(level, stop, anchor.point().getPosition(graph))) {
-                notifyCaller("already_called");
+                retry = true;
                 return true;
             }
             if (preparing) {
@@ -314,6 +387,7 @@ final class CallDispatch {
                     continue;
                 }
                 String status = TemporaryTrains.checkPlacement(level, placement, TemporaryTrains.probe(player, placement));
+                if ("obstructed".equals(status) && !RailTraffic.canSpawn(level, placement.route())) traffic = true;
                 if ("called".equals(status) && clearApproach(candidate)) {
                     preparing = TrainPreparation.queue(level, player,
                         () -> PENDING.get(station) == this && active(player),
@@ -322,7 +396,7 @@ final class CallDispatch {
                         station, () -> new JourneyState(stop, axis, 1, level.getServer().overworld().getGameTime(),
                             candidate.arrivalSide()), series, this::complete);
                     if (!preparing) {
-                        notifyCaller("call_busy");
+                        retry = true;
                         return true;
                     }
                     preparationStarted = now;
@@ -339,7 +413,8 @@ final class CallDispatch {
                 candidates.add(firstSlowCandidate);
                 return false;
             }
-            notifyCaller(obstructed ? "obstructed" : "no_approach");
+            if (traffic) retry = true;
+            else notifyCaller(obstructed ? "obstructed" : "no_approach");
             return true;
         }
 
@@ -351,7 +426,9 @@ final class CallDispatch {
                 if (!CallJourney.followTrack(graph, point, 1)) return false;
                 path.add(point.getPosition(graph));
             }
-            return RailTraffic.canSpawn(level, path);
+            boolean clear = RailTraffic.canSpawn(level, path);
+            traffic |= !clear;
+            return clear;
         }
 
         private boolean prioritizeLoadedCandidate(ServerPlayer player) {
@@ -368,6 +445,7 @@ final class CallDispatch {
                 if (chunks.size() > MAX_CHUNKS || !tickets.ready(chunks)) continue;
 
                 String status = TemporaryTrains.checkPlacement(level, placement, TemporaryTrains.probe(player, placement));
+                if ("obstructed".equals(status) && !RailTraffic.canSpawn(level, placement.route())) traffic = true;
                 if ("called".equals(status) && clearApproach(candidate)) {
                     remaining.remove();
                     candidates.addFirst(candidate);
@@ -390,10 +468,7 @@ final class CallDispatch {
         }
 
         private boolean active(ServerPlayer player) {
-            return player != null && level.getServer().getPlayerList().getPlayer(caller) == player
-                && player.serverLevel() == level && level.hasChunkAt(station.pos())
-                && level.getBlockEntity(station.pos()) instanceof CallSignEntity sign
-                && (sign.track() == null || stop.equals(sign.track()));
+            return level.getServer().getPlayerList().getPlayer(caller) == player && call.active(player);
         }
 
         private void complete(TemporaryTrains.SpawnResult result) {
@@ -405,7 +480,7 @@ final class CallDispatch {
                 level.dimension().location(), stop, elapsed, result.status());
             if (result.train() != null) {
                 TemporaryTrains.data(result.train()).skyrail$occupancy(
-                    new StationOccupancy(layout.min(), layout.max()));
+                    new StationOccupancy(layout.min(), layout.max(), stop));
                 APPROACHING.put(result.train().id, tickets);
                 tickets = new Tickets(level);
                 notifyCaller("approaching");

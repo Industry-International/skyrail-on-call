@@ -4,6 +4,8 @@ import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.xkmxz.skyrail_on_call.train.TrackGeometry;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import java.util.Comparator;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -23,7 +25,55 @@ public final class RailTraffic {
     private static final double MIN_LOOKAHEAD = 128;
     private static final Map<Train, Route> routes = new java.util.LinkedHashMap<>();
     private static final Set<Train> cruising = new HashSet<>();
-    private static final Set<Train> waiting = new HashSet<>();
+    private static final Map<Train, Dispatch> dispatches = new HashMap<>();
+    private static long tick;
+    private static long sequence;
+
+    private static final class Dispatch {
+        final long order = sequence++;
+        final Set<Train> yieldsTo = new HashSet<>();
+        Train candidate;
+        Train blocker;
+        Vec3 obstruction;
+        long since;
+        long lastCheck;
+        long retryAt;
+        int attempts;
+        boolean loaded;
+
+        int priority() {
+            long age = blocker == null ? 0 : tick - since;
+            return (loaded ? 1 : 0) + (int) Math.min(2, age / 600);
+        }
+
+        void update(Train other, Vec3 point) {
+            lastCheck = tick;
+            if (blocker != other) {
+                since = tick;
+                attempts = 0;
+                retryAt = 0;
+            }
+            blocker = other;
+            obstruction = point;
+        }
+    }
+
+    private static final Comparator<Train> PRIORITY = Comparator
+        .comparingInt((Train train) -> dispatches.get(train).priority()).reversed()
+        .thenComparingLong(train -> dispatches.get(train).order);
+
+    private static Dispatch dispatch(Train train) {
+        return dispatches.computeIfAbsent(train, key -> {
+            var state = new Dispatch();
+            state.loaded = TemporaryTrains.hasPassengers(train);
+            return state;
+        });
+    }
+
+    private static void forget(Train train) {
+        dispatches.remove(train);
+        for (var state : dispatches.values()) state.yieldsTo.remove(train);
+    }
 
     private RailTraffic() {}
 
@@ -62,24 +112,24 @@ public final class RailTraffic {
                 ((int) Math.floor(point.z) >> 3) + z);
         }
 
-        boolean conflicts(Sample sample, double cleared) {
+        Sample conflict(Sample sample, double cleared) {
             for (int x = -1; x <= 1; x++) {
                 for (int z = -1; z <= 1; z++) {
                     var nearby = cells.get(cell(sample.point, x, z));
                     if (nearby == null) continue;
                     for (var other : nearby) {
                         if (other.distance < cleared || sample.direction.dot(other.direction) > 0.98) continue;
-                        if (sample.point.distanceToSqr(other.point) <= 6.25) return true;
+                        if (sample.point.distanceToSqr(other.point) <= 6.25) return other;
                     }
                 }
             }
-            return false;
+            return null;
         }
     }
 
     static void register(Train train, NavigationTrips.Plan plan) {
         routes.remove(train);
-        waiting.remove(train);
+        forget(train);
         if (plan == null || plan.geometry().length == 0) return;
         var route = new Route(plan.destination().edge.node1.getLocation().getDimension(), plan.destination());
         var points = new ArrayList<Vec3>();
@@ -88,6 +138,7 @@ public final class RailTraffic {
             curve.sample(0.15, points::add);
             for (int i = 1; i < points.size(); i++) route.add(points.get(i - 1), points.get(i));
         }
+        dispatch(train);
         routes.put(train, route);
     }
 
@@ -99,19 +150,59 @@ public final class RailTraffic {
     public static void cleanup() {
         routes.entrySet().removeIf(entry -> !valid(entry.getKey(), entry.getValue())
             || entry.getValue().destination == null && !cruising.contains(entry.getKey()));
-        waiting.removeIf(train -> train.invalid || Create.RAILWAYS.trains.get(train.id) != train
-            || train.navigation.destination == null && !cruising.contains(train));
         cruising.clear();
+        for (var train : List.copyOf(dispatches.keySet())) {
+            if (!routes.containsKey(train)) {
+                forget(train);
+                continue;
+            }
+            var state = dispatches.get(train);
+            if (tick - state.lastCheck > 1) state.update(null, null);
+            if (tick % 20 == 0) state.loaded = TemporaryTrains.hasPassengers(train);
+        }
+        tick++;
+        if (tick % 20 == 0) resolveCycles();
     }
 
     public static void reset() {
         routes.clear();
-        waiting.clear();
+        dispatches.clear();
         cruising.clear();
+        tick = sequence = 0;
     }
 
     public static boolean waiting(Train train) {
-        return waiting.contains(train);
+        var state = dispatches.get(train);
+        return state != null && state.blocker != null;
+    }
+
+    private static void resolveCycles() {
+        var seen = new HashSet<Train>();
+        for (var start : List.copyOf(dispatches.keySet())) {
+            var chain = new ArrayList<Train>();
+            Train train = start;
+            while (waiting(train) && seen.add(train)) {
+                var state = dispatches.get(train);
+                if (tick - state.since < 100 || tick < state.retryAt || Math.abs(train.speed) > 0.01) {
+                    train = null;
+                    break;
+                }
+                chain.add(train);
+                train = state.blocker;
+            }
+            int begin = chain.indexOf(train);
+            if (begin < 0) continue;
+            var cycle = chain.subList(begin, chain.size());
+            cycle.sort(PRIORITY.reversed());
+            for (var member : cycle) {
+                var state = dispatches.get(member);
+                state.retryAt = tick + 100L * (1 << Math.min(3, state.attempts++));
+            }
+            for (var member : cycle) {
+                var state = dispatches.get(member);
+                if (state.obstruction != null && NavigationTrips.reroute(member, state.obstruction)) break;
+            }
+        }
     }
 
     private static double progress(Train train, Route route) {
@@ -126,36 +217,65 @@ public final class RailTraffic {
         return progress(train, route) - span[0] - 6;
     }
 
-    // Reserve opposing sections and crossings in dispatch order. Release behind the tail.
+    // Keep a grant once its holder is within braking range. A later passenger
+    // or an aging request may win a distant crossing, never an occupied one.
+    private static boolean yields(Train train, Train other, double ahead, double theirs) {
+        var self = dispatches.get(train);
+        var peer = dispatches.get(other);
+        if (self.yieldsTo.contains(other)) return true;
+        if (peer.yieldsTo.contains(train)) return false;
+        boolean committed = ahead < STOP_GAP;
+        boolean peerCommitted = theirs < STOP_GAP;
+        boolean yield = committed != peerCommitted ? peerCommitted : PRIORITY.compare(train, other) > 0;
+        if (yield && theirs <= RESUME_GAP) self.yieldsTo.add(other);
+        if (!yield && ahead <= RESUME_GAP) peer.yieldsTo.add(train);
+        return yield;
+    }
+
+    private static Sample entrance(Route route, double start, Route other, double cleared, double horizon) {
+        int begin = 0;
+        int end = route.path.size();
+        while (begin < end) {
+            int mid = (begin + end) >>> 1;
+            if (route.path.get(mid).distance < start - 1) begin = mid + 1;
+            else end = mid;
+        }
+        for (int i = begin; i < route.path.size(); i++) {
+            var sample = route.path.get(i);
+            if (sample.distance - start > horizon) break;
+            if (other.conflict(sample, cleared) != null) return sample;
+        }
+        return null;
+    }
+
     private static double conflictDistance(Train train, Route route, double horizon) {
+        var state = dispatches.get(train);
+        state.obstruction = null;
+        state.candidate = null;
         double start = progress(train, route);
         for (var entry : routes.entrySet()) {
             var other = entry.getKey();
-            if (other == train) break;
-            var earlier = entry.getValue();
-            if (route.dimension != earlier.dimension || !valid(other, earlier)) continue;
-            double cleared = tail(other, earlier);
-            int begin = 0;
-            int end = route.path.size();
-            while (begin < end) {
-                int mid = (begin + end) >>> 1;
-                if (route.path.get(mid).distance < start - 1) begin = mid + 1;
-                else end = mid;
+            var peer = entry.getValue();
+            if (other == train || route.dimension != peer.dimension || !valid(other, peer)) continue;
+            var sample = entrance(route, start, peer, tail(other, peer), horizon);
+            if (sample == null) {
+                if (horizon >= MIN_LOOKAHEAD) state.yieldsTo.remove(other);
+                continue;
             }
-            for (int i = begin; i < route.path.size(); i++) {
-                var sample = route.path.get(i);
-                double ahead = sample.distance - start;
-                if (ahead > horizon) break;
-                if (earlier.conflicts(sample, cleared)) {
-                    horizon = Math.max(0, ahead);
-                    break;
-                }
-            }
+            // On a shared single track the two entry points can be far apart.
+            double peerStart = progress(other, peer);
+            var opposite = entrance(peer, peerStart, route, tail(train, route), RESUME_GAP);
+            double theirs = opposite == null ? Double.POSITIVE_INFINITY : opposite.distance - peerStart;
+            double ahead = sample.distance - start;
+            if (!yields(train, other, ahead, theirs)) continue;
+            state.candidate = other;
+            state.obstruction = sample.point;
+            horizon = Math.max(0, ahead);
         }
         return horizon;
     }
 
-    private record Body(Vec3 from, Vec3 delta, double lengthSq) {
+    private record Body(Train owner, Vec3 from, Vec3 delta, double lengthSq) {
         boolean near(Vec3 point) {
             double t = lengthSq == 0 ? 0 : Math.clamp(point.subtract(from).dot(delta) / lengthSq, 0, 1);
             return point.distanceToSqr(from.add(delta.scale(t))) <= 6.25;
@@ -178,8 +298,8 @@ public final class RailTraffic {
                 }
                 var from = first.getPosition(train.graph);
                 var to = last.getPosition(train.graph);
-                if (previous != null) result.add(new Body(previous, from.subtract(previous), previous.distanceToSqr(from)));
-                result.add(new Body(from, to.subtract(from), from.distanceToSqr(to)));
+                if (previous != null) result.add(new Body(train, previous, from.subtract(previous), previous.distanceToSqr(from)));
+                result.add(new Body(train, from, to.subtract(from), from.distanceToSqr(to)));
                 previous = to;
             }
         }
@@ -197,7 +317,7 @@ public final class RailTraffic {
             if (level.dimension() != route.dimension || !valid(train, route)) continue;
             double cleared = tail(train, route);
             for (var point : path) {
-                if (route.conflicts(new Sample(point, Vec3.ZERO, 0), cleared)) return false;
+                if (route.conflict(new Sample(point, Vec3.ZERO, 0), cleared) != null) return false;
             }
         }
         return true;
@@ -232,6 +352,8 @@ public final class RailTraffic {
             }
             routes.put(train, approach);
         }
+        var state = dispatch(train);
+        state.candidate = null;
         var route = routes.get(train);
         double clear = route != null && valid(train, route) ? conflictDistance(train, route, horizon) : horizon;
         if (!obstacles.isEmpty()) {
@@ -242,6 +364,8 @@ public final class RailTraffic {
                 var point = scout.getPosition(train.graph);
                 for (var body : obstacles) {
                     if (body.near(point)) {
+                        state.candidate = body.owner;
+                        state.obstruction = point;
                         clear = at;
                         break;
                     }
@@ -250,11 +374,11 @@ public final class RailTraffic {
                     || scout.edge == null || scout.edge.isInterDimensional()) break;
             }
         }
-        if (clear <= STOP_GAP || waiting.contains(train) && clear < RESUME_GAP) {
-            waiting.add(train);
+        if (clear <= STOP_GAP || waiting(train) && clear < RESUME_GAP) {
+            state.update(state.candidate, state.obstruction);
             return 0;
         }
-        waiting.remove(train);
+        state.update(null, null);
         double available = clear - STOP_GAP;
         double safe = Math.sqrt(acceleration * acceleration + 2 * acceleration * available) - acceleration;
         return Math.min(speed, Math.min(available, safe));

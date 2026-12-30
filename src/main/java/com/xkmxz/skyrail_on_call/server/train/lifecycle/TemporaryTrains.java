@@ -75,6 +75,14 @@ public final class TemporaryTrains {
     public record NavigationCall(NavigationTrips.Plan plan, List<TrainTemplate> formation,
                                  TrainSeries series, int arrivalSide, long[] previewGeometry) {}
 
+    public static boolean accepted(String result) {
+        return "preparing_call".equals(result) || "call_queued".equals(result);
+    }
+
+    public static int queuePosition(GlobalPos station, UUID caller) {
+        return CallDispatch.position(station, caller);
+    }
+
     public static boolean navigationPending(GlobalPos station, UUID caller) {
         return CallDispatch.pending(station, caller);
     }
@@ -84,7 +92,6 @@ public final class TemporaryTrains {
     }
 
     public static String callNavigation(ServerPlayer player, GlobalPos station, BlockPos track, NavigationCall call) {
-        if (hasTrain(player.serverLevel(), station.pos())) return "already_called";
         return CallDispatch.queue(player.serverLevel(), player, station, track, call.formation(), call.series(), call.arrivalSide());
     }
 
@@ -125,9 +132,6 @@ public final class TemporaryTrains {
     }
 
     public static String call(ServerLevel level, ServerPlayer caller, BlockPos signPos, BlockPos track) {
-        if (hasTrain(level, signPos)) {
-            return "already_called";
-        }
         TrainSeries series = TrainTemplates.selected();
         if (series == null) {
             return "invalid_template";
@@ -140,7 +144,7 @@ public final class TemporaryTrains {
         String failure = "no_platform_track";
         for (BlockPos candidate : nearbyTracks(level, Vec3.atCenterOf(signPos), 8)) {
             String result = CallDispatch.queue(level, caller, station, candidate, formation, series);
-            if ("preparing_call".equals(result) || "call_busy".equals(result) || "already_called".equals(result)) {
+            if (accepted(result) || "call_busy".equals(result) || "already_called".equals(result)) {
                 return result;
             }
             if (!"invalid_track".equals(result)) {

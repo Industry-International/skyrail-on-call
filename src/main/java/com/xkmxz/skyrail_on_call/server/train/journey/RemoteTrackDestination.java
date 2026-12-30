@@ -17,6 +17,7 @@ import net.minecraft.world.phys.Vec3;
 
 public final class RemoteTrackDestination extends GlobalStation {
     private static final ThreadLocal<Train> STARTING_AUTOMATIC = new ThreadLocal<>();
+    private static final ThreadLocal<java.util.function.Predicate<TrackEdge>> DETOUR = new ThreadLocal<>();
     private boolean automatic;
     private boolean remoteCall;
     private boolean reached;
@@ -54,6 +55,27 @@ public final class RemoteTrackDestination extends GlobalStation {
         } finally {
             reverse.getEdgeData().removePoint(graph, this);
             edge.getEdgeData().removePoint(graph, this);
+        }
+    }
+
+    public static boolean permits(TrackEdge edge) {
+        var filter = DETOUR.get();
+        return filter == null || filter.test(edge);
+    }
+
+    DiscoveredPath detour(Train train, boolean forward, Vec3 blocked) {
+        DETOUR.set(candidate -> {
+            if (candidate.isInterDimensional()) return false;
+            int steps = Math.max(1, (int) Math.ceil(candidate.getLength()));
+            for (int i = 0; i <= steps; i++) {
+                if (candidate.getPosition(graph, (double) i / steps).distanceToSqr(blocked) <= 6.25) return false;
+            }
+            return true;
+        });
+        try {
+            return withEdgePoint(() -> findPath(train, forward));
+        } finally {
+            DETOUR.remove();
         }
     }
 
