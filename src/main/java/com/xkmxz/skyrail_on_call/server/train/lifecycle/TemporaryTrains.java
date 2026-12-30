@@ -64,6 +64,17 @@ public final class TemporaryTrains {
         return null;
     }
 
+    public static void bindCall(Train train, UUID caller, GlobalPos station, StationOccupancy occupancy) {
+        var data = data(train);
+        train.owner = caller;
+        data.skyrail$station(station);
+        data.skyrail$occupancy(occupancy);
+        data.skyrail$journey(null);
+        data.skyrail$emptySince(-1);
+        Create.RAILWAYS.markTracksDirty();
+        CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
+    }
+
     public static boolean hasTrain(ServerLevel level, BlockPos signPos) {
         return find(level, signPos) != null || CallDispatch.pending(GlobalPos.of(level.dimension(), signPos));
     }
@@ -73,10 +84,11 @@ public final class TemporaryTrains {
     }
 
     public record NavigationCall(NavigationTrips.Plan plan, List<TrainTemplate> formation,
-                                 TrainSeries series, int arrivalSide, long[] previewGeometry) {}
+                                 TrainSeries series, int arrivalSide, long[] previewGeometry, GlobalPos reuseTarget) {}
 
     public static boolean accepted(String result) {
-        return "preparing_call".equals(result) || "call_queued".equals(result);
+        return "approaching".equals(result) || "called".equals(result)
+            || "preparing_call".equals(result) || "call_queued".equals(result);
     }
 
     public static int queuePosition(GlobalPos station, UUID caller) {
@@ -92,7 +104,22 @@ public final class TemporaryTrains {
     }
 
     public static String callNavigation(ServerPlayer player, GlobalPos station, BlockPos track, NavigationCall call) {
-        return CallDispatch.queue(player.serverLevel(), player, station, track, call.formation(), call.series(), call.arrivalSide());
+        return CallDispatch.queue(player.serverLevel(), player, station, track, call.formation(), call.series(),
+            call.arrivalSide(), call.reuseTarget());
+    }
+
+    public static NavigationCall previewStationCall(ServerPlayer player, BlockPos track, GlobalPos target) {
+        var level = player.serverLevel();
+        var anchor = TrainPlacement.trackAnchor(level, track);
+        if (anchor == null) return null;
+        var match = NavigationTrips.nearestIdle(level, track, anchor, target);
+        if (match != null) {
+            var plan = match.onward();
+            return new NavigationCall(plan, List.of(), null, 0, plan.geometry(), target);
+        }
+        var spawn = previewNavigation(player, track, target);
+        return spawn == null ? null : new NavigationCall(spawn.plan(), spawn.formation(), spawn.series(),
+            spawn.arrivalSide(), spawn.previewGeometry(), target);
     }
 
     public static NavigationCall previewNavigation(ServerPlayer player, BlockPos track, GlobalPos target) {
@@ -126,17 +153,14 @@ public final class TemporaryTrains {
                 geometry = java.util.Arrays.copyOf(boarding, boarding.length + geometry.length);
                 System.arraycopy(plan.geometry(), 0, geometry, boarding.length, plan.geometry().length);
             }
-            return new NavigationCall(plan, formation, series, direction, geometry);
+            return new NavigationCall(plan, formation, series, direction, geometry, null);
         }
         return null;
     }
 
     public static String call(ServerLevel level, ServerPlayer caller, BlockPos signPos, BlockPos track) {
         TrainSeries series = TrainTemplates.selected();
-        if (series == null) {
-            return "invalid_template";
-        }
-        var formation = series.sample();
+        List<TrainTemplate> formation = series == null ? List.of() : series.sample();
         GlobalPos station = GlobalPos.of(level.dimension(), signPos);
         if (track != null) {
             return CallDispatch.queue(level, caller, station, track, formation, series);
@@ -439,6 +463,7 @@ public final class TemporaryTrains {
         for (Train train : Create.RAILWAYS.trains.values()) {
             TemporaryTrain data = data(train);
             if (!isTemporary(data) || train.invalid) continue;
+            if (NavigationTrips.collecting(train)) continue;
             if (data.skyrail$station() != null && (data.skyrail$occupancy() == null || !data.skyrail$occupancy().released())
                 && (data.skyrail$journey() == null || data.skyrail$journey().phase() != JourneyState.Phase.APPROACH)) {
                 for (var player : event.getServer().getPlayerList().getPlayers()) {

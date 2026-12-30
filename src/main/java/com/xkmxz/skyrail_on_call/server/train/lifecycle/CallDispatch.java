@@ -50,7 +50,7 @@ final class CallDispatch {
 
     // Keep the original order even when an approach becomes blocked during preparation.
     private record Call(ServerLevel level, UUID caller, GlobalPos station, BlockPos stop,
-                        List<TrainTemplate> formation, TrainSeries series, int side) {
+                        List<TrainTemplate> formation, TrainSeries series, int side, GlobalPos reuseTarget) {
         boolean matches(GlobalPos sign, UUID player) {
             return station.equals(sign) && caller.equals(player);
         }
@@ -93,19 +93,19 @@ final class CallDispatch {
 
     static String queue(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos stop,
                         List<TrainTemplate> formation, TrainSeries series) {
-        return queue(level, caller, station, stop, formation, series, 0);
+        return queue(level, caller, station, stop, formation, series, 0, null);
     }
 
     static String queue(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos stop,
-                        List<TrainTemplate> formation, TrainSeries series, int arrivalSide) {
+                        List<TrainTemplate> formation, TrainSeries series, int arrivalSide, GlobalPos reuseTarget) {
         UUID id = caller.getUUID();
         var existing = TemporaryTrains.find(level, station.pos());
-        if (existing != null && id.equals(existing.owner) || QUEUE.stream().anyMatch(call ->
+        if (existing != null && id.equals(existing.owner) && !NavigationTrips.idle(existing) || QUEUE.stream().anyMatch(call ->
             call.caller.equals(id) && call.sharesStop(station, stop))) return "already_called";
         if (QUEUE.size() >= 64) return "call_busy";
-        var call = new Call(level, id, station, stop, formation, series, arrivalSide);
+        var call = new Call(level, id, station, stop, formation, series, arrivalSide, reuseTarget);
         String status = promote(call);
-        if (TemporaryTrains.accepted(status)) QUEUE.add(call);
+        if ("call_queued".equals(status) || "preparing_call".equals(status)) QUEUE.add(call);
         return status;
     }
 
@@ -114,25 +114,51 @@ final class CallDispatch {
             if (earlier == call) break;
             if (earlier.sharesStop(call.station, call.stop)) return "call_queued";
         }
-        if (PENDING.size() + APPROACHING.size() >= MAX_REQUESTS
-            || TemporaryTrains.find(call.level, call.station.pos()) != null) return "call_queued";
+        if (PENDING.size() + APPROACHING.size() + NavigationTrips.pickupCount() >= MAX_REQUESTS) return "call_queued";
+        var existing = TemporaryTrains.find(call.level, call.station.pos());
+        if (existing != null && !NavigationTrips.idle(existing)) return "call_queued";
         var anchor = TrainPlacement.trackAnchor(call.level, call.stop);
         if (anchor == null) return "invalid_track";
         var point = anchor.point().getPosition(anchor.graph());
-        if (stopOccupied(call.level, call.stop, point) || !RailTraffic.canSpawn(call.level, List.of(point))) {
+        int side = call.side;
+        var formation = call.formation;
+        var series = call.series;
+        // Only the administrator's explicit new-train request has a side but no reuse target.
+        if (side == 0 || call.reuseTarget != null) {
+            var match = NavigationTrips.nearestIdle(call.level, call.stop, anchor, call.reuseTarget);
+            if (match != null) {
+                if (existing != null && existing != match.train()
+                    || stopOccupied(call.level, call.stop, point, match.train())
+                    || !RailTraffic.clearStop(call.level, List.of(point), match.train())) return "call_queued";
+                if (NavigationTrips.collect(call.level, call.caller, call.station, call.stop, anchor, match)) {
+                    return match.approach().alreadyThere() ? "called" : "approaching";
+                }
+            }
+        }
+        if (existing != null || stopOccupied(call.level, call.stop, point, null) || !RailTraffic.canSpawn(call.level, List.of(point))) {
             return "call_queued";
         }
+        if (series == null && call.reuseTarget != null) {
+            var player = call.level.getServer().getPlayerList().getPlayer(call.caller);
+            var fallback = TemporaryTrains.previewNavigation(player, call.stop, call.reuseTarget);
+            if (fallback == null) return "nav.no_route";
+            formation = fallback.formation();
+            series = fallback.series();
+            side = fallback.arrivalSide();
+        }
+        if (series == null) return "invalid_template";
         var candidates = candidates(call.level, anchor);
-        if (call.side != 0) candidates.removeIf(candidate -> candidate.arrivalSide() != call.side);
+        int requiredSide = side;
+        if (side != 0) candidates.removeIf(candidate -> candidate.arrivalSide() != requiredSide);
         if (candidates.isEmpty()) return "no_approach";
         candidates.sort(Comparator.comparingInt(candidate -> Math.abs(candidate.distance() - PREFERRED_APPROACH)));
-        PENDING.put(call.station, new Request(call, anchor, candidates));
+        PENDING.put(call.station, new Request(call, anchor, candidates, formation, series));
         return "preparing_call";
     }
 
-    private static boolean stopOccupied(ServerLevel level, BlockPos stop, Vec3 position) {
+    private static boolean stopOccupied(ServerLevel level, BlockPos stop, Vec3 position, Train selected) {
         for (Train train : Create.RAILWAYS.trains.values()) {
-            if (train.invalid) {
+            if (train.invalid || train == selected) {
                 continue;
             }
             var data = TemporaryTrains.data(train);
@@ -241,7 +267,9 @@ final class CallDispatch {
                 LogUtils.getLogger().error("Could not promote queued call at {}", call.station, error);
                 status = "spawn_failed";
             }
-            if (!TemporaryTrains.accepted(status)) {
+            if ("called".equals(status) || "approaching".equals(status)) {
+                waiting.remove();
+            } else if (!TemporaryTrains.accepted(status)) {
                 waiting.remove();
                 NavigationTrips.dispatchFailed(call.caller, call.station, status);
             }
@@ -310,14 +338,15 @@ final class CallDispatch {
         private boolean retry;
         private boolean traffic;
 
-        Request(Call call, TrainPlacement.TrackAnchor anchor, List<Candidate> candidates) {
+        Request(Call call, TrainPlacement.TrackAnchor anchor, List<Candidate> candidates,
+                List<TrainTemplate> formation, TrainSeries series) {
             this.call = call;
             this.level = call.level;
             this.caller = call.caller;
             this.station = call.station;
             this.stop = call.stop;
-            this.formation = call.formation;
-            this.series = call.series;
+            this.formation = formation;
+            this.series = series;
             this.axis = anchor.forward();
             this.graph = anchor.graph();
             this.layout = TrainPlacement.layout(level, formation);
@@ -336,7 +365,7 @@ final class CallDispatch {
                 notifyCaller("invalid_track");
                 return true;
             }
-            if (stopOccupied(level, stop, anchor.point().getPosition(graph))) {
+            if (stopOccupied(level, stop, anchor.point().getPosition(graph), null)) {
                 retry = true;
                 return true;
             }

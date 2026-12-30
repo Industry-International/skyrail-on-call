@@ -1,7 +1,13 @@
 package com.xkmxz.skyrail_on_call.server.train.journey;
 
 import com.simibubi.create.Create;
+import com.simibubi.create.content.trains.entity.Carriage;
+import com.simibubi.create.content.trains.entity.CarriageBogey;
+import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.entity.CarriageContraption;
+import com.xkmxz.skyrail_on_call.train.state.JourneyState;
+import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
+import net.minecraft.server.level.ServerLevel;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.mixin.create.CarriageAccess;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
@@ -30,6 +36,172 @@ public final class NavigationTrips {
     private static final int RESULT_TICKS = 10 * 20;
     private static final Map<UUID, Trip> TRIPS = new HashMap<>();
 
+    private static final Map<UUID, CollectionRun> COLLECTIONS = new HashMap<>();
+
+    private record CollectionRun(MinecraftServer server, UUID caller, JourneyState waiting, Trip trip) {}
+
+    public record Match(Train train, Plan approach, Plan onward) {}
+
+    public static boolean collecting(Train train) {
+        return COLLECTIONS.containsKey(train.id);
+    }
+
+    public static int pickupCount() {
+        return COLLECTIONS.size();
+    }
+
+    public static boolean idle(Train train) {
+        var data = TemporaryTrains.data(train);
+        if (!TemporaryTrains.isTemporary(data) || train.invalid || train.derailed || train.graph == null
+            || train.carriages.isEmpty() || Math.abs(train.speed) > 0.001 || train.speedBeforeStall != null
+            || train.navigation.destination != null || train.runtime.getSchedule() != null
+            || reserves(train) || CallJourney.hasDriver(train)
+            || DriverCruise.gear(train) > 0 || TemporaryTrains.hasPassengers(train)) return false;
+        var journey = data.skyrail$journey();
+        return journey == null || journey.phase() == Phase.EMPTY
+            || journey.phase() == Phase.MANUAL && journey.carriedPassenger();
+    }
+
+    public static Match nearestIdle(ServerLevel level, BlockPos track, TrainPlacement.TrackAnchor anchor,
+                                    GlobalPos target) {
+        var pickup = GlobalPos.of(level.dimension(), track);
+        Match best = null;
+        for (var located : TemporaryTrains.locate(level, Vec3.atCenterOf(track), 256)) {
+            var train = located.train();
+            if (train.graph != anchor.graph() || !idle(train)) continue;
+            var approach = plan(level.getServer(), train, pickup, true);
+            if (approach == null || !approach.alreadyThere() && approach.geometry.length == 0
+                || best != null && Math.abs(approach.path.distance) >= Math.abs(best.approach.path.distance)) continue;
+            Plan onward = null;
+            if (target != null) {
+                var parked = approach.alreadyThere() ? train : projectArrival(train, approach);
+                if (parked == null) continue;
+                onward = plan(level.getServer(), parked, target, true, hasRearCab(train));
+                if (onward == null) continue;
+            }
+            best = new Match(train, approach, onward);
+            if (approach.alreadyThere()) break;
+        }
+        return best;
+    }
+
+    // Project a detached wheel set along the selected branches. Never move the live train during preview.
+    private static Train projectArrival(Train train, Plan approach) {
+        var dimensions = new DimensionPalette();
+        var cars = new ArrayList<Carriage>();
+        for (var car : train.carriages) {
+            var front = CarriageBogey.read(car.leadingBogey().write(dimensions), train.graph, dimensions);
+            var rear = car.isOnTwoBogeys()
+                ? CarriageBogey.read(car.trailingBogey().write(dimensions), train.graph, dimensions) : null;
+            cars.add(new Carriage(front, rear, car.bogeySpacing));
+        }
+        var probe = new Train(UUID.randomUUID(), train.owner, train.graph, cars,
+            new ArrayList<>(train.carriageSpacing), train.doubleEnded, 0);
+        var wheels = new ArrayList<TravellingPoint>();
+        probe.forEachTravellingPoint(wheels::add);
+        double distance = approach.path.distance;
+        if (!Double.isFinite(distance)) return null;
+        if (distance < 0) java.util.Collections.reverse(wheels);
+        var branches = new java.util.ArrayDeque<>(approach.path.path);
+        TravellingPoint.ITrackSelector selector = (graph, options) -> {
+            var next = branches.pollFirst();
+            if (next != null) {
+                var edge = graph.getConnection(next);
+                for (var option : options.getSecond()) if (option.getValue() == edge) return option;
+            }
+            return options.getSecond().getFirst();
+        };
+        while (Math.abs(distance) > 0.0001) {
+            double step = Math.clamp(distance, -1, 1);
+            TravellingPoint previous = null;
+            for (var wheel : wheels) {
+                if (wheel.edge == null) return null;
+                wheel.travel(train.graph, step, previous == null ? selector : wheel.follow(previous));
+                if (wheel.blocked || wheel.edge.isInterDimensional()) return null;
+                previous = wheel;
+            }
+            distance -= step;
+        }
+        return approach.station.aligns(probe, approach.arrivalEnd) ? probe : null;
+    }
+
+    public static boolean collect(ServerLevel level, UUID caller, GlobalPos sign, BlockPos stop,
+                                  TrainPlacement.TrackAnchor anchor, Match match) {
+        var train = match.train;
+        if (!idle(train) || Create.RAILWAYS.trains.get(train.id) != train) return false;
+        long now = level.getServer().overworld().getGameTime();
+        var approach = match.approach;
+        var waiting = new JourneyState(stop, anchor.forward(), approach.arrivalEnd, now);
+        var trip = new Trip(sign, GlobalPos.of(level.dimension(), stop), train.name, train.id, "pickup", now + 3600);
+        trip.plan = approach;
+        trip.wasPaused = train.runtime.paused;
+        if (!approach.alreadyThere() && !start(train, approach)) return false;
+        var run = new CollectionRun(level.getServer(), caller, waiting, trip);
+        COLLECTIONS.put(train.id, run);
+        double span = RailTraffic.span(train);
+        double offset = approach.arrivalEnd < 0 ? span : 0;
+        var occupancy = new StationOccupancy(offset - span - 4, offset + 4, stop);
+        TemporaryTrains.bindCall(train, caller, sign, occupancy);
+        if (approach.alreadyThere()) boardAtStop(train, run, now);
+        return true;
+    }
+
+    private static void boardAtStop(Train train, CollectionRun run, long now) {
+        COLLECTIONS.remove(train.id);
+        train.runtime.paused = run.trip.wasPaused;
+        CallJourney.drive(train, 0);
+        var waiting = run.waiting;
+        waiting.enterPhase(Phase.WAITING, now);
+        StationStops.of(train).leaveOrigin(Vec3.atBottomCenterOf(waiting.stop()), waiting.direction());
+        TemporaryTrains.data(train).skyrail$journey(waiting);
+        Create.RAILWAYS.markTracksDirty();
+    }
+
+    private static void cancelCollection(Train train) {
+        var run = COLLECTIONS.remove(train.id);
+        if (run != null) release(train, run.trip);
+        var data = TemporaryTrains.data(train);
+        if (!TemporaryTrains.isTemporary(data)) return;
+        data.skyrail$journey(null);
+        data.skyrail$markCommandSpawned();
+        data.skyrail$station(null);
+        data.skyrail$emptySince(-1);
+        Create.RAILWAYS.markTracksDirty();
+    }
+
+    private static void cancelCall(MinecraftServer server, UUID caller, Trip trip) {
+        if (trip.origin == null) return;
+        TemporaryTrains.cancelNavigationCall(trip.origin, caller);
+        if (!trip.phase.equals("preparing") && !trip.phase.equals("boarding")) return;
+        var level = server.getLevel(trip.origin.dimension());
+        var train = level == null ? null : TemporaryTrains.find(level, trip.origin.pos());
+        if (train == null || !caller.equals(train.owner) || trip.train != null && !trip.train.equals(train.id)) return;
+        var journey = TemporaryTrains.data(train).skyrail$journey();
+        if (COLLECTIONS.containsKey(train.id) || journey != null && journey.phase() == Phase.WAITING) {
+            cancelCollection(train);
+        }
+    }
+
+    private static void tickCollections(MinecraftServer server, long now) {
+        for (var run : List.copyOf(COLLECTIONS.values())) {
+            var trip = run.trip;
+            var train = Create.RAILWAYS.trains.get(trip.train);
+            if (train == null) {
+                COLLECTIONS.remove(trip.train);
+                continue;
+            }
+            var player = server.getPlayerList().getPlayer(run.caller);
+            if (trip.passing != null || heldForPassing(train) || RailTraffic.waiting(train)) trip.deadline++;
+            if (player == null || train.invalid || train.derailed || !TemporaryTrains.isTemporary(TemporaryTrains.data(train))
+                || now > trip.deadline || !trip.followingPlan(train) || CallJourney.hasDriver(train)) {
+                cancelCollection(train);
+                if (player != null) player.displayClientMessage(Component.translatable("skyrail_on_call.call_approach_failed"), true);
+            } else if (trip.passing != null) {
+                trip.passing.tick(train, trip, now);
+            }
+        }
+    }
+
     public static Component text(String key, Object... args) {
         return Component.translatable("skyrail_on_call.nav." + key, args);
     }
@@ -41,6 +213,7 @@ public final class NavigationTrips {
     }
 
     public static boolean busy(ServerPlayer player, UUID train) {
+        if (train != null && COLLECTIONS.containsKey(train)) return true;
         return TRIPS.entrySet().stream().anyMatch(entry -> entry.getValue().active()
             && (entry.getKey().equals(player.getUUID()) || train != null && train.equals(entry.getValue().train)));
     }
@@ -260,6 +433,8 @@ public final class NavigationTrips {
     }
 
     public static Trip activeTrip(Train train) {
+        var run = COLLECTIONS.get(train.id);
+        if (run != null) return run.trip;
         return TRIPS.values().stream().filter(trip -> trip.active() && train.id.equals(trip.train))
             .findFirst().orElse(null);
     }
@@ -306,11 +481,17 @@ public final class NavigationTrips {
     }
 
     static boolean heldForPassing(Train train) {
+        for (var run : COLLECTIONS.values()) {
+            if (holds(run.trip.passing, train)) return true;
+        }
         for (var trip : TRIPS.values()) {
-            if (trip.passing != null && !trip.passing.parked && trip.passing.peer == train
-                && train.navigation.destination == trip.passing.through) return true;
+            if (holds(trip.passing, train)) return true;
         }
         return false;
+    }
+
+    private static boolean holds(PassingMove move, Train train) {
+        return move != null && !move.parked && move.peer == train && train.navigation.destination == move.through;
     }
 
     private static void release(Train train, Trip trip) {
@@ -321,7 +502,7 @@ public final class NavigationTrips {
             }
             trip.passing = null;
         }
-        if (train == null || trip.pickup == null) return;
+        if (train == null || trip.pickup == null && !trip.phase.equals("pickup")) return;
         if (train.navigation.destination == trip.plan.destination) {
             train.navigation.cancelNavigation();
             CallJourney.drive(train, 0);
@@ -399,11 +580,13 @@ public final class NavigationTrips {
         if (train.owner == null) return false;
         Trip trip = TRIPS.get(train.owner);
         return trip != null && trip.origin != null && trip.origin.equals(TemporaryTrains.data(train).skyrail$station())
+            && (trip.train == null ? !TemporaryTrains.navigationPending(trip.origin, train.owner) : train.id.equals(trip.train))
             && (trip.phase.equals("boarding") || trip.phase.equals("preparing"));
     }
 
     public static void tick(MinecraftServer server) {
         long now = server.overworld().getGameTime();
+        tickCollections(server, now);
         var iterator = TRIPS.entrySet().iterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();
@@ -422,7 +605,7 @@ public final class NavigationTrips {
                 continue;
             }
             if (player == null && !trip.phase.equals("travel")) {
-                if (trip.origin != null) TemporaryTrains.cancelNavigationCall(trip.origin, entry.getKey());
+                cancelCall(server, entry.getKey(), trip);
                 iterator.remove();
                 continue;
             }
@@ -440,7 +623,7 @@ public final class NavigationTrips {
                 continue;
             }
             if (now > trip.deadline || trip.administrator && !player.hasPermissions(2)) {
-                if (trip.origin != null) TemporaryTrains.cancelNavigationCall(trip.origin, entry.getKey());
+                cancelCall(server, entry.getKey(), trip);
                 finish(player, trip, "interrupted");
                 continue;
             }
@@ -457,6 +640,11 @@ public final class NavigationTrips {
                 }
                 trip.train = train.id;
             }
+            if (!entry.getKey().equals(train.owner) || !TemporaryTrains.isTemporary(TemporaryTrains.data(train))) {
+                finish(player, trip, "interrupted");
+                continue;
+            }
+            if (COLLECTIONS.containsKey(train.id)) continue;
             var journey = TemporaryTrains.data(train).skyrail$journey();
             if (journey == null) {
                 finish(player, trip, "interrupted");
@@ -523,6 +711,19 @@ public final class NavigationTrips {
             }
             return;
         }
+        var run = COLLECTIONS.get(train.id);
+        if (run != null && run.trip.plan.destination == destination) {
+            var server = run.server;
+            if (!run.trip.plan.station.aligns(train, run.trip.plan.arrivalEnd)
+                || !TemporaryTrains.isTemporary(TemporaryTrains.data(train))) {
+                cancelCollection(train);
+                return;
+            }
+            boardAtStop(train, run, server.overworld().getGameTime());
+            var caller = server.getPlayerList().getPlayer(run.caller);
+            if (caller != null) caller.displayClientMessage(Component.translatable("skyrail_on_call.called"), true);
+            return;
+        }
         TRIPS.forEach((id, trip) -> {
             if ((trip.phase.equals("travel") || trip.phase.equals("pickup"))
                 && train.id.equals(trip.train) && trip.plan.destination == destination) {
@@ -554,7 +755,7 @@ public final class NavigationTrips {
             CallJourney.drive(train, 0);
         }
         release(train, trip);
-        if (trip.origin != null) TemporaryTrains.cancelNavigationCall(trip.origin, player.getUUID());
+        cancelCall(player.getServer(), player.getUUID(), trip);
         finish(player, trip, "cancelled");
     }
 
@@ -571,7 +772,10 @@ public final class NavigationTrips {
         if (player != null) player.displayClientMessage(text(phase), true);
     }
 
-    public static void reset() { TRIPS.clear(); }
+    public static void reset() {
+        TRIPS.clear();
+        COLLECTIONS.clear();
+    }
 
     private NavigationTrips() {}
 }

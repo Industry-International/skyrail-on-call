@@ -393,7 +393,11 @@ public final class RailTraffic {
     }
 
     public static boolean canSpawn(ServerLevel level, List<Vec3> path) {
-        var bodies = bodies(null, level.dimension());
+        return clearStop(level, path, null);
+    }
+
+    public static boolean clearStop(ServerLevel level, List<Vec3> path, Train selected) {
+        var bodies = bodies(selected, level.dimension());
         for (var point : path) {
             for (var body : bodies) if (body.near(point)) return false;
         }

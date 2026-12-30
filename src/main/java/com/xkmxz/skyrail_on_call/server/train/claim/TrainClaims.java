@@ -5,6 +5,7 @@ import com.simibubi.create.content.trains.entity.AddTrainPacket;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
 import com.xkmxz.skyrail_on_call.train.state.ClaimCost;
 import com.xkmxz.skyrail_on_call.train.template.BlueprintClaimCosts;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
@@ -52,7 +53,8 @@ public final class TrainClaims {
 
     private static boolean claim(ServerPlayer actor, ServerPlayer owner, Train train, @Nullable SimpleContainer payment,
                                  @Nullable ClaimCost quotedCost) {
-        if (!isNearbyTemporary(actor.serverLevel(), actor.position(), train)) {
+        if (!isNearbyTemporary(actor.serverLevel(), actor.position(), train)
+            || NavigationTrips.collecting(train)) {
             return feedback(actor, "unavailable");
         }
         if (count(owner.getUUID()) >= Config.claimLimit()) {

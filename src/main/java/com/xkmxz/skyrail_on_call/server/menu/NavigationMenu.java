@@ -571,7 +571,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private NavigationTrips.Plan plan(ServerPlayer player, NavigationStations.Station source, Train train) {
         if (mode == Mode.SIGN) {
             callPlan = source == null || !origin.dimension().equals(target.dimension()) || source.track().equals(target.pos())
-                ? null : TemporaryTrains.previewNavigation(player, source.track(), target);
+                ? null : TemporaryTrains.previewStationCall(player, source.track(), target);
             return callPlan == null ? null : callPlan.plan();
         }
         return NavigationTrips.plan(player.getServer(), train, target, exact);
