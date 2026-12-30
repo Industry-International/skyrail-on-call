@@ -63,15 +63,17 @@ public final class CallSignCommands {
                 .then(Commands.argument("radius", IntegerArgumentType.integer(1, TemporaryTrains.MAX_SPAWN_RADIUS))
                     .executes(context -> spawn(context.getSource(), IntegerArgumentType.getInteger(context, "radius"))))
                 .then(Commands.literal("physics")
-                    .executes(context -> spawnPhysics(context.getSource(), null)))
-                .then(packOptions(false))
+                    .executes(context -> spawnPhysics(context.getSource(), null, TrainTemplates.selected()))
+                    .then(packOptions(false, true)))
+                .then(packOptions(false, false))
                 .then(Commands.literal("at")
                     .then(Commands.argument("track", BlockPosArgument.blockPos())
                         .executes(context -> queueSpawn(context.getSource(), TemporaryTrains.MAX_SPAWN_RADIUS,
                             selectedTrack(context), TrainTemplates::selected, Component.translatable("skyrail_on_call.command.spawned")))
                         .then(Commands.literal("physics")
-                            .executes(context -> spawnPhysics(context.getSource(), selectedTrack(context))))
-                        .then(packOptions(true)))))
+                            .executes(context -> spawnPhysics(context.getSource(), selectedTrack(context), TrainTemplates.selected()))
+                            .then(packOptions(true, true)))
+                        .then(packOptions(true, false)))))
             .then(Commands.literal("query")
                 .requires(source -> source.hasPermission(2))
                 .then(Commands.literal("train")
@@ -150,15 +152,15 @@ public final class CallSignCommands {
         return 1;
     }
 
-    private static int spawnPhysics(CommandSourceStack source, BlockPos track) throws CommandSyntaxException {
+    private static int spawnPhysics(CommandSourceStack source, BlockPos track, TrainSeries series) throws CommandSyntaxException {
         var player = source.getPlayerOrException();
-        String result = TemporaryTrains.spawnPhysics(player, track);
-        var message = Component.translatable("skyrail_on_call." + result);
+        String result = TemporaryTrains.spawnPhysics(player, track, series);
         if ("command.physics_spawned".equals(result)) {
-            source.sendSuccess(() -> message, true);
+            var template = series.formation().getFirst().blueprint();
+            source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.physics_spawned", template.name()), true);
             return 1;
         }
-        source.sendFailure(message);
+        source.sendFailure(Component.translatable("skyrail_on_call." + result));
         return 0;
     }
 
@@ -181,21 +183,21 @@ public final class CallSignCommands {
         return BlockPosArgument.getLoadedBlockPos(context, "track");
     }
 
-    private static LiteralArgumentBuilder<CommandSourceStack> packOptions(boolean atTrack) {
+    private static LiteralArgumentBuilder<CommandSourceStack> packOptions(boolean atTrack, boolean physics) {
         return Commands.literal("pack").then(Commands.argument("pack", StringArgumentType.word())
             .suggests((context, builder) -> SharedSuggestionProvider.suggest(TrainTemplates.seriesIds().stream()
                 .map(id -> id.substring(0, id.indexOf(':'))).distinct(), builder))
-            .executes(context -> spawnFromPack(context, atTrack, null))
+            .executes(context -> spawnFromPack(context, atTrack, physics, null))
             .then(Commands.argument("series", StringArgumentType.word())
                 .suggests((context, builder) -> {
                     String pack = StringArgumentType.getString(context, "pack");
                     return SharedSuggestionProvider.suggest(seriesInPack(pack).stream()
                         .map(id -> id.substring(pack.length() + 1)), builder);
                 })
-                .executes(context -> spawnFromPack(context, atTrack, StringArgumentType.getString(context, "series")))));
+                .executes(context -> spawnFromPack(context, atTrack, physics, StringArgumentType.getString(context, "series")))));
     }
 
-    private static int spawnFromPack(CommandContext<CommandSourceStack> context, boolean atTrack, String name)
+    private static int spawnFromPack(CommandContext<CommandSourceStack> context, boolean atTrack, boolean physics, String name)
         throws CommandSyntaxException {
         var source = context.getSource();
         BlockPos track = atTrack ? selectedTrack(context) : null;
@@ -220,6 +222,7 @@ public final class CallSignCommands {
                 : Component.translatable("skyrail_on_call.template.missing_required_mods", String.join(", ", missing)));
             return 0;
         }
+        if (physics) return spawnPhysics(source, track, series);
         return queueSpawn(source, TemporaryTrains.MAX_SPAWN_RADIUS, track, () -> series,
             Component.translatable("skyrail_on_call.command.spawned_series", series.label(), id));
     }

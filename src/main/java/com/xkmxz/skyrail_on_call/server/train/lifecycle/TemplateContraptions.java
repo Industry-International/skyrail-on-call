@@ -54,7 +54,7 @@ final class TemplateContraptions {
         return new BlockPos(0, level.getMinBuildHeight() + 2, 0);
     }
 
-    private static SchematicLevel placeBlueprint(TrainTemplate template, ServerLevel level, Direction forward,
+    static SchematicLevel placeBlueprint(TrainTemplate template, ServerLevel level, Direction forward,
                                                   BlockPos anchor) {
         var schematic = new SchematicLevel(BlockPos.ZERO, level);
         var rotation = template.rotation().getRotated(TrainTemplate.rotation(forward));
