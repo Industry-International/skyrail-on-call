@@ -104,8 +104,10 @@ public final class RemoteTrackDestination extends GlobalStation {
         if (point.edge == edge) locationOnTrack = getLocationOn(edge);
         else if (point.edge == reverse) locationOnTrack = getLocationOn(reverse);
         else return false;
+        // TravellingPoint.getPosition adds a normal offset. Compare both positions on the rail.
+        double fraction = point.position / point.edge.getLength();
         return Math.abs(point.position - locationOnTrack) <= 0.25
-            && point.getPosition(graph).distanceToSqr(location) <= 0.25 * 0.25;
+            && point.edge.getPosition(graph, fraction).distanceToSqr(location) <= 0.25 * 0.25;
     }
 
     double startAutomatic(Train train, DiscoveredPath path) {
