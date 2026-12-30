@@ -15,6 +15,8 @@ public final class RailwayMixinPlugin implements IMixinConfigPlugin {
         return switch (mixinClassName) {
             case PACKAGE + "RailwayFeatureMixin" -> version().contains(".skyexplorer.");
             case PACKAGE + "OfficialRailwayFeatureMixin" -> version().equals("1.1.6+mc21.1");
+            case "com.xkmxz.skyrail_on_call.mixin.simurail.PhysicsBogeyAxleMixin" ->
+                LoadingModList.get().getMods().stream().anyMatch(mod -> mod.getModId().equals("simurail"));
             default -> true;
         };
     }

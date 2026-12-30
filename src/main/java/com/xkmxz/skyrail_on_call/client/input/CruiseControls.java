@@ -4,6 +4,7 @@ import com.simibubi.create.content.contraptions.actors.trainControls.ControlsHan
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import com.xkmxz.skyrail_on_call.server.train.journey.CruiseInputPayload;
+import com.xkmxz.skyrail_on_call.server.train.journey.PhysicsDrivePayload;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationInputPayload;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import com.xkmxz.skyrail_on_call.train.state.CarriageDrivingAccess;
@@ -14,6 +15,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.InputEvent;
+import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
@@ -33,6 +35,7 @@ public final class CruiseControls {
 
     @SubscribeEvent
     public static void register(RegisterKeyMappingsEvent event) {
+        PhysicsDrivePayload.setClientHandler(PhysicsCabControls::receive);
         event.register(TOGGLE);
         event.register(STATION);
     }
@@ -53,6 +56,7 @@ public final class CruiseControls {
     }
 
     private static boolean station(int action) {
+        if (PhysicsCabControls.station(action, HOLD_SECONDS)) return true;
         if (action == GLFW.GLFW_RELEASE && stationHeld) {
             if (!opened && pressedCarriage != null && pressedCarriage == stationCarriage()) {
                 sendStation(GLFW.glfwGetTime() - pressedAt >= HOLD_SECONDS);
@@ -78,6 +82,7 @@ public final class CruiseControls {
 
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
+        PhysicsCabControls.tick(HOLD_SECONDS);
         if (!stationHeld || opened || pressedCarriage == null) {
             return;
         }
@@ -105,6 +110,7 @@ public final class CruiseControls {
     }
 
     private static boolean toggle(int action) {
+        if (PhysicsCabControls.toggle(action)) return true;
         var entity = drivingCarriage();
         if (entity == null || ((CarriageDrivingAccess) entity).skyrail$cruiseGear() < 0
             || action == GLFW.GLFW_RELEASE) {
@@ -118,12 +124,21 @@ public final class CruiseControls {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void scroll(InputEvent.MouseScrollingEvent event) {
+        if (PhysicsCabControls.scroll(event.getScrollDeltaY())) {
+            event.setCanceled(true);
+            return;
+        }
         var entity = drivingCarriage();
         double scroll = event.getScrollDeltaY();
         if (entity != null && scroll != 0 && ((CarriageDrivingAccess) entity).skyrail$cruiseGear() > 0) {
             event.setCanceled(true);
             PacketDistributor.sendToServer(new CruiseInputPayload(entity.getId(), scroll > 0 ? 1 : -1));
         }
+    }
+
+    @SubscribeEvent
+    public static void movement(MovementInputUpdateEvent event) {
+        if (event.getEntity() == Minecraft.getInstance().player) PhysicsCabControls.suppressMovement(event.getInput());
     }
 
     private static CarriageContraptionEntity drivingCarriage() {

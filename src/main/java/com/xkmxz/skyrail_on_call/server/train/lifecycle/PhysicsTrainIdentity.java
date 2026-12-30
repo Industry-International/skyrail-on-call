@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
@@ -19,12 +20,13 @@ public final class PhysicsTrainIdentity {
         vehicle.setUserDataTag(data);
     }
 
-    public static boolean contains(ServerLevel level, BlockPos pos) {
+    @Nullable
+    public static ServerSubLevel find(ServerLevel level, BlockPos pos) {
         if (!(Sable.HELPER.getContaining(level, pos) instanceof ServerSubLevel vehicle) || vehicle.isRemoved()) {
-            return false;
+            return null;
         }
         var data = vehicle.getUserDataTag();
         return data != null && data.hasUUID(SPAWNED_VEHICLE)
-            && vehicle.getUniqueId().equals(data.getUUID(SPAWNED_VEHICLE));
+            && vehicle.getUniqueId().equals(data.getUUID(SPAWNED_VEHICLE)) ? vehicle : null;
     }
 }

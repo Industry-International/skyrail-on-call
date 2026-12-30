@@ -1,7 +1,7 @@
 package com.xkmxz.skyrail_on_call.block;
 
 import com.mojang.serialization.MapCodec;
-import com.xkmxz.skyrail_on_call.server.train.lifecycle.PhysicsTrainIdentity;
+import com.xkmxz.skyrail_on_call.server.train.journey.PhysicsDriving;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -72,11 +72,9 @@ final class SimurailDriverConsoleBlock extends HorizontalDirectionalBlock {
             if (!mods.isLoaded("simurail") || !mods.isLoaded("sable")) {
                 message = "skyrail_on_call.command.physics_missing";
             } else {
-                message = PhysicsTrainIdentity.contains(serverLevel, pos)
-                    ? "skyrail_on_call.physics_console.identified"
-                    : "skyrail_on_call.physics_console.unrecognized";
+                message = PhysicsDriving.use(serverPlayer, pos, state.getValue(FACING).getOpposite());
             }
-            serverPlayer.displayClientMessage(Component.translatable(message), true);
+            if (message != null) serverPlayer.displayClientMessage(Component.translatable(message), true);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

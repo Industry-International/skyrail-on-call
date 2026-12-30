@@ -35,7 +35,7 @@ public final class CallJourney {
     private record TrackAhead(double clearDistance, double distanceToCurve, StopReason reason,
                               StationStops.Stop stop) {}
 
-    private record BoundStop(BlockPos track, Vec3 position, double distance) {}
+    record BoundStop(BlockPos track, Vec3 position, double distance) {}
 
     public static final int MAX_APPROACH_DISTANCE = 256;
 
@@ -323,7 +323,7 @@ public final class CallJourney {
         return new TrackAhead(clear, curve, reason, stop);
     }
 
-    private static BoundStop boundStop(ServerLevel level, Vec3 from, Vec3 to) {
+    static BoundStop boundStop(ServerLevel level, Vec3 from, Vec3 to) {
         Vec3 movement = to.subtract(from);
         double lengthSquared = movement.lengthSqr();
         if (lengthSquared <= 1e-9) {
@@ -362,13 +362,18 @@ public final class CallJourney {
 
     private static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, Train train,
                                       @Nullable TravellingPoint.IEdgePointListener stations) {
+        return advance(graph, scout, distance, train, stations, train != null);
+    }
+
+    static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, @Nullable Train train,
+                              @Nullable TravellingPoint.IEdgePointListener stations, boolean signals) {
         StopReason[] reason = {StopReason.NONE};
         double travelled = scout.travel(graph, distance, (trackGraph, options) -> {
             // Create 仅在存在多个分支时调用选择器，自动驾驶在此停车。
             reason[0] = StopReason.JUNCTION;
             return options.getSecond().getFirst();
         }, (offset, edgePoint) -> {
-            if (train == null || !(edgePoint.getFirst() instanceof SignalBoundary signal)) {
+            if (!signals || !(edgePoint.getFirst() instanceof SignalBoundary signal)) {
                 return stations != null && stations.test(offset, edgePoint);
             }
             var toward = edgePoint.getSecond().getSecond();

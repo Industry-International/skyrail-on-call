@@ -15,12 +15,15 @@ import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainExpansionCornerPayl
 import com.xkmxz.skyrail_on_call.server.train.journey.StationInputPayload;
 import com.xkmxz.skyrail_on_call.server.train.journey.CruiseInputPayload;
 import com.xkmxz.skyrail_on_call.server.train.journey.DriverCruise;
+import com.xkmxz.skyrail_on_call.server.train.journey.PhysicsDrivePayload;
+import com.xkmxz.skyrail_on_call.server.train.journey.PhysicsDriving;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrackConnections;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 
@@ -37,6 +40,7 @@ public final class Skyrail_on_call {
         bus.addListener(NavigationPayload::register);
         bus.addListener(CruiseInputPayload::register);
         bus.addListener(StationInputPayload::register);
+        bus.addListener(PhysicsDrivePayload::register);
         bus.addListener(TrainSettingsPayload::register);
         bus.addListener(TrainCapturePayload::register);
         bus.addListener(TrainEditorPayload::register);
@@ -51,5 +55,9 @@ public final class Skyrail_on_call {
         NeoForge.EVENT_BUS.addListener(TemporaryTrains::reset);
         NeoForge.EVENT_BUS.addListener(DriverCruise::tick);
         NeoForge.EVENT_BUS.addListener(DriverCruise::reset);
+        if (ModList.get().isLoaded("simurail") && ModList.get().isLoaded("sable")) {
+            NeoForge.EVENT_BUS.addListener(PhysicsDriving::tick);
+            NeoForge.EVENT_BUS.addListener(PhysicsDriving::reset);
+        }
     }
 }
