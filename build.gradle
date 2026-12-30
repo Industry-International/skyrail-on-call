@@ -158,7 +158,7 @@ dependencies {
     def ldlib2 = 'maven.modrinth:ldlib:Wb3n7vF2' // 2.2.53
     compileOnly ldlib2
     def ldlib2RuntimeVersion = providers.gradleProperty('ldlib2RuntimeVersion').orElse('Wb3n7vF2')
-    if (!providers.gradleProperty('withoutLdlib2').isPresent()) {
+    if (!providers.gradleProperty('withoutLdlib2').map { it.isEmpty() || it.toBoolean() }.getOrElse(false)) {
         devClientRuntimeOnly "maven.modrinth:ldlib:${ldlib2RuntimeVersion.get()}"
     }
     add('nestedCompileDistributions', ldlib2)
@@ -168,7 +168,7 @@ dependencies {
     )
     def modernUi = 'maven.modrinth:modern-ui:eMf1VSQd' // 3.13.0.1
     compileOnly modernUi
-    if (!providers.gradleProperty('withoutModernUi').isPresent()) {
+    if (!providers.gradleProperty('withoutModernUi').map { it.isEmpty() || it.toBoolean() }.getOrElse(false)) {
         devClientRuntimeOnly modernUi
     }
     devClientRuntimeOnly 'maven.modrinth:imblocker-original:gom4UX66' // 5.5.4
