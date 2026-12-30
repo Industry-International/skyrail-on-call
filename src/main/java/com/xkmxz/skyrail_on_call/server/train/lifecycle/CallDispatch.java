@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +40,7 @@ final class CallDispatch {
     private static final int CANDIDATE_LOAD_TIMEOUT = 20 * 4;
     private static final int MAX_CHUNKS = 64;
     private static final int MAX_REQUESTS = 8;
+    private static final int CANDIDATES_PER_TICK = 16;
     private static final int MIN_APPROACH = 24;
     private static final int PREFERRED_APPROACH = 48;
     private static final List<Call> QUEUE = new ArrayList<>();
@@ -200,6 +202,7 @@ final class CallDispatch {
         for (int side : new int[] {1, -1}) {
             TravellingPoint scout = TrainPlacement.copy(anchor.point());
             Set<ChunkPos> route = new LinkedHashSet<>();
+            Set<ChunkPos> approach = Set.of();
             for (int step = 0; step <= CallJourney.MAX_APPROACH_DISTANCE * 2; step++) {
                 Vec3 position = scout.getPosition(anchor.graph());
                 if (!level.getWorldBorder().isWithinBounds(BlockPos.containing(position))) {
@@ -212,7 +215,9 @@ final class CallDispatch {
                 if (step >= MIN_APPROACH * 2 && step % 2 == 0) {
                     var start = side > 0 ? TrainPlacement.copy(scout) : TrainPlacement.reverse(anchor.graph(), scout);
                     if (start != null) {
-                        candidates.add(new Candidate(start, side, step / 2, Set.copyOf(route)));
+                        // 沿途区块只增不减，相邻候选可以共用不可变快照。
+                        if (approach.size() != route.size()) approach = Set.copyOf(route);
+                        candidates.add(new Candidate(start, side, step / 2, approach));
                     }
                 }
                 if (!CallJourney.followTrack(anchor.graph(), scout, -side * 0.5)) {
@@ -333,6 +338,9 @@ final class CallDispatch {
         private final Set<Set<ChunkPos>> slowLoads = new HashSet<>();
         private boolean retryingSlowCandidate;
         private long nextLoadedCandidateCheck;
+        private Candidate waitingFor;
+        private Iterator<Candidate> alternatives;
+        private int remainingChecks;
 
         private final Call call;
         private boolean retry;
@@ -376,19 +384,33 @@ final class CallDispatch {
                 notifyCaller("call_preparation_timeout");
                 return true;
             }
+            remainingChecks = CANDIDATES_PER_TICK;
             while (!candidates.isEmpty()) {
                 Candidate candidate = candidates.getFirst();
+                // 仅在等待原区块票时跳过重复计算。就绪、定期复查及超时时重新解析轨道。
+                if (waitingFor == candidate && now < candidateDeadline && now < loadDeadline
+                    && now < nextLoadedCandidateCheck && !tickets.ready(tickets.chunks)) {
+                    if (alternatives == null || !prioritizeLoadedCandidate(player, now)) return false;
+                    waitingFor = null;
+                    continue;
+                }
+                waitingFor = null;
+                if (remainingChecks <= 0 && now < loadDeadline) return false;
+                remainingChecks--;
                 var placement = TrainPlacement.resolve(level, graph, candidate.start(), formation, layout);
                 if (placement == null) {
+                    alternatives = null;
                     candidates.removeFirst();
                     continue;
                 }
                 Set<ChunkPos> chunks = requiredChunks(candidate, placement);
                 if (chunks.size() > MAX_CHUNKS) {
+                    alternatives = null;
                     candidates.removeFirst();
                     continue;
                 }
                 if (!retryingSlowCandidate && slowLoads.contains(chunks) && !tickets.ready(chunks)) {
+                    alternatives = null;
                     candidates.removeFirst();
                     continue;
                 }
@@ -399,15 +421,19 @@ final class CallDispatch {
                 if (!tickets.ready(chunks)) {
                     if (now >= nextLoadedCandidateCheck || now >= loadDeadline) {
                         nextLoadedCandidateCheck = now + CANDIDATE_LOAD_TIMEOUT;
-                        if (prioritizeLoadedCandidate(player)) continue;
+                        alternatives = candidates.iterator();
+                        alternatives.next();
                     }
+                    if (alternatives != null && prioritizeLoadedCandidate(player, now)) continue;
                     if (now >= loadDeadline) {
                         notifyLoadTimeout();
                         return true;
                     }
                     if (retryingSlowCandidate || now < candidateDeadline) {
+                        waitingFor = candidate;
                         return false;
                     }
+                    alternatives = null;
                     if (firstSlowCandidate == null) {
                         firstSlowCandidate = candidate;
                     }
@@ -415,6 +441,7 @@ final class CallDispatch {
                     candidates.removeFirst();
                     continue;
                 }
+                alternatives = null;
                 String status = TemporaryTrains.checkPlacement(level, placement, TemporaryTrains.probe(player, placement));
                 if ("obstructed".equals(status) && !RailTraffic.canSpawn(level, placement.route())) traffic = true;
                 if ("called".equals(status) && clearApproach(candidate)) {
@@ -460,13 +487,13 @@ final class CallDispatch {
             return clear;
         }
 
-        private boolean prioritizeLoadedCandidate(ServerPlayer player) {
-            var remaining = candidates.iterator();
-            remaining.next();
-            while (remaining.hasNext()) {
-                Candidate candidate = remaining.next();
+        private boolean prioritizeLoadedCandidate(ServerPlayer player, long now) {
+            while (alternatives.hasNext()) {
+                if (remainingChecks <= 0 && now < loadDeadline && now < candidateDeadline) return false;
+                Candidate candidate = alternatives.next();
                 if (!tickets.ready(candidate.approach())) continue;
 
+                remainingChecks--;
                 var placement = TrainPlacement.resolve(level, graph, candidate.start(), formation, layout);
                 if (placement == null) continue;
 
@@ -476,13 +503,15 @@ final class CallDispatch {
                 String status = TemporaryTrains.checkPlacement(level, placement, TemporaryTrains.probe(player, placement));
                 if ("obstructed".equals(status) && !RailTraffic.canSpawn(level, placement.route())) traffic = true;
                 if ("called".equals(status) && clearApproach(candidate)) {
-                    remaining.remove();
+                    alternatives.remove();
+                    alternatives = null;
                     candidates.addFirst(candidate);
                     return true;
                 }
                 obstructed |= "obstructed".equals(status);
-                remaining.remove();
+                alternatives.remove();
             }
+            alternatives = null;
             return false;
         }
 
@@ -566,7 +595,8 @@ final class CallDispatch {
         }
 
         boolean ready(Set<ChunkPos> required) {
-            return required.stream().allMatch(this::ready);
+            for (var chunk : required) if (!ready(chunk)) return false;
+            return true;
         }
 
         boolean ready(ChunkPos chunk) {

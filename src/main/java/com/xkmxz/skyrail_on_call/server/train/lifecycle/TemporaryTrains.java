@@ -25,6 +25,7 @@ import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -490,39 +491,41 @@ public final class TemporaryTrains {
         long now = event.getServer().overworld().getGameTime();
         long emptyTimeoutTicks = Config.emptyTimeoutTicks();
         List<Train> expired = new ArrayList<>();
+        HashSet<Train> ridden = null;
         for (Train train : Create.RAILWAYS.trains.values()) {
             TemporaryTrain data = data(train);
             if (!isTemporary(data) || train.invalid) continue;
             if (NavigationTrips.collecting(train)) continue;
             if (data.skyrail$station() != null && (data.skyrail$occupancy() == null || !data.skyrail$occupancy().released())
                 && (data.skyrail$journey() == null || data.skyrail$journey().phase() != JourneyState.Phase.APPROACH)) {
-                for (var player : event.getServer().getPlayerList().getPlayers()) {
-                    if (playerTrain(player) == train) {
-                        boarded(train);
-                        break;
+                if (ridden == null) {
+                    ridden = new HashSet<>();
+                    for (var player : event.getServer().getPlayerList().getPlayers()) {
+                        var vehicle = playerTrain(player);
+                        if (vehicle != null) ridden.add(vehicle);
                     }
                 }
+                if (ridden.contains(train)) boarded(train);
             }
-            if (NavigationTrips.reserves(train) && data.skyrail$journey() == null) {
+            if (data.skyrail$journey() == null && NavigationTrips.reserves(train)) {
                 continue;
             }
-            boolean occupied = hasPassengers(train);
             JourneyState journey = data.skyrail$journey();
             if (journey != null) {
                 if (journey.graphApproach() && journey.phase() == JourneyState.Phase.APPROACH
                     && !CallDispatch.hasTickets(train.id)) {
                     CallJourney.abortApproach(train, journey, now);
                 }
-                if (NavigationTrips.holdForBoarding(train) && journey.phase() == JourneyState.Phase.WAITING) {
+                if (journey.phase() == JourneyState.Phase.WAITING && NavigationTrips.holdForBoarding(train)) {
                     continue;
                 }
-                if (CallJourney.tick(event.getServer(), train, data, journey, occupied, now, emptyTimeoutTicks)) {
+                if (CallJourney.tick(event.getServer(), train, data, journey, hasPassengers(train), now, emptyTimeoutTicks)) {
                     expired.add(train);
                 }
                 continue;
             }
             long since = data.skyrail$emptySince();
-            if (occupied) {
+            if (hasPassengers(train)) {
                 if (since >= 0) {
                     data.skyrail$emptySince(-1);
                     Create.RAILWAYS.markTracksDirty();

@@ -35,6 +35,8 @@ import net.minecraft.world.phys.Vec3;
 public final class NavigationTrips {
     private static final int RESULT_TICKS = 10 * 20;
     private static final Map<UUID, Trip> TRIPS = new HashMap<>();
+    private static final Map<UUID, Trip> ACTIVE_BY_TRAIN = new HashMap<>();
+    private static boolean indexDirty;
 
     private static final Map<UUID, CollectionRun> COLLECTIONS = new HashMap<>();
 
@@ -213,9 +215,26 @@ public final class NavigationTrips {
     }
 
     public static boolean busy(ServerPlayer player, UUID train) {
-        if (train != null && COLLECTIONS.containsKey(train)) return true;
-        return TRIPS.entrySet().stream().anyMatch(entry -> entry.getValue().active()
-            && (entry.getKey().equals(player.getUUID()) || train != null && train.equals(entry.getValue().train)));
+        var own = registryTrip(player);
+        return own != null && own.active() || train != null && activeByTrain(train) != null;
+    }
+
+    private static void register(ServerPlayer player, Trip trip) {
+        TRIPS.put(player.getUUID(), trip);
+        indexDirty = true;
+    }
+
+    private static Trip activeByTrain(UUID id) {
+        var run = COLLECTIONS.get(id);
+        if (run != null) return run.trip;
+        if (indexDirty) {
+            ACTIVE_BY_TRAIN.clear();
+            for (var trip : TRIPS.values()) {
+                if (trip.train != null && trip.active()) ACTIVE_BY_TRAIN.putIfAbsent(trip.train, trip);
+            }
+            indexDirty = false;
+        }
+        return ACTIVE_BY_TRAIN.get(id);
     }
 
     public static final class Trip {
@@ -410,7 +429,7 @@ public final class NavigationTrips {
         var trip = new Trip(null, target, name, train.id, "travel", Long.MAX_VALUE);
         trip.plan = plan;
         trip.destinationSign = destinationSign;
-        TRIPS.put(player.getUUID(), trip);
+        register(player, trip);
         return true;
     }
 
@@ -429,14 +448,11 @@ public final class NavigationTrips {
         trip.plan = plan;
         trip.remoteCall = true;
         RailTraffic.register(train, plan);
-        TRIPS.put(player.getUUID(), trip);
+        register(player, trip);
     }
 
     public static Trip activeTrip(Train train) {
-        var run = COLLECTIONS.get(train.id);
-        if (run != null) return run.trip;
-        return TRIPS.values().stream().filter(trip -> trip.active() && train.id.equals(trip.train))
-            .findFirst().orElse(null);
+        return activeByTrain(train.id);
     }
 
     public static boolean reserves(Train train) {
@@ -470,7 +486,7 @@ public final class NavigationTrips {
         } else if (!start(train, approach)) {
             return false;
         }
-        TRIPS.put(player.getUUID(), trip);
+        register(player, trip);
         return true;
     }
 
@@ -567,7 +583,7 @@ public final class NavigationTrips {
         trip.plan = preview;
         trip.administrator = administrator;
         trip.destinationSign = destinationSign;
-        TRIPS.put(player.getUUID(), trip);
+        register(player, trip);
     }
 
     public static boolean authorizedCall(ServerPlayer player, GlobalPos station) {
@@ -606,6 +622,7 @@ public final class NavigationTrips {
             if (player == null && !trip.phase.equals("travel")) {
                 cancelCall(server, entry.getKey(), trip);
                 iterator.remove();
+                indexDirty = true;
                 continue;
             }
             if (trip.phase.equals("travel")) {
@@ -638,6 +655,7 @@ public final class NavigationTrips {
                     continue;
                 }
                 trip.train = train.id;
+                indexDirty = true;
             }
             if (!entry.getKey().equals(train.owner) || !TemporaryTrains.isTemporary(TemporaryTrains.data(train))) {
                 finish(player, trip, "interrupted");
@@ -747,6 +765,7 @@ public final class NavigationTrips {
 
     public static void cancel(ServerPlayer player, Trip trip) {
         if (trip == null || !trip.active() || !TRIPS.remove(player.getUUID(), trip)) return;
+        indexDirty = true;
         Train train = trip.train == null ? null : Create.RAILWAYS.trains.get(trip.train);
         if (train != null
             && trip.phase.equals("travel") && train.navigation.destination == trip.plan.destination) {
@@ -762,17 +781,20 @@ public final class NavigationTrips {
         Trip trip = TRIPS.get(caller);
         if (trip != null && origin.equals(trip.origin) && trip.phase.equals("preparing")) {
             trip.failure = Component.translatable("skyrail_on_call." + reason);
-            trip.phase = "interrupted";
+            finish(null, trip, "interrupted");
         }
     }
 
     private static void finish(ServerPlayer player, Trip trip, String phase) {
         trip.phase = phase;
+        indexDirty = true;
         if (player != null) player.displayClientMessage(text(phase), true);
     }
 
     public static void reset() {
         TRIPS.clear();
+        ACTIVE_BY_TRAIN.clear();
+        indexDirty = false;
         COLLECTIONS.clear();
     }
 

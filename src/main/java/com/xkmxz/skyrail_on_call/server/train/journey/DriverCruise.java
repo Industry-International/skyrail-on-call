@@ -165,21 +165,17 @@ public final class DriverCruise {
                 session.reason = reason;
             }
         }
-        StationStops.clean();
-        for (Train train : Create.RAILWAYS.trains.values()) {
-            if (isManaged(train)) {
-                StationStops.tick(train, TemporaryTrains.hasPassengers(train), SESSIONS.containsKey(train));
-            }
-        }
-        server.getPlayerList().getPlayers().forEach(player -> {
-            Train train = TemporaryTrains.playerTrain(player);
-            if (train != null && !isDriving(player, train) && now % 10 == 0) {
+        StationStops.tick(SESSIONS.keySet());
+        if (now % 10 == 0) {
+            for (var player : server.getPlayerList().getPlayers()) {
+                Train train = TemporaryTrains.playerTrain(player);
+                if (train == null || isDriving(player, train)) continue;
                 Component status = StationStops.status(train, player.serverLevel().getGameTime());
                 if (status != null) {
                     player.displayClientMessage(status, true);
                 }
             }
-        });
+        }
         SESSIONS.forEach((train, session) -> showMode(server.getPlayerList().getPlayer(session.driver), session,
             gear(train), now));
     }

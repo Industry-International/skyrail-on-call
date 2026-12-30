@@ -9,6 +9,7 @@ import com.xkmxz.skyrail_on_call.train.template.StationNameGroup.StationName;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.minecraft.network.chat.Component;
@@ -205,19 +206,22 @@ public final class StationStops {
         skipNext = false;
     }
 
-    static void tick(Train train, boolean occupied, boolean driving) {
-        var state = STATES.get(train);
-        if (state == null) {
-            return;
-        }
-        var journey = TemporaryTrains.data(train).skyrail$journey();
-        if (state.claimant == null && !occupied && !driving
-            && (journey == null || journey.phase() == Phase.EMPTY || journey.phase() == Phase.MANUAL)) {
-            STATES.remove(train);
-        } else if (DriverCruise.gear(train) <= 0 && (journey == null || journey.phase() != Phase.CRUISE)) {
-            state.cancelStop();
-            state.running = false;
-        }
+    static void tick(Set<Train> driving) {
+        STATES.entrySet().removeIf(entry -> {
+            Train train = entry.getKey();
+            int gear = DriverCruise.gear(train);
+            if (gear < 0) return true;
+            var state = entry.getValue();
+            var journey = TemporaryTrains.data(train).skyrail$journey();
+            if (state.claimant == null && !driving.contains(train)
+                && (journey == null || journey.phase() == Phase.EMPTY || journey.phase() == Phase.MANUAL)
+                && !TemporaryTrains.hasPassengers(train)) return true;
+            if (gear == 0 && (journey == null || journey.phase() != Phase.CRUISE)) {
+                state.cancelStop();
+                state.running = false;
+            }
+            return false;
+        });
     }
 
     static Component status(Train train, long now) {
@@ -237,10 +241,6 @@ public final class StationStops {
         }
         return state.upcoming == null ? null
             : Component.translatable(TEXT + "approach", state.upcoming.displayName());
-    }
-
-    static void clean() {
-        STATES.keySet().removeIf(train -> !DriverCruise.isManaged(train));
     }
 
     static void reset() {
