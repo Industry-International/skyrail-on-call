@@ -17,7 +17,7 @@ import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 
-final class TrainEditorBlock extends Block implements EntityBlock {
+public final class TrainEditorBlock extends Block implements EntityBlock {
     private static final MapCodec<TrainEditorBlock> CODEC = simpleCodec(TrainEditorBlock::new);
 
     TrainEditorBlock(Properties properties) {
