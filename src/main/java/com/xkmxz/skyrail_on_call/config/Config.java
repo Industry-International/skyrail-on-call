@@ -27,6 +27,44 @@ public final class Config {
 
     public enum StationMode { AUTO, OFFICIAL, SKYEXPLORER, DISABLED }
 
+    public enum Performance {
+        DISPATCH_LIMIT("dispatchLimit", 8, 1, 16),
+        CHUNKS("candidateChunks", 64, 16, 128),
+        CHECKS("candidateChecks", 16, 1, 64),
+        SNAPSHOTS("snapshotLimit", 64, 16, 256),
+        PREPARATIONS("preparationLimit", 8, 1, 16),
+        BUDGET("preparationMillis", 4, 1, 12),
+        NAVIGATION("navigationTicks", 10, 2, 60),
+        MEETINGS("meetingTicks", 5, 1, 20),
+        CYCLES("cycleTicks", 20, 5, 100),
+        PASSENGER_STATUS("passengerStatusTicks", 10, 2, 60);
+
+        public final String key;
+        public final int initial;
+        public final int min;
+        public final int max;
+        private ModConfigSpec.IntValue value;
+
+        Performance(String key, int initial, int min, int max) {
+            this.key = key;
+            this.initial = initial;
+            this.min = min;
+            this.max = max;
+        }
+
+        public int get() {
+            return value.get();
+        }
+    }
+
+    public static void savePerformance(java.util.Map<Performance, Integer> settings) {
+        settings.forEach((option, value) -> {
+            if (value < option.min || value > option.max) throw new IllegalArgumentException(option.key);
+        });
+        settings.forEach((option, value) -> option.value.set(value));
+        SPEC.save();
+    }
+
     public record Settings(int emptySeconds, double maxSpeed, double maxPhysicsSpeed, int stopSeconds,
                            int claimLimit, ResourceLocation costItem, int costCount, TrainGeneration generation,
                            StationMode stationMode, boolean blockSummonedTrainDisassembly) {}
@@ -69,6 +107,15 @@ public final class Config {
         builder.push("stationGeneration");
         STATION_MODE = builder.comment("自动挂牌模式。AUTO 按已安装的通达铁路版本选择。指定版本不匹配时跳过挂牌。")
             .defineEnum("mode", StationMode.AUTO);
+        builder.pop();
+        String performanceKey = "skyrail_on_call.configuration.performance";
+        builder.translation(performanceKey).push("performance");
+        for (var option : Performance.values()) {
+            String key = performanceKey + "." + option.key;
+            option.value = builder.translation(key)
+                .comment(BundledLanguages.comments(key + ".tooltip"))
+                .defineInRange(option.key, option.initial, option.min, option.max);
+        }
         builder.pop();
         SPEC = builder.build();
     }

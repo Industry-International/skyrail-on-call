@@ -5,6 +5,7 @@ import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasL
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
+import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
 import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
@@ -598,7 +599,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         long now = viewer.getServer().overworld().getGameTime();
         boolean expired = snapshot.contains("Phase") && (inspectedTrip != null
             ? !inspectedTrip.retained() : displayedTrip != null && !displayedTrip.retained());
-        if (expired || lastUpdate == Long.MIN_VALUE || now - lastUpdate >= 10) {
+        if (expired || lastUpdate == Long.MIN_VALUE || now - lastUpdate >= Performance.NAVIGATION.get()) {
             lastUpdate = now;
             sync(viewer);
         }

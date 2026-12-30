@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.server.train.journey;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
+import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.train.TrackGeometry;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -188,8 +189,8 @@ public final class RailTraffic {
             if (tick % 20 == 0) state.loaded = TemporaryTrains.hasPassengers(train);
         }
         tick++;
-        if (tick % 5 == 0) planMeeting();
-        if (tick % 20 == 0) resolveCycles();
+        if (tick % Performance.MEETINGS.get() == 0) planMeeting();
+        if (tick % Performance.CYCLES.get() == 0) resolveCycles();
     }
 
     // Avoid a point inside the shared run, leaving both common approaches accessible.

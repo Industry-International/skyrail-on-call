@@ -1,0 +1,111 @@
+package com.xkmxz.skyrail_on_call.client.screen;
+
+import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
+import static com.xkmxz.skyrail_on_call.client.screen.ConfigScreen.*;
+
+import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.config.Config.Performance;
+import java.util.EnumMap;
+import net.minecraft.network.chat.Component;
+
+final class ConfigPerformance {
+    private enum Group {
+        DISPATCH("dispatch", Performance.DISPATCH_LIMIT, Performance.CHUNKS, Performance.CHECKS),
+        CACHE("cache", Performance.SNAPSHOTS, Performance.PREPARATIONS, Performance.BUDGET),
+        TRAFFIC("traffic", Performance.NAVIGATION, Performance.MEETINGS, Performance.CYCLES,
+            Performance.PASSENGER_STATUS);
+
+        final String key;
+        final Performance[] options;
+
+        Group(String key, Performance... options) {
+            this.key = "performance." + key;
+            this.options = options;
+        }
+    }
+
+    private final ModConfigScreen screen;
+    private final EnumMap<Performance, String> draft = new EnumMap<>(Performance.class);
+    private Group group = Group.DISPATCH;
+
+    ConfigPerformance(ModConfigScreen screen) {
+        this.screen = screen;
+    }
+
+    void open() {
+        group = Group.DISPATCH;
+        draft.clear();
+        if (screen.editable()) {
+            for (Performance option : Performance.values()) draft.put(option, Integer.toString(option.get()));
+        }
+    }
+
+    void render() {
+        boolean editable = screen.editable();
+        screen.heading(label("performance"), label(editable ? group.key + "_hint" : "readonly_hint"));
+        for (Group tab : Group.values()) {
+            screen.button(96 + tab.ordinal() * 108, 72, 104, label(tab.key), tab == group ? AMBER : METAL, () -> {
+                group = tab;
+                screen.message(Component.empty());
+            });
+        }
+        boolean compact = group.options.length == 4;
+        int y = compact ? 91 : 93;
+        for (Performance option : group.options) {
+            renderOption(option, y, compact ? 35 : 46, editable);
+            y += compact ? 38 : 50;
+        }
+        screen.footerNote(label("run_source"));
+        if (!editable) {
+            screen.back(screen::onClose);
+            return;
+        }
+        screen.button(241, screen.footer(), 78, label("performance.reset"), METAL, this::reset);
+        screen.button(324, screen.footer(), 47, label("back"), METAL, screen::onClose);
+        screen.button(375, screen.footer(), 47, label("apply"), AMBER, this::apply);
+    }
+
+    private void renderOption(Performance option, int y, int height, boolean editable) {
+        String key = "performance." + option.key;
+        Component unit = label(key + "_unit");
+        int fieldY = y + (height - 16) / 2;
+        screen.row(96, y, 320, height, CARD);
+        screen.caption(label(key), 103, y + 3, 185, TEXT);
+        screen.caption(label(key + "_hint"), 103, y + height / 2 - 4, 185, MUTED);
+        screen.caption(label("performance.range", option.initial, unit, option.min, option.max, unit),
+            103, y + height - 11, 185, AMBER);
+        if (editable) {
+            screen.field(293, fieldY, 89, label(key), draft.get(option), 10, value -> draft.put(option, value));
+        } else {
+            screen.caption(Component.literal("—"), 334, fieldY + 4, 20, MUTED);
+        }
+        screen.caption(unit, 386, fieldY + 4, 30, MUTED);
+    }
+
+    private void reset() {
+        for (Performance option : group.options) draft.put(option, Integer.toString(option.initial));
+        screen.message(Component.empty());
+    }
+
+    private void apply() {
+        if (!screen.editable()) return;
+        var values = new EnumMap<Performance, Integer>(Performance.class);
+        for (Group tab : Group.values()) {
+            for (Performance option : tab.options) {
+                try {
+                    int value = Integer.parseInt(draft.get(option));
+                    if (value >= option.min && value <= option.max) {
+                        values.put(option, value);
+                        continue;
+                    }
+                } catch (NumberFormatException ignored) {
+                    // 非整数与越界输入共用同一条范围提示。
+                }
+                group = tab;
+                screen.message(label("performance.invalid", label("performance." + option.key), option.min, option.max));
+                return;
+            }
+        }
+        screen.saveCommon(() -> Config.savePerformance(values));
+    }
+}

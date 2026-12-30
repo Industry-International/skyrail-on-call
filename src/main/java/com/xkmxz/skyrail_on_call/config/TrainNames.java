@@ -14,7 +14,6 @@ import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import org.slf4j.Logger;
 
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -39,7 +38,6 @@ public final class TrainNames {
         }
         """;
 
-    private static final List<JsonObject> SEARCH_LANGUAGES = List.of(readLanguage("en_us"), readLanguage("zh_cn"));
     private static List<Component> names = List.of();
 
     private TrainNames() {}
@@ -122,25 +120,12 @@ public final class TrainNames {
         }
         if (name.getContents() instanceof TranslatableContents translated) {
             String key = translated.getKey();
-            return SEARCH_LANGUAGES.stream().anyMatch(language -> {
+            return BundledLanguages.ALL.stream().anyMatch(language -> {
                 JsonElement value = language.get(key);
                 return value != null && value.getAsString().toLowerCase(Locale.ROOT).contains(query);
             });
         }
         return false;
-    }
-
-    private static JsonObject readLanguage(String locale) {
-        String path = "/assets/" + Skyrail_on_call.ID + "/lang/" + locale + ".json";
-        try (var input = TrainNames.class.getResourceAsStream(path)) {
-            if (input != null) {
-                return JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8)).getAsJsonObject();
-            }
-            LOGGER.warn("Missing bundled language file {}", path);
-        } catch (IOException | RuntimeException error) {
-            LOGGER.warn("Could not load bundled language file {}", path, error);
-        }
-        return new JsonObject();
     }
 
     public static Component randomName() {

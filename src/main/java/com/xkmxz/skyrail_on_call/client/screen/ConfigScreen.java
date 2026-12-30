@@ -72,7 +72,7 @@ abstract class ConfigScreen extends Screen {
 
     void drawNavigation(GuiGraphics g, String section) {
         for (var entry : ModConfigScreen.Page.values()) {
-            int y = 33 + Math.round(entry.ordinal() * 21.5f);
+            int y = entry.top();
             int color = section.equals(entry.key) ? AMBER : BRONZE;
             new ModConfigScreen.ConfigButton(12, y, 66, 17, label(entry.key), color, () -> {})
                 .render(g, -1, -1, 0);

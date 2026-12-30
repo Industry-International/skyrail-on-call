@@ -166,7 +166,7 @@ public final class DriverCruise {
             }
         }
         StationStops.tick(SESSIONS.keySet());
-        if (now % 10 == 0) {
+        if (now % Config.Performance.PASSENGER_STATUS.get() == 0) {
             for (var player : server.getPlayerList().getPlayers()) {
                 Train train = TemporaryTrains.playerTrain(player);
                 if (train == null || isDriving(player, train)) continue;

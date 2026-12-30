@@ -34,10 +34,15 @@ import org.slf4j.Logger;
 public final class ModConfigScreen extends ConfigScreen {
     enum Page {
         OVERVIEW("overview"), RUN("run"), GENERATION("generation"), CLAIM("claim"),
-        NAMES("names"), STATIONS("station_names"), ASSETS("assets"), TEMPLATES("template_editor"), KEYS("keys"), COMPATIBILITY("compatibility");
+        NAMES("names"), STATIONS("station_names"), ASSETS("assets"), TEMPLATES("template_editor"), KEYS("keys"), COMPATIBILITY("compatibility"),
+        PERFORMANCE("performance");
 
         final String key;
         Page(String key) { this.key = key; }
+
+        int top() {
+            return 31 + Math.round(ordinal() * 19.5f);
+        }
     }
 
     private record Caption(Component text, int x, int y, int width, int color) {}
@@ -60,6 +65,8 @@ public final class ModConfigScreen extends ConfigScreen {
     private ConfigNames names;
     private ConfigStationNames stationNames;
     private ConfigTemplateEditor templates;
+    private final ConfigPerformance performance = new ConfigPerformance(this);
+    private int overviewOffset;
     private boolean enableTab;
     private int treeOffset;
     private final int left = 96, right = 417, body = 73;
@@ -125,7 +132,7 @@ public final class ModConfigScreen extends ConfigScreen {
 
     @Override
     public void onClose() {
-        if (page == Page.COMPATIBILITY) {
+        if (page == Page.COMPATIBILITY || page == Page.PERFORMANCE) {
             select(Page.OVERVIEW);
             return;
         }
@@ -138,7 +145,7 @@ public final class ModConfigScreen extends ConfigScreen {
         panels.clear();
         visibleChances.clear();
         for (Page entry : Page.values()) {
-            int top = 33 + Math.round(entry.ordinal() * 21.5f);
+            int top = entry.top();
             addRenderableWidget(new ConfigButton(12, top, 66, 17, label(entry.key),
                 entry == page ? AMBER : BRONZE, () -> select(entry)));
         }
@@ -146,7 +153,7 @@ public final class ModConfigScreen extends ConfigScreen {
         caption(label(page == Page.KEYS ? "local" : editable() ? "local_config" : "readonly"),
             366, 7, 34, INK);
         caption(Component.literal("Esc"), 412, 7, 16, INK);
-        if (!feedback.getString().isEmpty()) caption(feedback, 9, 257, page == Page.TEMPLATES ? 224 : 300, INK);
+        if (!feedback.getString().isEmpty()) caption(feedback, 9, 257, page == Page.TEMPLATES || page == Page.PERFORMANCE ? 224 : 300, INK);
         switch (page) {
             case OVERVIEW -> overview();
             case RUN -> run();
@@ -161,11 +168,13 @@ public final class ModConfigScreen extends ConfigScreen {
             }
             case KEYS -> keys();
             case COMPATIBILITY -> compatibility();
+            case PERFORMANCE -> performance.render();
         }
     }
 
     private void select(Page entry) {
         paletteOpen = false;
+        if (entry == Page.PERFORMANCE && page != entry) performance.open();
         page = entry;
         feedback = Component.empty();
         treeOffset = 0;
@@ -285,21 +294,28 @@ public final class ModConfigScreen extends ConfigScreen {
         button(375, footer(), 47, apply, AMBER, action).active = enabled;
     }
 
+    private static int overviewMaxOffset() {
+        return Math.max(0, Page.values().length / 2 - 4);
+    }
+
     private void overview() {
         heading(label("overview"), label("overview_hint"));
-        for (int i = 1; i < Page.COMPATIBILITY.ordinal(); i++) {
-            Page target = Page.values()[i];
-            int px = left + (i - 1) % 2 * 162;
-            int py = body + (i - 1) / 2 * 38;
-            card(px, py, 158, 36, label(target.key), () -> select(target));
-            caption(label(target.key), px + 7, py + 5, 138, TEXT);
-            caption(Component.literal("›"), px + 145, py + 5, 9, AMBER);
-            caption(label(target.key + "_summary"), px + 7, py + 16, 144, MUTED);
-            caption(label(target.key + "_source"), px + 7, py + 27, 144, AMBER);
+        Page[] pages = Page.values();
+        int first = 1 + overviewOffset * 2;
+        for (int i = first; i < Math.min(first + 8, pages.length); i++) {
+            Page target = pages[i];
+            int px = left + (i - first) % 2 * 158;
+            int py = body + (i - first) / 2 * 43;
+            card(px, py, 154, 39, label(target.key), () -> select(target));
+            caption(label(target.key), px + 7, py + 5, 130, TEXT);
+            caption(Component.literal("›"), px + 140, py + 5, 9, AMBER);
+            caption(label(target.key + "_summary"), px + 7, py + 17, 140, MUTED);
+            caption(label(target.key + "_source"), px + 7, py + 28, 140, AMBER);
         }
-        card(left, 227, right - left, 17, label("compatibility"), () -> select(Page.COMPATIBILITY));
-        caption(label("compatibility"), left + 7, 232, 150, TEXT);
-        caption(Component.literal("›"), right - 12, 232, 9, AMBER);
+        int thumb = 168 * 4 / (overviewMaxOffset() + 4);
+        int offset = overviewMaxOffset() == 0 ? 0 : (168 - thumb) * overviewOffset / overviewMaxOffset();
+        row(412, body, 4, 168, INK);
+        row(413, body + offset, 3, thumb, METAL);
         footerNote(label("config_path"));
         back(this::onClose);
     }
@@ -377,11 +393,16 @@ public final class ModConfigScreen extends ConfigScreen {
         if (!editable()) return;
         var mode = stationMode;
         boolean block = blockSummonedTrainDisassembly;
+        saveCommon(() -> Config.saveCompatibility(mode, block));
+    }
+
+    void saveCommon(Runnable change) {
+        if (!editable()) return;
         var minecraft = game();
         var server = minecraft.getSingleplayerServer();
         Runnable save = () -> {
             try {
-                Config.saveCompatibility(mode, block);
+                change.run();
                 minecraft.execute(() -> message(label("saved")));
             } catch (RuntimeException error) {
                 minecraft.execute(() -> message(label("save_failed")));
@@ -666,6 +687,11 @@ public final class ModConfigScreen extends ConfigScreen {
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
         mx = designX(mx);
         my = designY(my);
+        if (vertical != 0 && page == Page.OVERVIEW && mx >= left && mx < right && my >= body && my < body + 168) {
+            overviewOffset = Math.clamp(overviewOffset + (vertical > 0 ? -1 : 1), 0, overviewMaxOffset());
+            redraw();
+            return true;
+        }
         if (vertical != 0 && page == Page.GENERATION && editable() && mx >= left && mx <= right && my >= body && my < footer()) {
             scrollTree(vertical > 0 ? -1 : 1);
             return true;

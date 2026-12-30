@@ -7,6 +7,7 @@ import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackGraph;
+import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
@@ -40,9 +41,6 @@ final class CallDispatch {
     private static final int LOAD_TIMEOUT = 20 * 15;
     private static final int PREPARATION_TIMEOUT = 20 * 30;
     private static final int CANDIDATE_LOAD_TIMEOUT = 20 * 4;
-    private static final int MAX_CHUNKS = 64;
-    private static final int MAX_REQUESTS = 8;
-    private static final int CANDIDATES_PER_TICK = 16;
     private static final int MIN_APPROACH = 24;
     private static final int PREFERRED_APPROACH = 48;
     private static final List<Call> QUEUE = new ArrayList<>();
@@ -118,7 +116,7 @@ final class CallDispatch {
             if (earlier == call) break;
             if (earlier.sharesStop(call.station, call.stop)) return "call_queued";
         }
-        if (PENDING.size() + APPROACHING.size() + NavigationTrips.pickupCount() >= MAX_REQUESTS) return "call_queued";
+        if (PENDING.size() + APPROACHING.size() + NavigationTrips.pickupCount() >= Performance.DISPATCH_LIMIT.get()) return "call_queued";
         var existing = TemporaryTrains.find(call.level, call.station.pos());
         if (existing != null && !NavigationTrips.idle(existing)) return "call_queued";
         var anchor = TrainPlacement.trackAnchor(call.level, call.stop);
@@ -212,7 +210,7 @@ final class CallDispatch {
                     break;
                 }
                 addChunks(route, position, position, 3);
-                if (route.size() > MAX_CHUNKS) {
+                if (route.size() > Performance.CHUNKS.get()) {
                     break;
                 }
                 if (step >= MIN_APPROACH * 2 && step % 2 == 0) {
@@ -387,7 +385,7 @@ final class CallDispatch {
                 notifyCaller("call_preparation_timeout");
                 return true;
             }
-            remainingChecks = CANDIDATES_PER_TICK;
+            remainingChecks = Performance.CHECKS.get();
             while (!candidates.isEmpty()) {
                 Candidate candidate = candidates.getFirst();
                 // 仅在等待原区块票时跳过重复计算。就绪、定期复查及超时时重新解析轨道。
@@ -407,7 +405,7 @@ final class CallDispatch {
                     continue;
                 }
                 Set<ChunkPos> chunks = requiredChunks(candidate, placement);
-                if (chunks.size() > MAX_CHUNKS) {
+                if (chunks.size() > Performance.CHUNKS.get()) {
                     alternatives = null;
                     candidates.removeFirst();
                     continue;
@@ -501,7 +499,7 @@ final class CallDispatch {
                 if (placement == null) continue;
 
                 var chunks = requiredChunks(candidate, placement);
-                if (chunks.size() > MAX_CHUNKS || !tickets.ready(chunks)) continue;
+                if (chunks.size() > Performance.CHUNKS.get() || !tickets.ready(chunks)) continue;
 
                 String status = TemporaryTrains.checkPlacement(level, placement, TemporaryTrains.probe(player, placement));
                 if ("obstructed".equals(status) && !RailTraffic.canSpawn(level, placement.route())) traffic = true;

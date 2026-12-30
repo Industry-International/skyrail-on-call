@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.content.trains.entity.Train;
+import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
@@ -23,9 +24,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 final class TrainPreparation {
-    private static final int MAX_REQUESTS = 8;
-    private static final int MAX_SNAPSHOTS = 64;
-    private static final long TICK_BUDGET_NS = 4_000_000;
     private static final Direction FORWARD = Direction.EAST;
     private static final ArrayDeque<Request> REQUESTS = new ArrayDeque<>();
     private static final LinkedHashMap<CacheKey, TemplateContraptions.Snapshot> CACHE =
@@ -39,7 +37,7 @@ final class TrainPreparation {
     static boolean queue(ServerLevel level, ServerPlayer player, BooleanSupplier active, List<TrainTemplate> formation,
                          Supplier<TrainPlacement> resolve, GlobalPos station, Supplier<JourneyState> journey,
                          TrainSeries series, Consumer<TemporaryTrains.SpawnResult> complete) {
-        if (REQUESTS.size() >= MAX_REQUESTS) {
+        if (REQUESTS.size() >= Performance.PREPARATIONS.get()) {
             return false;
         }
         REQUESTS.add(new Request(level, player, active, formation, resolve, station, journey, series, complete));
@@ -47,7 +45,9 @@ final class TrainPreparation {
     }
 
     static void tick() {
-        long deadline = System.nanoTime() + TICK_BUDGET_NS;
+        trimCache();
+        if (REQUESTS.isEmpty()) return;
+        long deadline = System.nanoTime() + Performance.BUDGET.get() * 1_000_000L;
         int turns = REQUESTS.size();
         while (turns-- > 0 && System.nanoTime() < deadline) {
             Request request = REQUESTS.removeFirst();
@@ -161,9 +161,9 @@ final class TrainPreparation {
                 }
                 var lookup = LOOKUPS.get(key);
                 if (lookup == null) {
-                    if (LOOKUPS.size() >= MAX_REQUESTS) {
+                    if (LOOKUPS.size() >= Performance.PREPARATIONS.get()) {
                         LOOKUPS.values().removeIf(CompletableFuture::isDone);
-                        if (LOOKUPS.size() >= MAX_REQUESTS) return false;
+                        if (LOOKUPS.size() >= Performance.PREPARATIONS.get()) return false;
                     }
                     var input = CarriageDiskCache.input(level, blueprint, FORWARD);
                     LOOKUPS.put(key, CompletableFuture.supplyAsync(() -> CarriageDiskCache.load(input), workers()));
@@ -201,7 +201,12 @@ final class TrainPreparation {
 
     private static void remember(CacheKey key, TemplateContraptions.Snapshot snapshot) {
         CACHE.put(key, snapshot);
-        if (CACHE.size() > MAX_SNAPSHOTS) CACHE.pollFirstEntry();
+        trimCache();
+    }
+
+    private static void trimCache() {
+        int limit = Performance.SNAPSHOTS.get();
+        while (CACHE.size() > limit) CACHE.pollFirstEntry();
     }
 
     private static boolean sameWheels(TrainPlacement old, TrainPlacement current) {
