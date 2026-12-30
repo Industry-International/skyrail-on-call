@@ -32,7 +32,10 @@ public final class RailTraffic {
     private static final class Dispatch {
         final long order = sequence++;
         final Set<Train> yieldsTo = new HashSet<>();
+        final Set<Train> checkedDetours = new HashSet<>();
+        final Set<Train> singleTrack = new HashSet<>();
         Train candidate;
+        Train oncoming;
         Train blocker;
         Vec3 obstruction;
         long since;
@@ -72,7 +75,12 @@ public final class RailTraffic {
 
     private static void forget(Train train) {
         dispatches.remove(train);
-        for (var state : dispatches.values()) state.yieldsTo.remove(train);
+        for (var state : dispatches.values()) {
+            state.yieldsTo.remove(train);
+            state.checkedDetours.remove(train);
+            state.singleTrack.remove(train);
+            if (state.oncoming == train) state.oncoming = null;
+        }
     }
 
     private RailTraffic() {}
@@ -165,7 +173,55 @@ public final class RailTraffic {
             if (tick % 20 == 0) state.loaded = TemporaryTrains.hasPassengers(train);
         }
         tick++;
+        if (tick % 5 == 0) planMeeting();
         if (tick % 20 == 0) resolveCycles();
+    }
+
+    // Avoid a point inside the shared run, leaving both common approaches accessible.
+    private static void planMeeting() {
+        for (var train : List.copyOf(routes.keySet())) {
+            var state = dispatches.get(train);
+            var peer = state.oncoming;
+            state.oncoming = null;
+            var route = routes.get(train);
+            var other = routes.get(peer);
+            if (other == null || route.destination == null || other.destination == null
+                || train.graph != peer.graph || NavigationTrips.passingPair(train, peer)
+                || !state.checkedDetours.add(peer)) continue;
+            dispatches.get(peer).checkedDetours.add(train);
+            var blocked = meetingPoint(route, progress(train, route), other, progress(peer, other));
+            if (blocked == null) continue;
+            boolean yield = PRIORITY.compare(train, peer) > 0;
+            if (NavigationTrips.reroute(yield ? train : peer, blocked)
+                || NavigationTrips.reroute(yield ? peer : train, blocked)) return;
+            // Both approaches belong to the same uninterrupted single-track section.
+            state.singleTrack.add(peer);
+            dispatches.get(peer).singleTrack.add(train);
+        }
+    }
+
+    private static Vec3 meetingPoint(Route route, double start, Route other, double peerStart) {
+        int first = -1;
+        for (int i = 0; i <= route.path.size(); i++) {
+            if (i < route.path.size()) {
+                var sample = route.path.get(i);
+                if (sample.distance < start) continue;
+                var match = other.conflict(sample, peerStart);
+                if (match != null && match.direction.dot(sample.direction) < -0.9) {
+                    if (first < 0) first = i;
+                    continue;
+                }
+            }
+            if (first < 0) continue;
+            double from = route.path.get(first).distance;
+            double to = route.path.get(i - 1).distance;
+            if (to - from >= 2 * RESUME_GAP) {
+                while (route.path.get(first).distance < (from + to) / 2) first++;
+                return route.path.get(first).point;
+            }
+            first = -1;
+        }
+        return null;
     }
 
     public static void reset() {
@@ -238,6 +294,11 @@ public final class RailTraffic {
     private static boolean yields(Train train, Train other, double ahead, double theirs) {
         var self = dispatches.get(train);
         var peer = dispatches.get(other);
+        // A grant at the opposite switch must not prevent entry into a free siding.
+        if (!self.singleTrack.contains(other)) {
+            if (theirs > RESUME_GAP && ahead <= RESUME_GAP) return false;
+            if (ahead > RESUME_GAP && theirs <= RESUME_GAP) return true;
+        }
         if (self.yieldsTo.contains(other)) return true;
         if (peer.yieldsTo.contains(train)) return false;
         boolean committed = ahead < STOP_GAP;
@@ -279,10 +340,18 @@ public final class RailTraffic {
                 if (horizon >= MIN_LOOKAHEAD) state.yieldsTo.remove(other);
                 continue;
             }
-            // On a shared single track the two entry points can be far apart.
+            // Compare arrival at this junction, not at the far end of a passing loop.
             double peerStart = progress(other, peer);
-            var opposite = entrance(peer, peerStart, route, tail(train, route), RESUME_GAP);
-            double theirs = opposite == null ? Double.POSITIVE_INFINITY : opposite.distance - peerStart;
+            var opposite = peer.conflict(sample, tail(other, peer));
+            if (opposite == null) continue;
+            if (sample.direction.dot(opposite.direction) < -0.9 && !state.checkedDetours.contains(other)) {
+                state.oncoming = other;
+            }
+            double theirs = opposite.distance - peerStart;
+            if (state.singleTrack.contains(other)) {
+                var entryPoint = entrance(peer, peerStart, route, tail(train, route), RESUME_GAP);
+                theirs = entryPoint == null ? Double.POSITIVE_INFINITY : entryPoint.distance - peerStart;
+            }
             double ahead = sample.distance - start;
             if (!yields(train, other, ahead, theirs)) continue;
             state.candidate = other;
