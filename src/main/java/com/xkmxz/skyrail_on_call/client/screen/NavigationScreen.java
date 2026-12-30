@@ -70,6 +70,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private float guiX;
     private float guiY;
     private Component localFeedback;
+    private Component viaStation;
     private int mapTicks;
     private enum View { OVERVIEW, SELECT, PICKUP, JOURNEY, GENERATION }
     private View view = View.OVERVIEW;
@@ -89,6 +90,9 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private BlockPos mapCoordinates;
     private int pendingMapRequest;
     private boolean mapDirty;
+    private int checkRequest;
+    private int checkDelay;
+    private boolean inspecting;
     private boolean confirmDiscard;
     private NavigationButton pickupTab;
     private NavigationButton destinationTab;
@@ -97,6 +101,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private boolean selecting() { return view == View.SELECT || view == View.PICKUP; }
 
     private void changeSource(int source) {
+        if (source == menu.snapshot().getInt("TrainSource")) return;
         if (trainSearch != null) {
             trainSearch.setValue("");
         }
@@ -105,7 +110,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     private void filterTrains() {
         var data = new CompoundTag();
-        data.putString("Query", trainSearch.getValue());
+        data.putString("Query", trainSearch == null ? "" : trainSearch.getValue());
         send(Action.FILTER_TRAINS, data);
     }
 
@@ -114,7 +119,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         if (index >= rows.size()) return;
         var data = new CompoundTag();
         data.putUUID("Train", rows.getCompound(index).getUUID("Train"));
-        send(Action.SELECT_TRAIN, data);
+        send(rows.getCompound(index).getBoolean("Journey") ? Action.VIEW_TRIP : Action.SELECT_TRAIN, data);
     }
 
     private void selectSource(int source) {
@@ -149,6 +154,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             mapCoordinates = appliedRoute != null && appliedRoute.contains("Revision")
                 ? BlockPos.of(appliedRoute.getLong("Target")) : null;
             mapDirty = false;
+            checkDelay = 0;
+            checkRequest = state.getCompound("MapCheck").getInt("Request");
             confirmDiscard = false;
         }
         view = next;
@@ -171,18 +178,27 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private void applyMap() {
         if (pendingMapRequest != 0 || coordinates && !captureCoordinates()) return;
         if (pickupCandidate == null && destinationCandidate == null && mapCoordinates == null) return;
-        var data = new CompoundTag();
+        var data = mapSelection();
         pendingMapRequest = menu.snapshot().getInt("MapRequest") + 1;
         data.putInt("Request", pendingMapRequest);
-        if (pickupCandidate != null) data.put("Pickup", pickupCandidate);
-        if (destinationCandidate != null) data.put("Destination", destinationCandidate);
-        if (mapCoordinates != null) data.putLong("Coordinates", mapCoordinates.asLong());
         localFeedback = null;
         send(Action.APPLY_MAP, data);
         updateControls();
     }
 
+    private CompoundTag mapSelection() {
+        var data = new CompoundTag();
+        if (pickupCandidate != null) data.put("Pickup", pickupCandidate);
+        if (destinationCandidate != null) data.put("Destination", destinationCandidate);
+        if (mapCoordinates != null) data.putLong("Coordinates", mapCoordinates.asLong());
+        return data;
+    }
+
     private void returnToOverview() {
+        if (inspecting) {
+            send(Action.CLOSE_TRIP);
+            return;
+        }
         if (menu.opensJourney()) {
             send(Action.BACK);
             return;
@@ -261,7 +277,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                 });
                 refreshTrains = button(316, 153, 90, 33, "refresh_trains", METAL, this::filterTrains);
                 spawnPreview = button(281, 289, 112, 30, "generation_preview", METAL, this::previewGeneration);
-            }
+            } else refreshTrains = button(29, 202, 115, 28, "refresh_list", METAL, this::filterTrains);
             for (int i = 0; i < (admin ? 3 : 2); i++) {
                 int row = i;
                 var widget = button(29, (admin ? 222 : 109) + i * (admin ? 39 : 65),
@@ -321,7 +337,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         mapBack = button(756, 24, 74, 29, selecting() ? "map_cancel" : "back", METAL, this::returnToOverview);
         button(793, 394, 34, 29, "+", WELL, () -> zoom(1.35, 432, 322.5));
         button(793, 424, 34, 29, "−", WELL, () -> zoom(1 / 1.35, 432, 322.5));
-        button(773, 459, 54, 28, view == View.JOURNEY ? "locate" : "fit", WELL, this::fitDetail);
+        button(715, 459, 112, 28, view == View.JOURNEY ? "locate_train" : view == View.GENERATION ? "locate_spawn" : "locate", WELL, this::fitDetail);
         if (selecting()) {
             search = edit(20, 80, 166, 31, "search", 64);
             search.setValue(searchText);
@@ -360,6 +376,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     private void dirtyMap() {
         mapDirty = true;
+        checkRequest++;
+        checkDelay = 5;
         confirmDiscard = false;
         localFeedback = null;
         updateControls();
@@ -549,7 +567,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         boolean active = state.getBoolean("Active");
         boolean sign = menu.mode == NavigationMenu.Mode.SIGN;
         if (overview()) {
-            if (active) appliedRoute = null;
+            if (active && !state.hasUUID("Inspecting")) appliedRoute = null;
             int source = state.getInt("TrainSource");
             boolean generate = source == 2;
             boolean canPlan = !active && state.getBoolean("CanChooseStations");
@@ -560,28 +578,29 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             for (int i = 0; i < trainRows.size(); i++) {
                 var row = trainRows.get(i);
                 row.visible = !generate && i < rows.size();
-                row.active = row.visible && !active;
+                var info = rows.getCompound(i);
+                row.active = row.visible && (info.getBoolean("Journey") || !active && !info.getBoolean("Running"));
                 if (row.visible) row.setMessage(component(rows.getCompound(i), "Name"));
             }
             for (int i = 0; i < sourceTabs.size(); i++) {
                 var tab = sourceTabs.get(i);
                 tab.gold = i == source;
-                tab.active = !active;
+                tab.active = true;
             }
             if (menu.mode == NavigationMenu.Mode.ADMIN) {
                 trainSearch.visible = refreshTrains.visible = !generate;
-                trainSearch.active = refreshTrains.active = !active;
+                trainSearch.setHint(caption(source == 1 ? "temporary_search" : "train_search"));
                 if (generate) trainSearch.setFocused(false);
                 spawnPreview.visible = generate;
                 spawnPreview.active = ready;
-            }
+            } else refreshTrains.visible = rows.isEmpty();
             int page = state.getInt("TrainPage");
             int lastPage = state.getInt("LastTrainPage");
             previousTrain.visible = nextTrain.visible = !generate && lastPage > 0;
-            previousTrain.active = !active && page > 0;
-            nextTrain.active = !active && page < lastPage;
+            previousTrain.active = page > 0;
+            nextTrain.active = page < lastPage;
             dispatchTrain.setMessage(caption(generate && !Integer.valueOf(state.getInt("PreviewVersion")).equals(generationVersion) ? "generation_preview"
-                : menu.mode == NavigationMenu.Mode.ADMIN ? "dispatch_confirm" : "personal_dispatch"));
+                : generate ? "summon_train" : menu.mode == NavigationMenu.Mode.ADMIN ? "dispatch_confirm" : "personal_dispatch"));
             openJourney.visible = state.contains("Phase");
             dispatchTrain.active = ready;
             return;
@@ -607,7 +626,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                     axis.active = editable;
                 }
                 primary.active = editable && (coordinates || pickupCandidate != null || destinationCandidate != null || mapCoordinates != null);
-            } else if (view == View.JOURNEY) primary.visible = active;
+            } else if (view == View.JOURNEY) primary.visible = active && !state.getBoolean("ReadOnly");
             return;
         }
         call.visible = sign && !active;
@@ -636,6 +655,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             visible.remove("Selected");
             visible.remove("Target");
             boolean preview = !mapDirty && samePreview(appliedRoute, state);
+            var check = checkedMap(state);
             if (!preview) {
                 visible.remove("Parking");
                 visible.remove("RouteCurves");
@@ -645,9 +665,15 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                 visible.put("Selected", destinationCandidate);
                 if (preview) visible.putLong("Target", state.getLong("Target"));
             } else if (mapCoordinates != null) visible.putLong("Target", mapCoordinates.asLong());
+            if (check != null && check.contains("RouteCurves")) {
+                visible.putLongArray("RouteCurves", check.getLongArray("RouteCurves"));
+                visible.putLong("PickupTrack", check.getLong("PickupTrack"));
+                visible.putLong("Target", check.getLong("Target"));
+                visible.putBoolean("Approach", state.getInt("TrainSource") != 2);
+            }
             return visible;
         }
-        if (state.contains("Phase") || !state.contains("Target")) return state;
+        if (overview() || state.contains("Phase") || !state.contains("Target")) return state;
         if (state.contains("Selected")) return state;
         var visible = state.copy();
         for (String key : List.of("Target", "Selected", "Ready", "Parking", "Distance", "RouteCurves", "Feedback")) visible.remove(key);
@@ -660,9 +686,29 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         PacketDistributor.sendToServer(new NavigationPayload.Request(menu.containerId, action, data));
     }
 
+    private CompoundTag checkedMap(CompoundTag state) {
+        var check = state.getCompound("MapCheck");
+        return mapDirty && check.contains("Request") && check.getInt("Request") == checkRequest ? check : null;
+    }
+
     @Override
     protected void containerTick() {
         var state = menu.snapshot();
+        if (state.hasUUID("Inspecting") && overview()) {
+            inspecting = true;
+            show(View.JOURNEY);
+        } else if (inspecting && !state.hasUUID("Inspecting")) {
+            inspecting = false;
+            show(View.OVERVIEW);
+        }
+        if (selecting() && checkDelay > 0 && --checkDelay == 0 && pendingMapRequest == 0
+            && (!coordinates || captureCoordinates()) && pickupCandidate != null
+            && (destinationCandidate != null || mapCoordinates != null)) {
+            checkDelay = 0;
+            var data = mapSelection();
+            data.putInt("Request", checkRequest);
+            send(Action.CHECK_MAP, data);
+        }
         if (pendingMapRequest != 0 && (state.getInt("MapRequest") == pendingMapRequest || state.getBoolean("Active"))) {
             pendingMapRequest = 0;
             if (!state.getBoolean("Active") && state.getBoolean("MapAccepted")) {
@@ -672,6 +718,11 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         }
         if (previous != state) {
             stations(state);
+            if (registry() && state.getInt("TrainSource") == 2 && state.getBoolean("Ready")
+                && (previous == null || !previous.getBoolean("Ready")
+                || previous.getInt("PreviewVersion") != state.getInt("PreviewVersion"))) {
+                viaStation = findViaStation(state);
+            }
             if (!fitted && state.contains("Center")
                 || !mapDetail() && previous != null && !Arrays.equals(previous.getLongArray("RouteCurves"), state.getLongArray("RouteCurves"))) {
                 if (menu.opensJourney()) fitDetail();
@@ -782,6 +833,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                 case 2 -> "new_train";
                 default -> "claimed_source";
             });
+        if (journey && state.contains("Train")) context = component(state, "Train").copy().append(" · ").append(feedback(state));
         label(g, context, 260, 33, 13, 460, 0xFF4D3823);
         Component boarding = state.contains("PickupName") ? component(state, "PickupName") : caption("choose_pickup");
         if (selecting()) {
@@ -808,14 +860,16 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         panel(g, 20, 537, 297, 103);
         panel(g, 329, 537, 515, 103);
         label(g, caption(journey ? "journey_progress" : generation ? "generation_point" : "boarding_station"), 35, 549, 14, 267, GOLD);
-        label(g, journey ? feedback(state) : boarding, 35, 574, 17, 267, TEXT);
+        Component progressText = "pickup".equals(state.getString("Phase")) ? caption("heading_to", boarding) : feedback(state);
+        label(g, journey ? progressText : boarding, 35, 574, 17, 267, TEXT);
         label(g, caption("destination_station"), 345, 549, 14, 479, GOLD);
         Component target = selecting() && mapCoordinates != null ? Component.literal(mapCoordinates.toShortString())
             : state.contains("Selected") || state.contains("Target") ? destination(state) : caption("no_destination");
         label(g, target, 345, 574, 17, 301, TEXT);
         if (journey && state.contains("Remaining")) {
-            g.fill(35, 608, 301, 614, 0xFF514A3E);
-            g.fill(35, 608, 35 + (int) (266 * progress(state)), 614, GREEN);
+            g.fill(35, 597, 301, 603, 0xFF514A3E);
+            g.fill(35, 597, 35 + (int) (266 * progress(state)), 603, GREEN);
+            if (state.getBoolean("Approach")) label(g, caption("board_hint"), 35, 614, 12, 267, MUTED);
             label(g, caption("journey_remaining", Math.round(state.getDouble("Remaining"))), 345, 605, 13, 310, MUTED);
         } else if (generation) {
             label(g, caption("generation_config_current"), 35, 607, 13, 267, MUTED);
@@ -823,7 +877,14 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         } else if (selecting()) {
             Component status = confirmDiscard ? caption("discard_map_hint")
                 : pendingMapRequest != 0 ? caption("map_saving") : localFeedback;
-            if (status != null) label(g, status, 345, 607, 13, 310, GOLD);
+            var check = checkedMap(state);
+            if (status == null && check != null) {
+                status = check.contains("RouteCurves") ? caption(state.getInt("TrainSource") == 2 ? "pending_route" : "pending_pickup")
+                    : caption("no_route");
+            }
+            if (status == null) status = caption(mapDirty ? "apply_hint" : state.getBoolean("Ready") ? "reachable" : "select_hint");
+            label(g, status, 345, 607, 13, 310, GOLD);
+            label(g, context, 35, 607, 13, 267, MUTED);
         }
         g.hLine(20, 843, 654, 0xFF5C5548);
         label(g, caption("map_hint"), 20, 668, 12, 300, MUTED);
@@ -859,30 +920,45 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         Component pickup = state.contains("PickupName") ? component(state, "PickupName") : caption("choose_pickup");
         CompoundTag route = state.getBoolean("Active") ? state : appliedRoute;
         Component destination = route == null ? caption("no_destination") : destination(route);
+        var info = state.getCompound("SelectedInfo");
+        boolean active = state.getBoolean("Active");
         if (source == 2) {
-            train = caption("new_train");
+            if (!active) train = caption("new_train");
             overviewPanel(g, 28, 156, 378, 92, 0xFF2B2B25);
             label(g, caption("generation_config"), 41, 166, 14, 350, GOLD);
             label(g, caption("generation_config_current"), 41, 194, 16, 350, TEXT);
             label(g, caption("generation_point"), 29, 269, 13, 240, MUTED);
             label(g, pickup, 29, 294, 16, 242, TEXT);
             g.hLine(28, 405, 333, 0xFF514E43);
-            label(g, caption("generation_wait"), 29, 354, 14, 374, TEXT);
+            label(g, caption("spawn_hint"), 29, 346, 14, 374, TEXT);
+            label(g, caption("generation_wait"), 29, 372, 13, 374, MUTED);
         } else if (admin) {
             label(g, caption("train_column"), 59, 198, 12, 116, MUTED);
-            label(g, caption("owner_column"), 184, 198, 12, 120, MUTED);
+            label(g, caption(source == 1 ? "location_column" : "owner_column"), 184, 198, 12, 120, MUTED);
             label(g, caption("dispatch_status"), 314, 198, 12, 90, MUTED);
-            g.hLine(28, 405, 388, 0xFF514E43);
-            label(g, caption("selected_train", train), 29, 401, 14, 374, TEXT);
+            int offset = state.getInt("LastTrainPage") > 0 ? 19 : 0;
+            g.hLine(28, 388, 355 + offset, 0xFF514E43);
+            Component selected = info.isEmpty() ? caption("choose_train") : component(info, "Name");
+            label(g, caption("selected_train", selected), 29, 363 + offset, 14, 374, TEXT);
+            if (state.getBoolean("Recycled")) {
+                label(g, caption("recycled"), 29, 389 + offset, 13, 374, GOLD);
+            } else if (!info.isEmpty()) {
+                var load = caption(info.getBoolean("Occupied") ? "train_occupied" : "empty_train");
+                var detail = source == 1 ? caption("temporary_detail", load, info.getInt("Cars"))
+                    : caption("claimed_detail", info.getString("Owner"), location(info), load);
+                label(g, detail, 29, 389 + offset, 13, 374, MUTED);
+            }
         } else {
-            g.hLine(30, 403, 284, 0xFF514E43);
-            label(g, caption("pickup_method"), 30, 301, 14, 374, GOLD);
-            label(g, caption("pickup_wait"), 30, 327, 14, 374, TEXT);
-            label(g, caption("pickup_continue"), 30, 353, 13, 374, MUTED);
+            int offset = state.getInt("LastTrainPage") > 0 ? 36 : 0;
+            g.hLine(30, 403, 248 + offset, 0xFF514E43);
+            label(g, caption("pickup_method"), 30, 265 + offset, 14, 374, GOLD);
+            label(g, caption("pickup_wait"), 30, 291 + offset, 14, 374, TEXT);
+            label(g, caption("pickup_continue"), 30, 317 + offset, 13, 374, MUTED);
         }
-        if (source != 2 && state.getList("TrainRows", 10).isEmpty() && !state.getBoolean("Active")) {
+        if (source != 2 && state.getList("TrainRows", 10).isEmpty()) {
             label(g, caption(admin && trainSearch != null && !trainSearch.getValue().isBlank() ? "train_no_results" : "no_train"),
                 30, admin ? 230 : 120, 15, 374, MUTED);
+            if (!admin) label(g, caption("empty_registry"), 30, 154, 13, 374, MUTED);
         }
         int lastPage = state.getInt("LastTrainPage");
         if (source != 2 && lastPage > 0) {
@@ -894,18 +970,66 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         overviewPanel(g, 448, 226, 328, 156, 0xFF2B2B25);
         label(g, caption("route_preview"), 460, 235, 14, 145, TEXT);
         boolean ready = samePreview(appliedRoute, state);
-        if (ready) label(g, caption("reachable"), 666, 237, 12, 98, GREEN);
+        if (ready || active) label(g, caption(active ? "train_running" : "route_ok"), 660, 237, 12, 106, GREEN);
+        else if (route != null && state.contains("Pickup") && state.getBoolean("CanChooseStations"))
+            label(g, caption("no_route"), 656, 237, 12, 112, GOLD);
         g.fill(465, 276, 467, 351, 0xFFF4CD76);
-        routeStop(g, 266, source == 2 ? pickup : train, source == 2 ? "generation_point" : "route_origin");
-        routeStop(g, 303, pickup, "boarding_station");
-        routeStop(g, 340, destination, "destination_station");
-        if (state.contains("Feedback") || state.contains("Phase")) {
-            label(g, feedback(state), 448, 398, 13, 342, MUTED);
+        if (source == 2 && !active) {
+            routeStop(g, 266, pickup, "spawn_station");
+            if (ready && viaStation != null) routeStop(g, 303, viaStation, "via_station");
+        } else {
+            Component position = location(info);
+            if (active && state.contains("TripLocation")) position = component(state, "TripLocation");
+            else if (active && state.contains("Vehicle")) position = Component.literal(BlockPos.of(state.getLong("Vehicle")).toShortString());
+            routeStop(g, 266, position, "route_origin");
+            routeStop(g, 303, pickup, "boarding_station");
         }
+        routeStop(g, 340, destination, "destination_station");
+        Component hint = feedback(state);
+        if (!state.contains("Phase") && ready && state.getBoolean("PreviewSuccess")) {
+            hint = admin ? caption("recheck") : caption("wait_at", pickup);
+        } else if (!active && !state.getBoolean("CanChooseStations")) {
+            hint = info.getBoolean("Journey") ? caption("running_hint")
+                : info.isEmpty() ? caption("choose_train") : component(info, "Status");
+        }
+        label(g, hint, 448, 398, 13, 342, MUTED);
         g.fill(2, 453, 822, 546, 0xFF303028);
         g.hLine(2, 821, 453, 0xFF514E43);
-        label(g, Component.empty().append(train).append(" → ").append(pickup), 18, 466, 15, 395, TEXT);
-        label(g, caption("continue_to", destination), 18, 493, 13, 395, MUTED);
+        Component summary = source == 2 && !active ? caption("spawn_at", pickup)
+            : Component.empty().append(train).append(" → ").append(pickup);
+        label(g, summary, 18, 466, 15, 395, TEXT);
+        label(g, caption(admin ? source == 2 && !active ? "after_spawn" : "after_pickup" : "continue_to", destination),
+            18, 493, 13, 395, MUTED);
+    }
+
+    private Component findViaStation(CompoundTag state) {
+        var paths = sampleRoute(state.getLongArray("RouteCurves"), routeEnds(state), 0.1);
+        for (var path : paths) {
+            for (int i = 1; i < path.size(); i++) {
+                var start = path.get(i - 1);
+                var delta = path.get(i).subtract(start);
+                if (delta.lengthSqr() == 0) continue;
+                double first = Double.POSITIVE_INFINITY;
+                CompoundTag via = null;
+                for (var tag : state.getList("Stations", 10)) {
+                    var station = (CompoundTag) tag;
+                    if (!station.getBoolean("Available") || same(station, state.getCompound("Pickup"))
+                        || same(station, state.getCompound("Selected"))) continue;
+                    var point = Vec3.atBottomCenterOf(BlockPos.of(station.getLong("Track")));
+                    double fraction = Math.clamp(point.subtract(start).dot(delta) / delta.lengthSqr(), 0, 1);
+                    if (fraction < first && point.distanceToSqr(start.add(delta.scale(fraction))) <= 0.81) {
+                        first = fraction;
+                        via = station;
+                    }
+                }
+                if (via != null) return component(via, "Name");
+            }
+        }
+        return null;
+    }
+
+    private Component location(CompoundTag info) {
+        return info.contains("Location") ? component(info, "Location") : Component.literal("—");
     }
 
     private void stationCard(GuiGraphics g, int y, String title, Component station) {
@@ -934,12 +1058,28 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         overviewPanel(g, x, y, button.getWidth(), button.getHeight(),
             selected ? 0xFF3B3324 : highlighted ? 0xFF3A3932 : 0xFF2B2B25);
         if (selected) g.fill(x + 1, y + 1, x + 4, y + button.getHeight() - 1, 0xFFF4CD76);
-        label(g, component(row, "Name"), x + 14, y + 9, 15, admin ? 114 : 339, selected ? GOLD : TEXT);
+        boolean journey = row.getBoolean("Journey");
+        int statusColor = row.getBoolean("Running") ? GOLD : row.getBoolean("Occupied") ? MUTED : GREEN;
         if (admin) {
-            label(g, Component.literal(row.getString("Owner")), x + 155, y + 10, 13, 118, MUTED);
-            label(g, component(row, "Status"), x + 285, y + 10, 13, 86, TEXT);
+            label(g, Component.literal(selected ? "●" : "○"), x + 9, y + 11, 12, 18, selected ? GOLD : MUTED);
+            label(g, component(row, "Name"), x + 30, y + 10, 14, 118, selected ? GOLD : TEXT);
+            var detail = menu.snapshot().getInt("TrainSource") == 1 ? location(row) : Component.literal(row.getString("Owner"));
+            label(g, detail, x + 155, y + 11, 12, 118, MUTED);
+            label(g, component(row, "Status"), x + (journey ? 274 : 285), y + 11, 12, journey ? 47 : 86, statusColor);
         } else {
-            label(g, component(row, "Status"), x + 14, y + 32, 12, 339, MUTED);
+            label(g, Component.literal(selected ? "●" : "○"), x + 10, y + 19, 14, 22, selected ? GOLD : MUTED);
+            label(g, component(row, "Name"), x + 38, y + 8, 15, journey ? 170 : 257, selected ? GOLD : TEXT);
+            label(g, component(row, "Status"), x + (journey ? 214 : 305), y + 10, 13, 76, statusColor);
+            var description = journey ? caption("running_hint")
+                : caption(row.getBoolean("AtStation") ? "stopped_at" : "located_at", location(row));
+            label(g, description, x + 38, y + 32, 12, journey ? 235 : 325, MUTED);
+        }
+        if (journey) {
+            int left = x + (admin ? 323 : 288);
+            int top = y + (admin ? 6 : 16);
+            int width = admin ? 50 : 81;
+            bevel(g, left, top, width, 23, 0xFF191A17, highlighted ? 0xFFFFE0A0 : GOLD, 0xFFFFE0A0, 1);
+            label(g, caption("view_trip"), left + (admin ? 3 : 12), top + 6, admin ? 10 : 12, width - 5, MAP_INK);
         }
     }
 
@@ -1049,6 +1189,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     private Component destination(CompoundTag state) {
         if (state.getBoolean("Active") && state.contains("Destination")) return component(state, "Destination");
+        if (state.contains("Revision") && state.contains("Target") && !state.contains("Selected") && !state.contains("Destination"))
+            return Component.literal(BlockPos.of(state.getLong("Target")).toShortString());
         var selected = state.getCompound("Selected");
         for (var tag : state.getList("Stations", 10)) {
             var station = (CompoundTag) tag;

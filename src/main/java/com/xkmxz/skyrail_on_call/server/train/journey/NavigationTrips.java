@@ -236,8 +236,13 @@ public final class NavigationTrips {
         TRIPS.put(player.getUUID(), trip);
     }
 
+    public static Trip activeTrip(Train train) {
+        return TRIPS.values().stream().filter(trip -> trip.active() && train.id.equals(trip.train))
+            .findFirst().orElse(null);
+    }
+
     public static boolean reserves(Train train) {
-        return TRIPS.values().stream().anyMatch(trip -> trip.active() && train.id.equals(trip.train));
+        return activeTrip(train) != null;
     }
 
     public static boolean dispatch(ServerPlayer player, Train train, NavigationStations.Station pickup,
