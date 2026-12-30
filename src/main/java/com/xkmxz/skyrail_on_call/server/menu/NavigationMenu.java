@@ -712,6 +712,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
             if (trip.train == null && trip.active()) next.putBoolean("AwaitingTrain", true);
             if (trip.phase.equals("arrived")) next.putDouble("Remaining", 0);
             next.putString("Phase", trip.phase);
+            if (trip.active() && train != null && com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic.waiting(train))
+                next.putBoolean("TrafficWait", true);
             if (trip.failure != null) next.putString("Failure", encode(trip.failure, player));
             if (trip.destinationSign != null) next.put("Selected", NavigationStations.position(trip.destinationSign));
             next.putBoolean("Active", trip.active());

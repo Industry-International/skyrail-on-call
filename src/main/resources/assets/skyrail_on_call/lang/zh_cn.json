@@ -1,4 +1,5 @@
 {
+  "skyrail_on_call.nav.traffic_wait": "正在等待前方线路空闲",
   "skyrail_on_call.nav.other_navigation": "导航中",
   "skyrail_on_call.nav.view_trip": "查看行程",
   "skyrail_on_call.nav.callable": "可呼叫",

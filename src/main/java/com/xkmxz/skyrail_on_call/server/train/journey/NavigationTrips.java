@@ -240,6 +240,7 @@ public final class NavigationTrips {
         var trip = new Trip(null, target, name, train.id, plan == null ? "arrived" : "travel", Long.MAX_VALUE);
         trip.plan = plan;
         trip.remoteCall = true;
+        RailTraffic.register(train, plan);
         TRIPS.put(player.getUUID(), trip);
     }
 
@@ -302,6 +303,7 @@ public final class NavigationTrips {
             train.runtime.paused = paused;
             return false;
         }
+        RailTraffic.register(train, plan);
         DriverCruise.end(train);
         TemporaryTrains.data(train).skyrail$journey(null);
         Create.RAILWAYS.markTracksDirty();
@@ -340,6 +342,8 @@ public final class NavigationTrips {
                 continue;
             }
             var player = server.getPlayerList().getPlayer(entry.getKey());
+            if (trip.train != null && RailTraffic.waiting(Create.RAILWAYS.trains.get(trip.train))
+                && trip.deadline != Long.MAX_VALUE) trip.deadline++;
             if (trip.approachingPickup()) {
                 tickPickup(server, player, trip, now);
                 continue;
@@ -381,6 +385,7 @@ public final class NavigationTrips {
             } else if (journey.phase() == Phase.WAITING) {
                 if (!trip.phase.equals("boarding")) finish(player, trip, "boarding");
                 if (TemporaryTrains.playerTrain(player) == train) {
+                    TemporaryTrains.boarded(train);
                     var station = NavigationStations.get(player).get(player, trip.destinationSign);
                     trip.plan = station == null || !station.track().equals(trip.target.pos()) ? null
                         : plan(server, train, trip.target, true);

@@ -8,6 +8,8 @@ import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.server.train.journey.RemoteTrackDestination;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
+import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
+import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
 import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
 import java.util.Map;
 import java.util.UUID;
@@ -34,6 +36,13 @@ abstract class TrainMixin implements TemporaryTrain {
     @Unique private String skyrail$templateId = "";
     @Unique private JourneyState skyrail$journey;
     @Unique private GlobalPos skyrail$station;
+    @Unique private StationOccupancy skyrail$occupancy;
+
+    @Override
+    public StationOccupancy skyrail$occupancy() { return skyrail$occupancy; }
+
+    @Override
+    public void skyrail$occupancy(StationOccupancy occupancy) { skyrail$occupancy = occupancy; }
     @Unique private long skyrail$emptySince = -1;
 
     @Unique private int skyrail$stationStopSeconds;
@@ -113,6 +122,7 @@ abstract class TrainMixin implements TemporaryTrain {
     @Override
     public void skyrail$station(GlobalPos station) {
         skyrail$station = station;
+        if (station == null) skyrail$occupancy = null;
     }
 
     @Override
@@ -128,6 +138,18 @@ abstract class TrainMixin implements TemporaryTrain {
     @Inject(method = {"hasForwardConductor", "hasBackwardConductor"}, at = @At("HEAD"), cancellable = true)
     private void skyrail$automaticNavigationConductor(CallbackInfoReturnable<Boolean> callback) {
         if (RemoteTrackDestination.hasAutomaticConductor((Train) (Object) this)) callback.setReturnValue(true);
+    }
+
+    @Inject(method = "tick", at = @At(value = "INVOKE",
+        target = "Lcom/simibubi/create/content/trains/entity/Train;tickPassiveSlowdown()V", shift = At.Shift.AFTER))
+    private void skyrail$beforeMovement(Level level, CallbackInfo callback) {
+        if (!level.isClientSide) RailTraffic.limitNavigation((Train) (Object) this);
+    }
+
+    @Inject(method = "updateNavigationTarget", at = @At("HEAD"))
+    private void skyrail$trackDeparture(Level level, double travelled, CallbackInfo callback) {
+        if (!level.isClientSide && skyrail$occupancy != null && skyrail$occupancy.move(travelled))
+            com.simibubi.create.Create.RAILWAYS.markTracksDirty();
     }
 
     @WrapMethod(method = "tick")
@@ -174,6 +196,7 @@ abstract class TrainMixin implements TemporaryTrain {
         } else if (skyrail$station != null) {
             tag.putString("Dimension", skyrail$station.dimension().location().toString());
             tag.putLong("Sign", skyrail$station.pos().asLong());
+            if (skyrail$occupancy != null) tag.put("Occupancy", skyrail$occupancy.save());
             if (skyrail$journey != null) {
                 tag.put("Journey", skyrail$journey.save());
             }
@@ -201,6 +224,8 @@ abstract class TrainMixin implements TemporaryTrain {
         } else if (dimension != null && tag.contains("Sign", Tag.TAG_LONG)) {
             data.skyrail$station(GlobalPos.of(ResourceKey.create(Registries.DIMENSION, dimension),
                 BlockPos.of(tag.getLong("Sign"))));
+            if (tag.contains("Occupancy", Tag.TAG_COMPOUND))
+                data.skyrail$occupancy(StationOccupancy.load(tag.getCompound("Occupancy")));
             if (tag.contains("Journey", Tag.TAG_COMPOUND)) {
                 data.skyrail$journey(JourneyState.load(tag.getCompound("Journey")));
             }

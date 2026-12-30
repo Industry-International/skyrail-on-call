@@ -28,6 +28,10 @@ public interface TemporaryTrain {
 
     void skyrail$markCommandSpawned();
 
+    StationOccupancy skyrail$occupancy();
+
+    void skyrail$occupancy(StationOccupancy occupancy);
+
     GlobalPos skyrail$station();
 
     void skyrail$station(GlobalPos station);

@@ -9,6 +9,8 @@ import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
+import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
+import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import java.util.ArrayDeque;
@@ -312,10 +314,11 @@ final class CallDispatch {
                     continue;
                 }
                 String status = TemporaryTrains.checkPlacement(level, placement, TemporaryTrains.probe(player, placement));
-                if ("called".equals(status)) {
+                if ("called".equals(status) && clearApproach(candidate)) {
                     preparing = TrainPreparation.queue(level, player,
                         () -> PENDING.get(station) == this && active(player),
-                        formation, () -> TrainPlacement.resolve(level, graph, candidate.start(), formation, layout),
+                        formation, () -> clearApproach(candidate)
+                            ? TrainPlacement.resolve(level, graph, candidate.start(), formation, layout) : null,
                         station, () -> new JourneyState(stop, axis, 1, level.getServer().overworld().getGameTime(),
                             candidate.arrivalSide()), series, this::complete);
                     if (!preparing) {
@@ -340,6 +343,17 @@ final class CallDispatch {
             return true;
         }
 
+        private boolean clearApproach(Candidate candidate) {
+            var point = TrainPlacement.copy(candidate.start());
+            var path = new ArrayList<Vec3>();
+            path.add(point.getPosition(graph));
+            for (int i = 0; i < candidate.distance(); i++) {
+                if (!CallJourney.followTrack(graph, point, 1)) return false;
+                path.add(point.getPosition(graph));
+            }
+            return RailTraffic.canSpawn(level, path);
+        }
+
         private boolean prioritizeLoadedCandidate(ServerPlayer player) {
             var remaining = candidates.iterator();
             remaining.next();
@@ -354,7 +368,7 @@ final class CallDispatch {
                 if (chunks.size() > MAX_CHUNKS || !tickets.ready(chunks)) continue;
 
                 String status = TemporaryTrains.checkPlacement(level, placement, TemporaryTrains.probe(player, placement));
-                if ("called".equals(status)) {
+                if ("called".equals(status) && clearApproach(candidate)) {
                     remaining.remove();
                     candidates.addFirst(candidate);
                     return true;
@@ -390,6 +404,8 @@ final class CallDispatch {
             LogUtils.getLogger().debug("Carriage preparation finished in {} at {} after {} ticks: {}",
                 level.dimension().location(), stop, elapsed, result.status());
             if (result.train() != null) {
+                TemporaryTrains.data(result.train()).skyrail$occupancy(
+                    new StationOccupancy(layout.min(), layout.max()));
                 APPROACHING.put(result.train().id, tickets);
                 tickets = new Tickets(level);
                 notifyCaller("approaching");

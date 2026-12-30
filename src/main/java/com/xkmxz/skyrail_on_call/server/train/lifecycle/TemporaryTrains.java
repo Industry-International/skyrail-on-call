@@ -18,6 +18,8 @@ import com.xkmxz.skyrail_on_call.mixin.create.CarriageAccess;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
+import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
+import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
@@ -53,7 +55,9 @@ public final class TemporaryTrains {
     public static Train find(ServerLevel level, BlockPos signPos) {
         GlobalPos station = GlobalPos.of(level.dimension(), signPos);
         for (Train train : Create.RAILWAYS.trains.values()) {
-            if (isTemporary(data(train)) && station.equals(data(train).skyrail$station())) {
+            var data = data(train);
+            if (isTemporary(data) && station.equals(data.skyrail$station())
+                && (data.skyrail$occupancy() == null || !data.skyrail$occupancy().released())) {
                 return train;
             }
         }
@@ -295,6 +299,7 @@ public final class TemporaryTrains {
             return "invalid_track";
         }
         List<Vec3> route = placement.route();
+        if (!RailTraffic.canSpawn(level, route)) return "obstructed";
         for (int index = 1; index < route.size(); index++) {
             if (train.findCollidingTrain(level, route.get(index - 1), route.get(index), level.dimension()) != null) {
                 LOGGER.debug("Skipping train placement in {}: another train crosses {} to {}",
@@ -388,13 +393,36 @@ public final class TemporaryTrains {
         return !data.skyrail$templateId().isEmpty() || data.skyrail$station() != null || data.skyrail$commandSpawned();
     }
 
+    public static void boarded(Train train) {
+        var data = data(train);
+        if (data.skyrail$station() == null) return;
+        if (data.skyrail$occupancy() == null) {
+            // Older saves did not record the template bounds.
+            double[] span = {0};
+            train.forEachTravellingPointBackwards((wheel, spacing) -> span[0] += spacing);
+            data.skyrail$occupancy(new StationOccupancy(-span[0] - 4, 4));
+        }
+        data.skyrail$occupancy().board();
+    }
+
     public static void tick(ServerTickEvent.Post event) {
+        RailTraffic.cleanup();
         long now = event.getServer().overworld().getGameTime();
         long emptyTimeoutTicks = Config.emptyTimeoutTicks();
         List<Train> expired = new ArrayList<>();
         for (Train train : Create.RAILWAYS.trains.values()) {
             TemporaryTrain data = data(train);
-            if (!isTemporary(data) || train.invalid || NavigationTrips.reserves(train) && data.skyrail$journey() == null) {
+            if (!isTemporary(data) || train.invalid) continue;
+            if (data.skyrail$station() != null && (data.skyrail$occupancy() == null || !data.skyrail$occupancy().released())
+                && (data.skyrail$journey() == null || data.skyrail$journey().phase() != JourneyState.Phase.APPROACH)) {
+                for (var player : event.getServer().getPlayerList().getPlayers()) {
+                    if (playerTrain(player) == train) {
+                        boarded(train);
+                        break;
+                    }
+                }
+            }
+            if (NavigationTrips.reserves(train) && data.skyrail$journey() == null) {
                 continue;
             }
             boolean occupied = hasPassengers(train);
@@ -437,6 +465,7 @@ public final class TemporaryTrains {
     }
 
     public static void reset(ServerStoppingEvent event) {
+        RailTraffic.reset();
         TrainPreparation.reset();
         CallDispatch.reset();
         NavigationTrips.reset();

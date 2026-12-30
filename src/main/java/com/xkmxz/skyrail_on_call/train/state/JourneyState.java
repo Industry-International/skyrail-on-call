@@ -51,6 +51,10 @@ public final class JourneyState {
         return phase;
     }
 
+    public void pauseApproach() {
+        phaseSince++;
+    }
+
     public long phaseSince() {
         return phaseSince;
     }

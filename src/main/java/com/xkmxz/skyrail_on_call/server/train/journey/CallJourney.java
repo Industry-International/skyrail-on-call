@@ -59,6 +59,7 @@ public final class CallJourney {
         boolean mayExpire = false;
         switch (journey.phase()) {
             case APPROACH -> {
+                if (RailTraffic.waiting(train)) journey.pauseApproach();
                 ServerLevel level = server.getLevel(data.skyrail$station().dimension());
                 if (level == null || train.graph == null || train.derailed || now - journey.phaseSince() >= APPROACH_TIMEOUT) {
                     failApproach(server, train, journey, now);
@@ -239,8 +240,9 @@ public final class CallJourney {
             double turnSpeed = Math.min(speedLimit, train.maxTurnSpeed());
             target = Math.min(target, brakingLimit(acceleration, ahead.distanceToCurve(), turnSpeed));
         }
-        double speed = Math.min(nextSpeed, target);
+        double speed = RailTraffic.limit(train, direction, Math.min(nextSpeed, target), remaining);
         drive(train, direction * speed);
+        if (RailTraffic.waiting(train)) return StopReason.TRAIN;
         return speed == 0 ? ahead.reason() : StopReason.NONE;
     }
 
