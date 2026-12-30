@@ -100,6 +100,7 @@ def extractNestedCompileLibraries = tasks.register('extractNestedCompileLibrarie
         artifacts.collect { zipTree(it.asFile) }
     }) {
         include 'META-INF/jarjar/Registrate-*.jar', 'META-INF/jarjar/ponder-*.jar', 'META-INF/jarjar/flywheel-neoforge-*.jar', 'META-INF/jarjar/taffy-*.jar', 'META-INF/jarjar/yoga-*.jar'
+        include 'META-INF/jarjar/sable-companion-common-*.jar'
         eachFile { path = name }
         includeEmptyDirs = false
     }
@@ -154,8 +155,16 @@ dependencies {
     runtimeOnly 'maven.modrinth:terralith:IY93YaEe' // 2.6.2
 
     devClientRuntimeOnly 'maven.modrinth:create-aeronautics:demX2roU' // 1.3.3
-    devClientRuntimeOnly 'maven.modrinth:sable:fg9dTRz9' // 2.0.6
-    devClientRuntimeOnly 'maven.modrinth:create-simurail:9TcgdCzI' // 0.1.11
+    def sable = 'maven.modrinth:sable:fg9dTRz9' // 2.0.6
+    def simurail = 'maven.modrinth:create-simurail:9TcgdCzI' // 0.1.11
+    compileOnly sable
+    compileOnly files(extractNestedCompileLibraries.map {
+        new File(it.destinationDir, 'sable-companion-common-1.21.1-1.6.0.jar')
+    })
+    compileOnly simurail
+    add('nestedCompileDistributions', sable)
+    devClientRuntimeOnly sable
+    devClientRuntimeOnly simurail
 
     runtimeOnly 'maven.modrinth:xaeros-minimap:Q1tuMQBB' // 26.5.0
     runtimeOnly 'maven.modrinth:xaeros-world-map:9Ckiihkz' // 1.46.0

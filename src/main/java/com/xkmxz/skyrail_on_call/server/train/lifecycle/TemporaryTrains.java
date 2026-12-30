@@ -192,6 +192,19 @@ public final class TemporaryTrains {
         return tracks;
     }
 
+    public static String spawnPhysics(ServerPlayer player, BlockPos track) {
+        var mods = net.neoforged.fml.ModList.get();
+        if (!mods.isLoaded("simurail") || !mods.isLoaded("sable")) return "command.physics_missing";
+        var level = player.serverLevel();
+        var tracks = track == null ? nearbyTracks(level, player.position(), MAX_SPAWN_RADIUS) : List.of(track);
+        try {
+            return PhysicsTrainSpawner.spawn(level, tracks);
+        } catch (RuntimeException | LinkageError error) {
+            LOGGER.error("Could not spawn Simurail train near {}", track == null ? player.blockPosition() : track, error);
+            return "spawn_failed";
+        }
+    }
+
     private record SpawnPoint(TrackGraph graph, TravellingPoint point, double distanceSquared) {}
 
     public static String spawnNearest(ServerPlayer player, int radius, Supplier<TrainSeries> selectSeries,

@@ -62,11 +62,15 @@ public final class CallSignCommands {
                 .executes(context -> spawn(context.getSource(), TemporaryTrains.MAX_SPAWN_RADIUS))
                 .then(Commands.argument("radius", IntegerArgumentType.integer(1, TemporaryTrains.MAX_SPAWN_RADIUS))
                     .executes(context -> spawn(context.getSource(), IntegerArgumentType.getInteger(context, "radius"))))
+                .then(Commands.literal("physics")
+                    .executes(context -> spawnPhysics(context.getSource(), null)))
                 .then(packOptions(false))
                 .then(Commands.literal("at")
                     .then(Commands.argument("track", BlockPosArgument.blockPos())
                         .executes(context -> queueSpawn(context.getSource(), TemporaryTrains.MAX_SPAWN_RADIUS,
                             selectedTrack(context), TrainTemplates::selected, Component.translatable("skyrail_on_call.command.spawned")))
+                        .then(Commands.literal("physics")
+                            .executes(context -> spawnPhysics(context.getSource(), selectedTrack(context))))
                         .then(packOptions(true)))))
             .then(Commands.literal("query")
                 .requires(source -> source.hasPermission(2))
@@ -144,6 +148,18 @@ public final class CallSignCommands {
         sign.bind(track);
         source.sendSuccess(() -> Component.translatable("skyrail_on_call.bound", track.toShortString()), true);
         return 1;
+    }
+
+    private static int spawnPhysics(CommandSourceStack source, BlockPos track) throws CommandSyntaxException {
+        var player = source.getPlayerOrException();
+        String result = TemporaryTrains.spawnPhysics(player, track);
+        var message = Component.translatable("skyrail_on_call." + result);
+        if ("command.physics_spawned".equals(result)) {
+            source.sendSuccess(() -> message, true);
+            return 1;
+        }
+        source.sendFailure(message);
+        return 0;
     }
 
     private static int spawn(CommandSourceStack source, int radius) throws CommandSyntaxException {
