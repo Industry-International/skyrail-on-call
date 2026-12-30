@@ -58,7 +58,7 @@ final class SimurailDriverConsoleBlock extends HorizontalDirectionalBlock {
 
     @Override
     @Nonnull
-    protected BlockState mirror(BlockState state, Mirror mirror) {
+    protected BlockState mirror(@Nonnull BlockState state, Mirror mirror) {
         return rotate(state, mirror.getRotation(state.getValue(FACING)));
     }
 
