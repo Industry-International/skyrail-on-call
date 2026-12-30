@@ -229,7 +229,8 @@ public final class CallJourney {
         double nextSpeed = Math.min(speedLimit, Math.abs(train.speed) + acceleration);
         double lookAhead = Math.clamp(nextSpeed * nextSpeed / (2 * acceleration) + nextSpeed + SCOUT_STEP,
             MIN_LOOK_AHEAD, MAX_LOOK_AHEAD);
-        TrackAhead ahead = scanTrack(train, level, direction, lookAhead,
+        var obstacles = RailTraffic.bodies(train, level.dimension());
+        TrackAhead ahead = scanTrack(train, level, direction, lookAhead, obstacles,
             stops != null && !StationStops.skips(train) ? stops : null);
         double available = Math.min(remaining, ahead.clearDistance());
         if (stops != null) {
@@ -240,7 +241,7 @@ public final class CallJourney {
             double turnSpeed = Math.min(speedLimit, train.maxTurnSpeed());
             target = Math.min(target, brakingLimit(acceleration, ahead.distanceToCurve(), turnSpeed));
         }
-        double speed = RailTraffic.limit(train, direction, Math.min(nextSpeed, target), remaining);
+        double speed = RailTraffic.limit(train, direction, Math.min(nextSpeed, target), remaining, obstacles);
         drive(train, direction * speed);
         if (RailTraffic.waiting(train)) return StopReason.TRAIN;
         return speed == 0 ? ahead.reason() : StopReason.NONE;
@@ -257,7 +258,7 @@ public final class CallJourney {
     }
 
     private static TrackAhead scanTrack(Train train, ServerLevel level, int direction, double lookAhead,
-                                        @Nullable StationStops stops) {
+                                        RailTraffic.Obstacles obstacles, @Nullable StationStops stops) {
         TravellingPoint front = front(train, direction);
         if (front.edge == null || front.edge.isInterDimensional()) {
             return new TrackAhead(0, Double.POSITIVE_INFINITY,
@@ -271,8 +272,9 @@ public final class CallJourney {
         double clear = 0;
         StopReason reason = StopReason.NONE;
         StationStops.Stop stop = null;
+        Vec3 previous = scout.getPosition(train.graph);
         while (clear < lookAhead) {
-            Vec3 from = scout.getPosition(train.graph);
+            Vec3 from = previous;
             StationStops.Stop[] found = {null};
             reason = advance(train.graph, scout, direction * SCOUT_STEP, train,
                 stops == null || stop != null ? null : (offset, edgePoint) -> {
@@ -300,7 +302,8 @@ public final class CallJourney {
                 reason = StopReason.BORDER;
                 break;
             }
-            if (train.findCollidingTrain(level, from, to, level.dimension()) != null) {
+            previous = to;
+            if (obstacles.mayCollide(from, to) && train.findCollidingTrain(level, from, to, level.dimension()) != null) {
                 reason = StopReason.TRAIN;
                 break;
             }

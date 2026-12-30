@@ -5,6 +5,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.xkmxz.skyrail_on_call.train.TrackGeometry;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.Comparator;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -90,7 +91,9 @@ public final class RailTraffic {
     private static final class Route {
         final ResourceKey<Level> dimension;
         final RemoteTrackDestination destination;
-        final Map<Long, List<Sample>> cells = new HashMap<>();
+        private Long2ObjectOpenHashMap<List<Sample>> cells;
+        private double minX = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
+        private double maxX = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
         final List<Sample> path = new ArrayList<>();
         double length;
 
@@ -110,7 +113,10 @@ public final class RailTraffic {
                 var point = from.lerp(to, t);
                 var sample = new Sample(point, direction, length + span * t);
                 path.add(sample);
-                cells.computeIfAbsent(cell(point, 0, 0), key -> new ArrayList<>()).add(sample);
+                minX = Math.min(minX, point.x);
+                maxX = Math.max(maxX, point.x);
+                minZ = Math.min(minZ, point.z);
+                maxZ = Math.max(maxZ, point.z);
             }
             length += span;
         }
@@ -121,6 +127,15 @@ public final class RailTraffic {
         }
 
         Sample conflict(Sample sample, double cleared) {
+            if (sample.point.x < minX - 2.5 || sample.point.x > maxX + 2.5
+                || sample.point.z < minZ - 2.5 || sample.point.z > maxZ + 2.5) return null;
+            // 路线构建完毕后才发布。没有接近其他列车的巡航路线无需创建索引。
+            if (cells == null) {
+                cells = new Long2ObjectOpenHashMap<>();
+                for (var other : path) {
+                    cells.computeIfAbsent(cell(other.point, 0, 0), key -> new ArrayList<>()).add(other);
+                }
+            }
             for (int x = -1; x <= 1; x++) {
                 for (int z = -1; z <= 1; z++) {
                     var nearby = cells.get(cell(sample.point, x, z));
@@ -186,7 +201,7 @@ public final class RailTraffic {
             var route = routes.get(train);
             var other = routes.get(peer);
             if (other == null || route.destination == null || other.destination == null
-                || train.graph != peer.graph || NavigationTrips.passingPair(train, peer)
+                || train.graph != peer.graph || NavigationTrips.passingPair(NavigationTrips.activeTrip(train), peer)
                 || !state.checkedDetours.add(peer)) continue;
             dispatches.get(peer).checkedDetours.add(train);
             var blocked = meetingPoint(route, progress(train, route), other, progress(peer, other));
@@ -310,6 +325,8 @@ public final class RailTraffic {
     }
 
     private static Sample entrance(Route route, double start, Route other, double cleared, double horizon) {
+        if (route.maxX + 2.5 < other.minX || other.maxX + 2.5 < route.minX
+            || route.maxZ + 2.5 < other.minZ || other.maxZ + 2.5 < route.minZ) return null;
         int begin = 0;
         int end = route.path.size();
         while (begin < end) {
@@ -330,19 +347,21 @@ public final class RailTraffic {
         state.obstruction = null;
         state.candidate = null;
         double start = progress(train, route);
+        var trip = NavigationTrips.activeTrip(train);
         for (var entry : routes.entrySet()) {
             var other = entry.getKey();
             var peer = entry.getValue();
-            if (NavigationTrips.passingPair(train, other)) continue;
+            if (NavigationTrips.passingPair(trip, other)) continue;
             if (other == train || route.dimension != peer.dimension || !valid(other, peer)) continue;
-            var sample = entrance(route, start, peer, tail(other, peer), horizon);
+            double peerTail = tail(other, peer);
+            var sample = entrance(route, start, peer, peerTail, horizon);
             if (sample == null) {
                 if (horizon >= MIN_LOOKAHEAD) state.yieldsTo.remove(other);
                 continue;
             }
             // Compare arrival at this junction, not at the far end of a passing loop.
             double peerStart = progress(other, peer);
-            var opposite = peer.conflict(sample, tail(other, peer));
+            var opposite = peer.conflict(sample, peerTail);
             if (opposite == null) continue;
             if (sample.direction.dot(opposite.direction) < -0.9 && !state.checkedDetours.contains(other)) {
                 state.oncoming = other;
@@ -368,10 +387,65 @@ public final class RailTraffic {
         }
     }
 
-    private static List<Body> bodies(Train self, ResourceKey<Level> dimension) {
-        var result = new ArrayList<Body>();
+    /** 仅在一次同步探测中复用，保留车厢和车钩的原始遍历顺序。 */
+    static final class Obstacles {
+        private final ResourceKey<Level> dimension;
+        private final List<Body> all = new ArrayList<>();
+        private final Long2ObjectOpenHashMap<List<Body>> cells = new Long2ObjectOpenHashMap<>();
+        private boolean fallback;
+        private boolean checkCreate;
+
+        Obstacles(ResourceKey<Level> dimension) {
+            this.dimension = dimension;
+        }
+
+        private static int cell(double coordinate) {
+            return (int) Math.floor(coordinate) >> 4;
+        }
+
+        private void add(Train train, Vec3 from, Vec3 to) {
+            var body = new Body(train, from, to.subtract(from), from.distanceToSqr(to));
+            all.add(body);
+            // 异常长的连接段使用原来的遍历，避免生成过大的网格。
+            if (fallback || body.lengthSq > 256 * 256) {
+                fallback = true;
+                return;
+            }
+            int minX = cell(Math.min(from.x, to.x) - 2.5);
+            int maxX = cell(Math.max(from.x, to.x) + 2.5);
+            int minZ = cell(Math.min(from.z, to.z) - 2.5);
+            int maxZ = cell(Math.max(from.z, to.z) + 2.5);
+            for (int x = minX; x <= maxX; x++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    cells.computeIfAbsent(BlockPos.asLong(x, 0, z), key -> new ArrayList<>()).add(body);
+                }
+            }
+        }
+
+        private List<Body> candidates(Vec3 point) {
+            if (fallback) return all;
+            return cells.getOrDefault(BlockPos.asLong(cell(point.x), 0, cell(point.z)), List.of());
+        }
+
+        boolean mayCollide(Vec3 from, Vec3 to) {
+            // 常规半格探测段包含在 2.5 格余量内。轨道位置跳变时交给 Create。
+            return checkCreate || from.distanceToSqr(to) > 1 || !candidates(from).isEmpty();
+        }
+
+        private Body firstBlocker(Vec3 point) {
+            for (var body : candidates(point)) if (body.near(point)) return body;
+            return null;
+        }
+    }
+
+    static Obstacles bodies(Train self, ResourceKey<Level> dimension) {
+        var result = new Obstacles(dimension);
         for (var train : Create.RAILWAYS.trains.values()) {
-            if (train == self || train.invalid || train.graph == null) continue;
+            if (train == self) continue;
+            if (train.invalid || train.graph == null) {
+                result.checkCreate = true;
+                continue;
+            }
             Vec3 previous = null;
             for (var car : train.carriages) {
                 var first = car.getLeadingPoint();
@@ -379,13 +453,14 @@ public final class RailTraffic {
                 if (first.edge == null || last.edge == null || first.node1 == null || last.node1 == null
                     || first.edge.isInterDimensional() || last.edge.isInterDimensional()
                     || first.node1.getLocation().getDimension() != dimension || last.node1.getLocation().getDimension() != dimension) {
+                    if (self != null && train.graph == self.graph) result.checkCreate = true;
                     previous = null;
                     continue;
                 }
                 var from = first.getPosition(train.graph);
                 var to = last.getPosition(train.graph);
-                if (previous != null) result.add(new Body(train, previous, from.subtract(previous), previous.distanceToSqr(from)));
-                result.add(new Body(train, from, to.subtract(from), from.distanceToSqr(to)));
+                if (previous != null) result.add(train, previous, from);
+                result.add(train, from, to);
                 previous = to;
             }
         }
@@ -397,9 +472,10 @@ public final class RailTraffic {
     }
 
     public static boolean clearStop(ServerLevel level, List<Vec3> path, Train selected) {
+        if (path.isEmpty()) return true;
         var bodies = bodies(selected, level.dimension());
         for (var point : path) {
-            for (var body : bodies) if (body.near(point)) return false;
+            if (bodies.firstBlocker(point) != null) return false;
         }
         for (var entry : routes.entrySet()) {
             var route = entry.getValue();
@@ -426,7 +502,7 @@ public final class RailTraffic {
         double parkedFrom = route.length - span(train) - 8;
         var obstacles = bodies(train, route.dimension);
         for (var sample : route.path) {
-            for (var body : obstacles) if (body.near(sample.point)) return false;
+            if (obstacles.firstBlocker(sample.point) != null) return false;
         }
         for (var entry : routes.entrySet()) {
             var other = entry.getKey();
@@ -446,7 +522,7 @@ public final class RailTraffic {
         var through = routes.get(peer);
         if (through != null && valid(peer, through)
             && entrance(route, 0, through, tail(peer, through), route.length) != null) return false;
-        for (var body : bodies(train, route.dimension)) {
+        for (var body : bodies(train, route.dimension).all) {
             for (var sample : route.path) {
                 if (body.owner != peer && sample.distance > RESUME_GAP) break;
                 if (body.near(sample.point)) return false;
@@ -464,19 +540,19 @@ public final class RailTraffic {
         }
         int direction = train.navigation.destinationBehindTrain ? -1 : 1;
         if (train.speed != 0) direction = train.speed < 0 ? -1 : 1;
-        double speed = limit(train, direction, Math.abs(train.speed), Math.abs(train.navigation.distanceToDestination));
+        double speed = limit(train, direction, Math.abs(train.speed), Math.abs(train.navigation.distanceToDestination), null);
         var trip = NavigationTrips.activeTrip(train);
         if (trip != null && trip.passing != null) speed = Math.min(speed, 0.25);
         train.speed = direction * speed;
     }
 
-    static double limit(Train train, int direction, double speed, double remaining) {
+    static double limit(Train train, int direction, double speed, double remaining, Obstacles obstacles) {
         var front = CallJourney.front(train, direction);
         if (front.edge == null || front.node1 == null || front.edge.isInterDimensional()) return 0;
         boolean navigation = train.navigation.destination instanceof RemoteTrackDestination;
         if (!navigation) cruising.add(train);
         var dimension = front.node1.getLocation().getDimension();
-        var obstacles = bodies(train, dimension);
+        if (obstacles == null || obstacles.dimension != dimension) obstacles = bodies(train, dimension);
         double acceleration = Math.max(0.001, train.acceleration());
         double horizon = Math.max(MIN_LOOKAHEAD, speed * speed / (2 * acceleration) + speed + RESUME_GAP);
         if (!navigation && train.navigation.destination == null) {
@@ -494,19 +570,18 @@ public final class RailTraffic {
         state.candidate = null;
         var route = routes.get(train);
         double clear = route != null && valid(train, route) ? conflictDistance(train, route, horizon) : horizon;
-        if (!obstacles.isEmpty()) {
+        if (!obstacles.all.isEmpty()) {
             var scout = new TravellingPoint(front.node1, front.node2, front.edge, front.position, front.upsideDown);
             var selector = train.navigation.controlSignalScout();
             double end = Math.min(clear, remaining + RESUME_GAP);
             for (double at = 0; at <= end; at += 1) {
                 var point = scout.getPosition(train.graph);
-                for (var body : obstacles) {
-                    if (body.near(point)) {
-                        state.candidate = body.owner;
-                        state.obstruction = point;
-                        clear = at;
-                        break;
-                    }
+                var body = obstacles.firstBlocker(point);
+                if (body != null) {
+                    state.candidate = body.owner;
+                    state.obstruction = point;
+                    clear = at;
+                    break;
                 }
                 if (clear <= at || Math.abs(scout.travel(train.graph, direction, selector)) < 0.99
                     || scout.edge == null || scout.edge.isInterDimensional()) break;

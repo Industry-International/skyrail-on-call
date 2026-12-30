@@ -102,10 +102,13 @@ final class PhysicsStationCruise {
             + planningSpeed / 10 + 3, 6, 256);
         double clear = 0;
         double curve = point.edge.isTurn() ? 0 : Double.POSITIVE_INFINITY;
-        var path = new ArrayList<Vec3>();
+        var path = new ArrayList<Vec3>((int) Math.ceil(lookAhead / STEP));
+        Vec3 previous = origin;
+        AABB emptyArea = null;
+        double nextAreaCheck = 0;
         StationStops.Stop stop = null;
         while (clear < lookAhead) {
-            Vec3 from = scout.getPosition(graph);
+            Vec3 from = previous;
             StationStops.Stop[] station = {null};
             double offset = clear;
             var reason = CallJourney.advance(graph, scout, direction * STEP, null,
@@ -122,8 +125,18 @@ final class PhysicsStationCruise {
             if (reason != CallJourney.StopReason.NONE) break;
             Vec3 to = scout.getPosition(graph);
             BlockPos pos = BlockPos.containing(to);
-            if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)
-                || blockedBySubLevel(level, vehicle, from, to)) break;
+            if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) break;
+            // 只复用本次前探中确认无其他载具的区域，弯道超出范围时重新查询。
+            if (emptyArea == null || !emptyArea.contains(from) || !emptyArea.contains(to)) {
+                emptyArea = null;
+                if (clear >= nextAreaCheck) {
+                    var area = new AABB(from, to).inflate(8, 2, 8);
+                    if (!blockedBySubLevel(level, vehicle, area)) emptyArea = area;
+                    nextAreaCheck = clear + 8;
+                }
+                if (emptyArea == null && blockedBySubLevel(level, vehicle, new AABB(from, to))) break;
+            }
+            previous = to;
             if (scout.edge.isTurn()) curve = Math.min(curve, clear);
             if (!skipAll && stop == null) {
                 var callSign = CallJourney.boundStop(level, from, to);
@@ -168,8 +181,8 @@ final class PhysicsStationCruise {
         return bypassed == null || bypassed.distanceToSqr(position) > SAME_PLATFORM * SAME_PLATFORM;
     }
 
-    private static boolean blockedBySubLevel(ServerLevel level, ServerSubLevel vehicle, Vec3 from, Vec3 to) {
-        var corridor = new AABB(from, to).inflate(0.75, 0, 0.75).expandTowards(0, 2, 0);
+    private static boolean blockedBySubLevel(ServerLevel level, ServerSubLevel vehicle, AABB segment) {
+        var corridor = segment.inflate(0.75, 0, 0.75).expandTowards(0, 2, 0);
         for (var other : Sable.HELPER.getAllIntersecting(level, new BoundingBox3d(corridor))) {
             if (other != vehicle && !other.isRemoved()) return true;
         }

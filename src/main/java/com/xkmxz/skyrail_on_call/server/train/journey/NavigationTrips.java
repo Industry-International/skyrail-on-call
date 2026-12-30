@@ -474,8 +474,7 @@ public final class NavigationTrips {
         return true;
     }
 
-    static boolean passingPair(Train train, Train other) {
-        var trip = activeTrip(train);
+    static boolean passingPair(Trip trip, Train other) {
         return trip != null && trip.passing != null && !trip.passing.parked
             && trip.passing.peer == other && other.navigation.destination == trip.passing.through;
     }
