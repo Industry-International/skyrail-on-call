@@ -14,6 +14,9 @@ public final class Config {
     private static final ModConfigSpec.IntValue EMPTY_TIMEOUT_SECONDS;
     private static final ModConfigSpec.BooleanValue ALLOW_STANDARD_STATION_DISASSEMBLY;
     private static final ModConfigSpec.DoubleValue MAX_CRUISE_SPEED;
+    private static final ModConfigSpec.DoubleValue MAX_PHYSICS_CRUISE_SPEED;
+    private static final double MIN_CRUISE_SPEED = 1.0;
+    private static final double CRUISE_SPEED_LIMIT = 40.0;
     public static final int MAX_STATION_STOP_SECONDS = 600;
     private static final ModConfigSpec.IntValue STATION_STOP_SECONDS;
     private static final ModConfigSpec.IntValue CLAIM_LIMIT;
@@ -24,7 +27,7 @@ public final class Config {
 
     public enum StationMode { AUTO, OFFICIAL, SKYEXPLORER, DISABLED }
 
-    public record Settings(int emptySeconds, double maxSpeed, int stopSeconds,
+    public record Settings(int emptySeconds, double maxSpeed, double maxPhysicsSpeed, int stopSeconds,
                            int claimLimit, ResourceLocation costItem, int costCount, TrainGeneration generation,
                            StationMode stationMode, boolean blockSummonedTrainDisassembly) {}
 
@@ -38,7 +41,11 @@ public final class Config {
         MAX_CRUISE_SPEED = builder
             .comment("列车自动巡航的最高速度，单位为格/秒。驾驶台的五挡使用此上限。")
             .translation("skyrail_on_call.configuration.maxCruiseSpeed")
-            .defineInRange("maxCruiseSpeed", 12.0, 1.0, 40.0);
+            .defineInRange("maxCruiseSpeed", 12.0, MIN_CRUISE_SPEED, CRUISE_SPEED_LIMIT);
+        MAX_PHYSICS_CRUISE_SPEED = builder
+            .comment("航空学列车自动巡航的最高速度，单位为格/秒。驾驶台的五挡使用此上限。")
+            .translation("skyrail_on_call.configuration.maxPhysicsCruiseSpeed")
+            .defineInRange("maxPhysicsCruiseSpeed", 6.0, MIN_CRUISE_SPEED, CRUISE_SPEED_LIMIT);
         STATION_STOP_SECONDS = builder.translation("skyrail_on_call.configuration.stationStopSeconds")
             .defineInRange("stationStopSeconds", 30, 1, MAX_STATION_STOP_SECONDS);
         ALLOW_STANDARD_STATION_DISASSEMBLY = builder
@@ -85,7 +92,8 @@ public final class Config {
     }
 
     public static Settings settings() {
-        return new Settings(EMPTY_TIMEOUT_SECONDS.get(), MAX_CRUISE_SPEED.get(), STATION_STOP_SECONDS.get(),
+        return new Settings(EMPTY_TIMEOUT_SECONDS.get(), MAX_CRUISE_SPEED.get(), maxPhysicsCruiseSpeed(),
+            STATION_STOP_SECONDS.get(),
             CLAIM_LIMIT.get(), claimCostItem(), CLAIM_COST_COUNT.get(), generation(), stationMode(),
             !allowStandardStationDisassembly());
     }
@@ -107,6 +115,7 @@ public final class Config {
     public static void save(Settings settings) {
         EMPTY_TIMEOUT_SECONDS.set(settings.emptySeconds());
         MAX_CRUISE_SPEED.set(settings.maxSpeed());
+        MAX_PHYSICS_CRUISE_SPEED.set(settings.maxPhysicsSpeed());
         STATION_STOP_SECONDS.set(settings.stopSeconds());
         ALLOW_STANDARD_STATION_DISASSEMBLY.set(!settings.blockSummonedTrainDisassembly());
         CLAIM_LIMIT.set(settings.claimLimit());
@@ -120,6 +129,14 @@ public final class Config {
 
     public static double maxCruiseSpeed() {
         return MAX_CRUISE_SPEED.get() / 20;
+    }
+
+    public static double maxPhysicsCruiseSpeed() {
+        return MAX_PHYSICS_CRUISE_SPEED.get();
+    }
+
+    public static boolean validCruiseSpeed(double speed) {
+        return speed >= MIN_CRUISE_SPEED && speed <= CRUISE_SPEED_LIMIT;
     }
 
     public static int stationStopSeconds() {

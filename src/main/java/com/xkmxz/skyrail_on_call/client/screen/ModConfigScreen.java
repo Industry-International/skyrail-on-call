@@ -63,7 +63,7 @@ public final class ModConfigScreen extends ConfigScreen {
     private boolean enableTab;
     private int treeOffset;
     private final int left = 96, right = 417, body = 73;
-    private String timeout, speed, stop, limit, item, cost;
+    private String timeout, speed, physicsSpeed, stop, limit, item, cost;
     private Config.StationMode stationMode = Config.StationMode.AUTO;
     private boolean blockSummonedTrainDisassembly;
     private Component feedback = Component.empty();
@@ -85,6 +85,7 @@ public final class ModConfigScreen extends ConfigScreen {
                 var saved = Config.settings();
                 timeout = Integer.toString(saved.emptySeconds());
                 speed = Double.toString(saved.maxSpeed());
+                physicsSpeed = Double.toString(saved.maxPhysicsSpeed());
                 stop = Integer.toString(saved.stopSeconds());
                 limit = Integer.toString(saved.claimLimit());
                 item = saved.costItem().toString();
@@ -395,6 +396,8 @@ public final class ModConfigScreen extends ConfigScreen {
         setting(73, 31, "timeout", "seconds", timeout, value -> timeout = value);
         setting(108, 31, "speed", "blocks_per_second", speed, value -> speed = value);
         setting(143, 31, "stop", "seconds", stop, value -> stop = value);
+        setting(178, 31, "physics_speed", "blocks_per_second", label("physics_speed_hint"),
+            physicsSpeed, value -> physicsSpeed = value);
         commonActions();
     }
     private void claim() {
@@ -434,10 +437,15 @@ public final class ModConfigScreen extends ConfigScreen {
     }
 
     private void setting(int py, int height, String key, String unit, String value, Consumer<String> change) {
+        setting(py, height, key, unit, label(unit == null ? key + "_hint" : key + "_unit"), value, change);
+    }
+
+    private void setting(int py, int height, String key, String unit, Component hint, String value,
+                         Consumer<String> change) {
         int fieldY = py + (height - 16) / 2;
         row(left, py, right - left, height, CARD);
         caption(label(key), left + 7, py + 6, 185, TEXT);
-        caption(label(unit == null ? key + "_hint" : key + "_unit"), left + 7, fieldY + 11, 185, MUTED);
+        caption(hint, left + 7, fieldY + 11, 185, MUTED);
         if (editable()) field(293, fieldY, 91, label(key), value, 128, change);
         else button(293, fieldY, 91, Component.literal("—"), CARD, () -> {}).active = false;
         if (unit != null) caption(label(unit), 388, fieldY + 4, 29, MUTED);
@@ -453,18 +461,19 @@ public final class ModConfigScreen extends ConfigScreen {
         try {
             int empty = Integer.parseInt(timeout);
             double max = Double.parseDouble(speed);
+            double maxPhysics = Double.parseDouble(physicsSpeed);
             int dwell = Integer.parseInt(stop);
             int cap = Integer.parseInt(limit);
             int count = Integer.parseInt(cost);
             ResourceLocation resource = ResourceLocation.tryParse(item);
-            if (empty < 1 || !Double.isFinite(max) || max < 1 || max > 40
+            if (empty < 1 || !Config.validCruiseSpeed(max) || !Config.validCruiseSpeed(maxPhysics)
                 || dwell < 1 || dwell > Config.MAX_STATION_STOP_SECONDS || cap < 0 || count < 1
                 || resource == null || !BuiltInRegistries.ITEM.containsKey(resource)
                 || resource.equals(ResourceLocation.withDefaultNamespace("air"))) {
                 message(label("invalid_values"));
                 return;
             }
-            var next = new Config.Settings(empty, max, dwell, cap, resource, count, generationDraft(),
+            var next = new Config.Settings(empty, max, maxPhysics, dwell, cap, resource, count, generationDraft(),
                 Config.stationMode(), !Config.allowStandardStationDisassembly());
             Minecraft minecraft = game();
             var server = minecraft.getSingleplayerServer();

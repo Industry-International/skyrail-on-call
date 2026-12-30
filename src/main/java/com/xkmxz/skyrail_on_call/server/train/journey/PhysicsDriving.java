@@ -95,7 +95,7 @@ public final class PhysicsDriving {
             var key = Component.keybind("key.skyrail_on_call.cruise");
             player.displayClientMessage(gear == 0 ? Component.translatable("skyrail_on_call.cruise.manual", key)
                 : Component.translatable("skyrail_on_call.cruise.active", gear,
-                    Math.round(Config.maxCruiseSpeed() * gear / GEARS * 10) / 10.0, key), true);
+                    Math.round(cruiseTarget(gear) * 10) / 10.0, key), true);
         }
     }
 
@@ -211,7 +211,7 @@ public final class PhysicsDriving {
         int strength = drive == 0 ? 0 : FULL;
         if (session.gear > 0) {
             drive = session.stations.reverse ? -1 : 1;
-            double limit = Config.maxCruiseSpeed() * session.gear / GEARS;
+            double limit = cruiseTarget(session.gear);
             var bogey = session.bogeys.stream().max(java.util.Comparator.comparingInt(candidate -> {
                 var pos = candidate.getBlockPos();
                 return driveProjection(session, pos);
@@ -228,6 +228,10 @@ public final class PhysicsDriving {
         float rpm = braking || speedPerRpm <= 0 ? 0 : (float) Math.min(256, target / speedPerRpm);
         int brake = braking ? FULL : drive == 0 ? COAST_BRAKE : 0;
         session.apply(drive, braking ? 0 : strength, brake, steer, rpm);
+    }
+
+    private static double cruiseTarget(int gear) {
+        return Config.maxPhysicsCruiseSpeed() * gear / GEARS;
     }
 
     private static double manualSpeedLimit(List<PhysicsBogeyBlockEntity> bogeys) {
