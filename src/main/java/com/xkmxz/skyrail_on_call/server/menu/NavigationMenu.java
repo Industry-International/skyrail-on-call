@@ -723,8 +723,11 @@ public final class NavigationMenu extends AbstractContainerMenu {
             }
         }
         if (feedback != null) next.putString("Feedback", encode(feedback, player));
-        else if (mode == Mode.SIGN && source == null && !showTrip)
-            next.putString("Feedback", encode(Component.translatable("skyrail_on_call.unbound"), player));
+        else if (mode == Mode.SIGN && !showTrip) {
+            var binding = source == null ? Component.translatable("skyrail_on_call.unbound")
+                : Component.translatable("skyrail_on_call.bound", source.track().toShortString());
+            next.putString("Feedback", encode(binding, player));
+        }
         if (target != null && !showTrip) {
             next.putLong("Target", target.pos().asLong());
             if (exact) next.put("Selected", NavigationStations.position(selectedStation));

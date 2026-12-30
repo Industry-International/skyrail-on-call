@@ -47,6 +47,7 @@ import org.slf4j.Logger;
 
 public final class TemporaryTrains {
     public static final int MAX_SPAWN_RADIUS = 16;
+    private static final int CALL_STOP_SEARCH_RADIUS = 8;
     private static final Logger LOGGER = LogUtils.getLogger();
 
     public record LocatedTrain(Train train, BlockPos pos, double distanceSquared) {
@@ -168,7 +169,7 @@ public final class TemporaryTrains {
             return new CallResult(CallDispatch.queue(level, caller, station, track, formation, series), null);
         }
         String failure = "no_platform_track";
-        for (BlockPos candidate : nearbyTracks(level, Vec3.atCenterOf(signPos), 8)) {
+        for (BlockPos candidate : nearbyCallTracks(level, signPos)) {
             if (!isCallStop(level, candidate)) continue;
             String result = CallDispatch.queue(level, caller, station, candidate, formation, series);
             if (accepted(result)) return new CallResult(result, candidate);
@@ -180,6 +181,17 @@ public final class TemporaryTrains {
             }
         }
         return new CallResult(failure, null);
+    }
+
+    @javax.annotation.Nullable
+    public static BlockPos nearestCallStop(ServerLevel level, BlockPos signPos) {
+        return nearbyCallTracks(level, signPos).stream()
+            .filter(candidate -> isCallStop(level, candidate))
+            .findFirst().orElse(null);
+    }
+
+    private static List<BlockPos> nearbyCallTracks(ServerLevel level, BlockPos signPos) {
+        return nearbyTracks(level, Vec3.atCenterOf(signPos), CALL_STOP_SEARCH_RADIUS);
     }
 
     private static List<BlockPos> nearbyTracks(ServerLevel level, Vec3 center, int radius) {

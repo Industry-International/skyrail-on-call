@@ -21,12 +21,19 @@ import net.minecraft.world.item.component.CustomData;
 public final class CallSignActions {
     public static final int MAX_BIND_DISTANCE = 16;
 
-    public static void assignPlacementName(ServerLevel level, CallSignEntity sign, @Nullable Player placer) {
+    public static void initializePlacement(ServerLevel level, CallSignEntity sign, @Nullable Player placer) {
+        // BlockItem applies the manual track selection before the block's setPlacedBy callback.
         if (sign.track() != null) {
             CallStopNames.assignedName(level, sign.track());
             return;
         }
         if (placer != null) sign.claimName(placer.getUUID());
+        BlockPos track = TemporaryTrains.nearestCallStop(level, sign.getBlockPos());
+        if (track != null) {
+            bindSelection(sign, placer, track);
+            CallStopNames.assignedName(level, track, sign.localName());
+            return;
+        }
         if (sign.localName() == null) {
             var name = CallStopNames.randomName();
             if (name != null) sign.setLocalName(name);
@@ -112,7 +119,7 @@ public final class CallSignActions {
         return null;
     }
 
-    public static void bindSelection(CallSignEntity sign, Player player, BlockPos track) {
+    public static void bindSelection(CallSignEntity sign, @Nullable Player player, BlockPos track) {
         sign.bind(track);
         if (player != null) {
             player.displayClientMessage(Component.translatable("skyrail_on_call.bound", track.toShortString()), true);
