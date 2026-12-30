@@ -23,9 +23,11 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
     private static final int PAGE_BUTTON_Y = 159;
     private static final int FIRST_ACTION_Y = 186;
     private static final int SECOND_ACTION_Y = 208;
+    private static final int JOURNEY_ACTION_Y = 230;
     private static final int ACTION_AREA_TOP = 181;
-    private static final int NAVIGATION_BUTTON_WIDTH = 56;
-    private static final int STATUS_Y = 235;
+    private static final int ACTION_BUTTON_WIDTH = 83;
+    private static final int NAVIGATION_BUTTON_WIDTH = 116;
+    private static final int STATUS_Y = 257;
 
     private record Control(MetalButton button, BooleanSupplier visible, BooleanSupplier active) {}
     private final List<Control> controls = new ArrayList<>();
@@ -37,7 +39,7 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
     ClaimManagementScreen(ClaimMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         imageWidth = 308;
-        imageHeight = 250;
+        imageHeight = 272;
     }
 
     @Override
@@ -70,13 +72,13 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
             () -> menu.view() == ClaimMenu.View.LIST, this::hasTrain);
         control("delete", 216, FIRST_ACTION_Y, 84, RED, () -> send(ClaimMenu.DELETE),
             () -> menu.view() == ClaimMenu.View.LIST, this::hasTrain);
-        control("remote_call", 129, SECOND_ACTION_Y, 83, AMBER, () -> send(ClaimMenu.REMOTE_CALL),
+        control("remote_call", 129, SECOND_ACTION_Y, ACTION_BUTTON_WIDTH, AMBER, () -> send(ClaimMenu.REMOTE_CALL),
+            this::claimedList, this::hasTrain);
+        control("emergency_stop", 216, SECOND_ACTION_Y, ACTION_BUTTON_WIDTH, RED, () -> send(ClaimMenu.EMERGENCY_STOP),
             this::claimedList, this::hasTrain);
         control("navigation", 8, SECOND_ACTION_Y, NAVIGATION_BUTTON_WIDTH, AMBER, () -> send(ClaimMenu.NAVIGATION),
             () -> menu.isAdmin() ? claimedList() : browsing(), () -> true);
-        control("emergency_stop", 216, SECOND_ACTION_Y, 84, RED, () -> send(ClaimMenu.EMERGENCY_STOP),
-            this::claimedList, this::hasTrain);
-        control("view_journey", 68, SECOND_ACTION_Y, NAVIGATION_BUTTON_WIDTH, AMBER, () -> send(ClaimMenu.VIEW_JOURNEY),
+        control("view_journey", 8, JOURNEY_ACTION_Y, ACTION_BUTTON_WIDTH, AMBER, () -> send(ClaimMenu.VIEW_JOURNEY),
             () -> claimedList() && menu.hasRemoteJourney(), () -> true);
         control("pay", 216, FIRST_ACTION_Y, 84, AMBER, () -> send(ClaimMenu.PAY),
             () -> menu.view() == ClaimMenu.View.NEARBY, this::hasTrain);

@@ -21,12 +21,17 @@ public final class CallStopNames extends SavedData {
 
     @Nullable
     public static StationName assignedName(ServerLevel level, BlockPos track) {
+        return assignedName(level, track, null);
+    }
+
+    @Nullable
+    static StationName assignedName(ServerLevel level, BlockPos track, @Nullable StationName preferred) {
         CallStopNames data = get(level);
         StationName saved = data.names.get(track);
         if (saved != null) {
             return saved;
         }
-        StationName name = randomName();
+        StationName name = preferred == null ? randomName() : preferred;
         if (name != null) data.put(track, name);
         return name;
     }

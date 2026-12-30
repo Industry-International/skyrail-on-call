@@ -158,24 +158,28 @@ public final class TemporaryTrains {
         return null;
     }
 
-    public static String call(ServerLevel level, ServerPlayer caller, BlockPos signPos, BlockPos track) {
+    public record CallResult(String status, BlockPos automaticTrack) {}
+
+    public static CallResult call(ServerLevel level, ServerPlayer caller, BlockPos signPos, BlockPos track) {
         TrainSeries series = TrainTemplates.selected();
         List<TrainTemplate> formation = series == null ? List.of() : series.sample();
         GlobalPos station = GlobalPos.of(level.dimension(), signPos);
         if (track != null) {
-            return CallDispatch.queue(level, caller, station, track, formation, series);
+            return new CallResult(CallDispatch.queue(level, caller, station, track, formation, series), null);
         }
         String failure = "no_platform_track";
         for (BlockPos candidate : nearbyTracks(level, Vec3.atCenterOf(signPos), 8)) {
+            if (!isCallStop(level, candidate)) continue;
             String result = CallDispatch.queue(level, caller, station, candidate, formation, series);
-            if (accepted(result) || "call_busy".equals(result) || "already_called".equals(result)) {
-                return result;
+            if (accepted(result)) return new CallResult(result, candidate);
+            if ("call_busy".equals(result) || "already_called".equals(result)) {
+                return new CallResult(result, null);
             }
             if (!"invalid_track".equals(result)) {
                 failure = result;
             }
         }
-        return failure;
+        return new CallResult(failure, null);
     }
 
     private static List<BlockPos> nearbyTracks(ServerLevel level, Vec3 center, int radius) {

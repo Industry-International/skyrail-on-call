@@ -67,9 +67,21 @@ public final class CallSignActions {
         String result = "too_far";
         if (caller.canInteractWithBlock(pos, 0) && pos.closerToCenterThan(caller.getEyePosition(), 6)) {
             result = server.getBlockEntity(pos) instanceof CallSignEntity sign
-                ? TemporaryTrains.call(server, caller, pos, sign.track()) : "unbound";
+                ? call(caller, sign) : "unbound";
         }
         caller.displayClientMessage(Component.translatable("skyrail_on_call." + result), true);
+    }
+
+    public static String call(ServerPlayer caller, CallSignEntity sign) {
+        var level = caller.serverLevel();
+        var result = TemporaryTrains.call(level, caller, sign.getBlockPos(), sign.track());
+        BlockPos selected = result.automaticTrack();
+        if (selected != null) {
+            sign.bind(selected);
+            CallStopNames.assignedName(level, selected, sign.localName());
+            NavigationStations.get(caller).discover(caller, sign);
+        }
+        return result.status();
     }
 
     public static boolean selectTrack(ServerLevel level, Player player, ItemStack stack, BlockPos track) {

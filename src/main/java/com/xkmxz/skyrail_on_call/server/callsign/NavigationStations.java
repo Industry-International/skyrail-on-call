@@ -42,7 +42,10 @@ public final class NavigationStations extends SavedData {
         if (sign.track() == null) return null;
         var key = GlobalPos.of(player.serverLevel().dimension(), sign.getBlockPos());
         var old = stations.get(key);
-        var station = new Station(key, sign.track(), old == null ? player.getUUID() : old.owner());
+        var nameOwner = sign.nameOwner();
+        var station = new Station(key, sign.track(), old == null
+            ? nameOwner == null ? player.getUUID() : nameOwner
+            : old.owner());
         if (!station.equals(stations.put(key, station))) setDirty();
         if (discoveries.computeIfAbsent(player.getUUID(), id -> new HashSet<>()).add(key)) setDirty();
         station.name(player);

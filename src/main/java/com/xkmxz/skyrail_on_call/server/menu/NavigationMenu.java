@@ -219,7 +219,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 if (mode != Mode.SIGN) return;
                 displayedTrip = null;
                 var sign = (CallSignEntity) player.serverLevel().getBlockEntity(origin.pos());
-                feedback = call(player, sign.track());
+                feedback = Component.translatable("skyrail_on_call." + CallSignActions.call(player, sign));
             }
             case PREVIEW_STATION, PREVIEW_COORDINATES -> {
                 displayedTrip = null;
@@ -570,11 +570,6 @@ public final class NavigationMenu extends AbstractContainerMenu {
         }
     }
 
-    private Component call(ServerPlayer player, BlockPos track) {
-        return Component.translatable("skyrail_on_call."
-            + TemporaryTrains.call(player.serverLevel(), player, origin.pos(), track));
-    }
-
     private NavigationTrips.Plan plan(ServerPlayer player, NavigationStations.Station source, Train train) {
         if (mode == Mode.SIGN) {
             callPlan = source == null || !origin.dimension().equals(target.dimension()) || source.track().equals(target.pos())
@@ -605,6 +600,10 @@ public final class NavigationMenu extends AbstractContainerMenu {
         var next = new CompoundTag();
         var data = NavigationStations.get(player);
         var source = origin == null ? null : data.get(player, origin);
+        if (source == null && mode == Mode.SIGN && stillValid(player)
+            && player.serverLevel().getBlockEntity(origin.pos()) instanceof CallSignEntity sign && sign.track() != null) {
+            source = data.discover(player, sign);
+        }
         var trip = trip(player);
         boolean showTrip = trip != null && (trip == inspectedTrip || trip.active() || trip == displayedTrip || target == null && feedback == null && displayedTrip == null);
         if (showTrip && trip != inspectedTrip && trip != displayedTrip) {
