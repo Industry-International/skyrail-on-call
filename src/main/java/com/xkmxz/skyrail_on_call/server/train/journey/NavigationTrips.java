@@ -148,9 +148,7 @@ public final class NavigationTrips {
             candidates = RegistryTrainControls.nearbyTargets(train, target.dimension(), point, false);
         }
         double[] span = {0};
-        if (!rearCab) {
-            train.forEachTravellingPointBackwards((wheel, spacing) -> span[0] += spacing);
-        }
+        train.forEachTravellingPointBackwards((wheel, spacing) -> span[0] += spacing);
         Plan best = null;
         for (var station : candidates) {
             if (!bound && station.location.distanceToSqr(point) > (exact ? 0.26 : 1024)) break;
@@ -160,9 +158,22 @@ public final class NavigationTrips {
                     new long[0], station, parkedEnd);
             }
             Plan forward = planFromEnd(train, station, station, true, 1);
-            var reverseStop = span[0] > 0 ? station.offsetAlongTrack(span[0]) : station;
+            var reverseStop = !rearCab && span[0] > 0 ? station.offsetAlongTrack(span[0]) : station;
             Plan backward = reverseStop == null ? null : planFromEnd(train, station, reverseStop, false, rearCab ? -1 : 1);
             Plan candidate = shorter(forward, backward);
+            if (exact && rearCab && Math.abs(train.speed) <= 0.01 && span[0] > 0
+                && station.location.distanceToSqr(front.getPosition(train.graph)) <= Math.pow(span[0] + 1, 2)) {
+                // 站点在车身下方时，让行进端越过站点一个轮距跨度，另一端正好停在站点。
+                var beyond = station.offsetAlongTrack(span[0]);
+                if (beyond != null) {
+                    for (int direction : new int[]{1, -1}) {
+                        var adjustment = planFromEnd(train, station, beyond, direction > 0, -direction);
+                        if (adjustment != null && Math.abs(adjustment.path.distance) <= span[0]) {
+                            candidate = shorter(candidate, adjustment);
+                        }
+                    }
+                }
+            }
             if (!bound && candidate != null) return candidate;
             best = shorter(best, candidate);
         }
