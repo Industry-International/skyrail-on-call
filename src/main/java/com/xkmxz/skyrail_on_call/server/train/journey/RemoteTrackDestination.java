@@ -67,6 +67,9 @@ public final class RemoteTrackDestination extends GlobalStation {
         train.navigation.search(Double.MAX_VALUE, Double.MAX_VALUE, forward, stations,
             (distance, cost, reachedVia, entry, station) -> {
                 if (station != this) return false;
+                // Create probes a new edge before recording its predecessor. Accept the
+                // target now and reconstruct the path when the edge leaves the queue.
+                if (entry.getSecond() != initialEdge && !reachedVia.containsKey(entry.getSecond())) return true;
                 var branches = new ArrayList<Couple<TrackNode>>();
                 var nodes = entry.getFirst();
                 for (var current = entry.getSecond(); current != initialEdge; ) {

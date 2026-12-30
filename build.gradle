@@ -109,9 +109,16 @@ def extractNestedCompileLibraries = tasks.register('extractNestedCompileLibrarie
 dependencies {
     def tongda = 'com.github.Hello-LuckyHuang:tongdarailway-1.1.6+mc21.1:v1.1.6-NeoForge@jar'
     def tongdaJar = providers.gradleProperty('tongdaJar')
+    def skyExplorerTongda = files('libs/tongdarailway-1.1.6-mc21.1-skyexplorer.7.jar')
     compileOnly tongda
-    compileOnly files('libs/tongdarailway-1.1.6-mc21.1-skyexplorer.7.jar')
-    runtimeOnly(tongdaJar.present ? files(tongdaJar) : tongda)
+    compileOnly skyExplorerTongda
+    if (tongdaJar.present) {
+        runtimeOnly files(tongdaJar)
+    } else {
+        runtimeOnly tongda
+        configurations.devClientRuntimeClasspath.exclude group: 'com.github.Hello-LuckyHuang', module: 'tongdarailway-1.1.6+mc21.1'
+        devClientRuntimeOnly skyExplorerTongda
+    }
 
     def createMod = 'maven.modrinth:create:UjX6dr61' // 6.0.10
     implementation createMod
