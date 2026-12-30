@@ -40,6 +40,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private List<List<Vec3>> sampledTracks = List.of();
     private List<List<Vec3>> sampledRoute = List.of();
     private long[] routeCurves = new long[0];
+    private RouteEnds routeEnds;
     private double trackTolerance;
     private double routeTolerance;
 
@@ -634,11 +635,16 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             visible.remove("Pickup");
             visible.remove("Selected");
             visible.remove("Target");
-            visible.remove("Parking");
+            boolean preview = !mapDirty && samePreview(appliedRoute, state);
+            if (!preview) {
+                visible.remove("Parking");
+                visible.remove("RouteCurves");
+            }
             if (pickupCandidate != null) visible.put("Pickup", pickupCandidate);
-            if (destinationCandidate != null) visible.put("Selected", destinationCandidate);
-            else if (mapCoordinates != null) visible.putLong("Target", mapCoordinates.asLong());
-            if (mapDirty || appliedRoute == null || !samePreview(appliedRoute, state)) visible.remove("RouteCurves");
+            if (destinationCandidate != null) {
+                visible.put("Selected", destinationCandidate);
+                if (preview) visible.putLong("Target", state.getLong("Target"));
+            } else if (mapCoordinates != null) visible.putLong("Target", mapCoordinates.asLong());
             return visible;
         }
         if (state.contains("Phase") || !state.contains("Target")) return state;
@@ -707,9 +713,9 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         if (!state.contains("Center")) return;
         var center = BlockPos.of(state.getLong("Center"));
         double minX = center.getX(), maxX = minX, minZ = center.getZ(), maxZ = minZ;
-        var route = TrackGeometry.decode(state.getLongArray("RouteCurves"));
-        for (var curve : route) {
-            for (var point : List.of(curve.start(), curve.control1(), curve.control2(), curve.end())) {
+        var route = sampleRoute(state.getLongArray("RouteCurves"), routeEnds(state), 0.1);
+        for (var path : route) {
+            for (var point : path) {
                 minX = Math.min(minX, point.x);
                 maxX = Math.max(maxX, point.x);
                 minZ = Math.min(minZ, point.z);
@@ -1076,7 +1082,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                 : same(station, origin) ? 0xFF9BC8AB : station.getBoolean("Available") ? 0xFFF0EAD7 : 0xFF8E9186);
         }
         if (state.contains("Target") && !state.contains("Selected")) {
-            marker(g, BlockPos.of(state.getLong(state.contains("Parking") ? "Parking" : "Target")), destination(state), GOLD);
+            marker(g, routeTarget(state), destination(state), GOLD);
         }
         if (state.contains("Vehicle")) {
             var point = BlockPos.of(state.getLong("Vehicle"));
@@ -1140,13 +1146,11 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             trackTolerance = tolerance;
         }
         var geometry = state.getLongArray("RouteCurves");
-        if (routeTolerance != tolerance || !Arrays.equals(routeCurves, geometry)) {
+        var ends = routeEnds(state);
+        if (routeTolerance != tolerance || !ends.equals(routeEnds) || !Arrays.equals(routeCurves, geometry)) {
             routeCurves = geometry;
-            sampledRoute = sample(TrackGeometry.decode(geometry), tolerance);
-            if (menu.mode == NavigationMenu.Mode.SIGN && state.contains("Center") && state.contains("Target")) {
-                trimToStation(sampledRoute, BlockPos.of(state.getLong("Center")), true);
-                trimToStation(sampledRoute, BlockPos.of(state.getLong("Target")), false);
-            }
+            routeEnds = ends;
+            sampledRoute = sampleRoute(geometry, ends, tolerance);
             routeTolerance = tolerance;
         }
         g.flush();
@@ -1161,6 +1165,32 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             : state.contains("Remaining") ? progress(state) : 0;
         if (fraction > 0) drawCompleted(g, buffer, fraction);
         g.flush();
+    }
+
+    private record RouteEnds(BlockPos start, BlockPos end) {}
+
+    private static BlockPos routeTarget(CompoundTag state) {
+        boolean useParking = !state.getBoolean("Approach") && !state.contains("Selected") && state.contains("Parking");
+        return BlockPos.of(state.getLong(useParking ? "Parking" : "Target"));
+    }
+
+    private RouteEnds routeEnds(CompoundTag state) {
+        if (state.getBoolean("Approach")) {
+            // 行驶时保留路线记录的出发位置，避免已行驶部分跟着列车消失。
+            var start = !state.contains("Phase") && state.contains("Vehicle")
+                ? BlockPos.of(state.getLong("Vehicle")) : null;
+            return new RouteEnds(start, BlockPos.of(state.getLong("PickupTrack")));
+        }
+        String origin = menu.mode == NavigationMenu.Mode.SIGN ? "Center" : "PickupTrack";
+        return new RouteEnds(state.contains(origin) ? BlockPos.of(state.getLong(origin)) : null,
+            state.contains("Target") ? routeTarget(state) : null);
+    }
+
+    private static List<List<Vec3>> sampleRoute(long[] geometry, RouteEnds ends, double tolerance) {
+        var paths = sample(TrackGeometry.decode(geometry), tolerance);
+        if (ends.start() != null) trimToStation(paths, ends.start(), true);
+        if (ends.end() != null) trimToStation(paths, ends.end(), false);
+        return paths;
     }
 
     private static void trimToStation(List<List<Vec3>> paths, BlockPos station, boolean start) {

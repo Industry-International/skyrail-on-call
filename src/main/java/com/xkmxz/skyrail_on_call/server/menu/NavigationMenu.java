@@ -505,6 +505,9 @@ public final class NavigationMenu extends AbstractContainerMenu {
             var boarding = showTrip ? trip.pickupStation() : pickup;
             if (showTrip && boarding == null && trip.origin != null) boarding = data.get(player, trip.origin);
             if (boarding != null) {
+                if (showTrip ? trip.approachingPickup() : trainSource != Source.NEW) {
+                    next.putBoolean("Approach", true);
+                }
                 next.put("Pickup", NavigationStations.position(boarding.sign()));
                 next.putLong("PickupTrack", boarding.track().asLong());
                 next.putString("PickupName", encode(boarding.name(player), player));

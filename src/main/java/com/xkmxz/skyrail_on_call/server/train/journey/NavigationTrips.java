@@ -71,6 +71,10 @@ public final class NavigationTrips {
 
         public NavigationStations.Station pickupStation() { return pickup; }
 
+        public boolean approachingPickup() {
+            return pickup != null && (phase.equals("pickup") || phase.equals("boarding"));
+        }
+
         public boolean active() {
             return phase.equals("pickup") || phase.equals("preparing") || phase.equals("boarding") || phase.equals("travel");
         }
@@ -320,7 +324,7 @@ public final class NavigationTrips {
             var entry = iterator.next();
             var trip = entry.getValue();
             var player = server.getPlayerList().getPlayer(entry.getKey());
-            if (trip.pickup != null && (trip.phase.equals("pickup") || trip.phase.equals("boarding"))) {
+            if (trip.approachingPickup()) {
                 tickPickup(server, player, trip, now);
                 continue;
             }
