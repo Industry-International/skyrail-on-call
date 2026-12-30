@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.block.entity;
 
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainEditing;
+import javax.annotation.Nonnull;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -58,13 +59,13 @@ public final class TrainEditorEntity extends BlockEntity {
     }
 
     @Override
-    protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+    protected void saveAdditional(@Nonnull CompoundTag tag, @Nonnull HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
         if (session != null) tag.put("Session", session);
     }
 
     @Override
-    protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+    protected void loadAdditional(@Nonnull CompoundTag tag, @Nonnull HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         session = tag.contains("Session", Tag.TAG_COMPOUND) ? tag.getCompound("Session") : null;
     }

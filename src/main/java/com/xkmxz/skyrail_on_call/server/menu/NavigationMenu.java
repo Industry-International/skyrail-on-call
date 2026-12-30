@@ -17,6 +17,7 @@ import java.util.Objects;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import javax.annotation.Nonnull;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.nbt.CompoundTag;
@@ -116,7 +117,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
     void receive(CompoundTag data) { snapshot = data; }
 
     @Override
-    public boolean stillValid(Player player) {
+    public boolean stillValid(@Nonnull Player player) {
         if (!(player instanceof ServerPlayer server)) return true;
         if (mode == Mode.SIGN) return origin != null && origin.dimension().equals(server.serverLevel().dimension())
             && server.canInteractWithBlock(origin.pos(), 0) && origin.pos().closerToCenterThan(server.getEyePosition(), 6)
@@ -128,7 +129,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
     }
 
     @Override
-    public ItemStack quickMoveStack(Player player, int slot) { return ItemStack.EMPTY; }
+    @Nonnull
+    public ItemStack quickMoveStack(@Nonnull Player player, int slot) { return ItemStack.EMPTY; }
 
     void act(ServerPlayer player, NavigationPayload.Request request) {
         if (!stillValid(player)) return;
@@ -220,9 +222,9 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 refreshRegistryPreview(player, Create.RAILWAYS.trains.get(trainId));
             }
             case CALL -> {
-                if (mode != Mode.SIGN) return;
+                if (mode != Mode.SIGN || origin == null
+                    || !(player.serverLevel().getBlockEntity(origin.pos()) instanceof CallSignEntity sign)) return;
                 displayedTrip = null;
-                var sign = (CallSignEntity) player.serverLevel().getBlockEntity(origin.pos());
                 feedback = Component.translatable("skyrail_on_call." + CallSignActions.call(player, sign));
             }
             case PREVIEW_STATION, PREVIEW_COORDINATES -> {

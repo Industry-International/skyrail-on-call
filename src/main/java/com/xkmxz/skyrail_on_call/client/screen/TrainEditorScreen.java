@@ -6,6 +6,7 @@ import com.xkmxz.skyrail_on_call.client.TrainCollectorOutline;
 import com.xkmxz.skyrail_on_call.server.menu.TrainEditorMenu;
 import com.xkmxz.skyrail_on_call.server.menu.TrainEditorPayload;
 import java.util.UUID;
+import javax.annotation.Nonnull;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.BlockPos;
@@ -391,6 +392,6 @@ final class TrainEditorScreen extends AbstractContainerScreen<TrainEditorMenu> {
     }
 
     @Override
-    protected void renderBg(GuiGraphics g, float partialTick, int mouseX, int mouseY) {}
+    protected void renderBg(@Nonnull GuiGraphics g, float partialTick, int mouseX, int mouseY) {}
 }
 

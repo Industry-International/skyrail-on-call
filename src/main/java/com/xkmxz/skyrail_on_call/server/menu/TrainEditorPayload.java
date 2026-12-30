@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.server.menu;
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import java.util.Objects;
 import java.util.UUID;
+import javax.annotation.Nonnull;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -34,6 +35,7 @@ public final class TrainEditorPayload {
                 buffer.readVarInt(), buffer.readVarInt(), buffer.readLong(), buffer.readLong()));
 
         @Override
+        @Nonnull
         public Type<Action> type() {
             return TYPE;
         }
@@ -51,6 +53,7 @@ public final class TrainEditorPayload {
             buffer -> new State(buffer.readVarInt(), buffer.readBoolean(), Objects.requireNonNull(buffer.readNbt())));
 
         @Override
+        @Nonnull
         public Type<State> type() {
             return TYPE;
         }

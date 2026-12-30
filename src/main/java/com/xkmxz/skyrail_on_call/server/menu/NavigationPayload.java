@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.menu;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import java.util.Objects;
+import javax.annotation.Nonnull;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
@@ -27,7 +28,7 @@ public final class NavigationPayload {
             buffer -> new Request(buffer.readVarInt(), buffer.readEnum(NavigationMenu.Action.class),
                 Objects.requireNonNull(buffer.readNbt())));
 
-        @Override public Type<Request> type() { return TYPE; }
+        @Override @Nonnull public Type<Request> type() { return TYPE; }
     }
 
     public record State(int menu, CompoundTag data) implements CustomPacketPayload {
@@ -39,7 +40,7 @@ public final class NavigationPayload {
             },
             buffer -> new State(buffer.readVarInt(), Objects.requireNonNull(buffer.readNbt())));
 
-        @Override public Type<State> type() { return TYPE; }
+        @Override @Nonnull public Type<State> type() { return TYPE; }
     }
 
     record Delta(int menu, CompoundTag changes, ListTag removed) implements CustomPacketPayload {
@@ -53,7 +54,7 @@ public final class NavigationPayload {
             buffer -> new Delta(buffer.readVarInt(), Objects.requireNonNull(buffer.readNbt()),
                 (ListTag) Objects.requireNonNull(buffer.readNbt(NbtAccounter.create(65536)))));
 
-        @Override public Type<Delta> type() { return TYPE; }
+        @Override @Nonnull public Type<Delta> type() { return TYPE; }
 
         static Delta between(int menu, CompoundTag previous, CompoundTag next) {
             var changes = new CompoundTag();

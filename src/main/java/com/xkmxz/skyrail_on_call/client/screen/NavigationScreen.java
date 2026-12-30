@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import javax.annotation.Nonnull;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -471,7 +472,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private EditBox edit(int x, int y, int fieldWidth, int fieldHeight, String key, int max) {
         var field = new EditBox(font, x + 12, y + (fieldHeight - 10) / 2, fieldWidth - 20, 14, caption(key)) {
             @Override
-            public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partial) {
+            public void renderWidget(@Nonnull GuiGraphics g, int mouseX, int mouseY, float partial) {
                 bevel(g, x, y, fieldWidth, fieldHeight, isFocused() ? 0xFF987743 : 0xFF716E5D,
                     0xFFF5EFDD, 0xFFF5EFDD, 1);
                 super.renderWidget(g, mouseX, mouseY, partial);
@@ -508,7 +509,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         }
 
         @Override
-        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partial) {
+        protected void renderWidget(@Nonnull GuiGraphics g, int mouseX, int mouseY, float partial) {
             boolean highlighted = isHoveredOrFocused() && active;
             if (overview()) {
                 if (trainRow >= 0) {
@@ -800,7 +801,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     }
 
     @Override
-    protected void renderBg(GuiGraphics g, float partial, int mouseX, int mouseY) {
+    protected void renderBg(@Nonnull GuiGraphics g, float partial, int mouseX, int mouseY) {
         var state = visibleState();
         if (overview()) {
             renderOverview(g, state);
@@ -1565,7 +1566,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     }
 
     @Override
-    public void render(GuiGraphics g, int x, int y, float partial) {
+    public void render(@Nonnull GuiGraphics g, int x, int y, float partial) {
         renderTransparentBackground(g);
         g.pose().pushPose();
         g.pose().translate(guiX, guiY, 0);

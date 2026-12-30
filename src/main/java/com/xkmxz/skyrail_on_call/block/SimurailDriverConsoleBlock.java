@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.block;
 
 import com.mojang.serialization.MapCodec;
 import com.xkmxz.skyrail_on_call.server.train.journey.PhysicsDriving;
+import javax.annotation.Nonnull;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -34,6 +35,7 @@ final class SimurailDriverConsoleBlock extends HorizontalDirectionalBlock {
     }
 
     @Override
+    @Nonnull
     protected MapCodec<SimurailDriverConsoleBlock> codec() {
         return CODEC;
     }
@@ -49,23 +51,28 @@ final class SimurailDriverConsoleBlock extends HorizontalDirectionalBlock {
     }
 
     @Override
+    @Nonnull
     protected BlockState rotate(BlockState state, Rotation rotation) {
         return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
     }
 
     @Override
+    @Nonnull
     protected BlockState mirror(BlockState state, Mirror mirror) {
         return state.rotate(mirror.getRotation(state.getValue(FACING)));
     }
 
     @Override
-    protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+    @Nonnull
+    protected VoxelShape getShape(@Nonnull BlockState state, @Nonnull BlockGetter level, @Nonnull BlockPos pos,
+                                  @Nonnull CollisionContext context) {
         return state.getValue(FACING).getAxis() == Direction.Axis.Z ? NORTH_SOUTH : EAST_WEST;
     }
 
     @Override
-    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
-                                               BlockHitResult hit) {
+    @Nonnull
+    protected InteractionResult useWithoutItem(@Nonnull BlockState state, @Nonnull Level level, @Nonnull BlockPos pos,
+                                               @Nonnull Player player, @Nonnull BlockHitResult hit) {
         if (level instanceof ServerLevel serverLevel && player instanceof ServerPlayer serverPlayer) {
             var mods = ModList.get();
             String message;

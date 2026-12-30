@@ -129,17 +129,16 @@ final class NavigationMapCache {
         if (scope == null) return null;
         requestVisible(cx, cz, scale, width, height);
         var next = new View(cx, cz, scale, width, height, revision);
-        if (next.equals(view)) return textureId;
+        var image = texture == null ? null : texture.getPixels();
+        if (image != null && next.equals(view)) return textureId;
         if (tiles.values().stream().noneMatch(tile -> tile.pixels != null)) return null;
-        if (texture != null && (texture.getPixels().getWidth() != width || texture.getPixels().getHeight() != height)) {
-            minecraft.getTextureManager().release(textureId);
-            texture = null;
-        }
-        if (texture == null) {
-            texture = new DynamicTexture(new NativeImage(width, height, false));
+        if (image == null || image.getWidth() != width || image.getHeight() != height) {
+            if (texture != null) minecraft.getTextureManager().release(textureId);
+            view = null;
+            image = new NativeImage(width, height, false);
+            texture = new DynamicTexture(image);
             textureId = minecraft.getTextureManager().register("skyrail_navigation_map", texture);
         }
-        var image = texture.getPixels();
         for (int y = 0; y < height; y += 2) {
             int bz = (int) Math.floor(cz + (y + 1 - height / 2d) / scale);
             for (int x = 0; x < width; x += 2) {

@@ -100,7 +100,7 @@ public final class TrainSettingsMenu extends AbstractContainerMenu {
     }
 
     @Override
-    public boolean clickMenuButton(Player player, int action) {
+    public boolean clickMenuButton(@Nonnull Player player, int action) {
         return hasNavigation() && action == 0 && player instanceof ServerPlayer server && stillValid(server)
             && NavigationMenu.open(server, NavigationMenu.Mode.ONBOARD, null, train);
     }

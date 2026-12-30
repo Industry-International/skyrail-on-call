@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.train.journey;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import java.util.function.Consumer;
+import javax.annotation.Nonnull;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -40,6 +41,7 @@ public record PhysicsDrivePayload(int session, int action) implements CustomPack
             ByteBufCodecs.VAR_INT, State::session, ByteBufCodecs.VAR_INT, State::gear, State::new);
 
         @Override
+        @Nonnull
         public Type<State> type() {
             return TYPE;
         }
@@ -61,6 +63,7 @@ public record PhysicsDrivePayload(int session, int action) implements CustomPack
     }
 
     @Override
+    @Nonnull
     public Type<PhysicsDrivePayload> type() {
         return TYPE;
     }

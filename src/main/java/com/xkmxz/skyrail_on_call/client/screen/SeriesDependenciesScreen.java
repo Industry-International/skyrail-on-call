@@ -4,6 +4,7 @@ import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+import javax.annotation.Nonnull;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import com.xkmxz.skyrail_on_call.train.template.RequiredMod;
@@ -42,8 +43,8 @@ final class SeriesDependenciesScreen extends ConfigScreen {
                     ? Component.literal(block.getNamespace()) : label("dependency_inferred", block.getNamespace()),
                 0xFFFF9184, null));
         }
-        status = !blocks.isEmpty() ? label("missing_block_count", blocks.size()) : label(blocks.isEmpty() && installed == mods.size() ? "dependencies_ready" : "dependencies_unavailable",
-            installed, mods.size());
+        status = !blocks.isEmpty() ? label("missing_block_count", blocks.size())
+            : label(installed == mods.size() ? "dependencies_ready" : "dependencies_unavailable", installed, mods.size());
     }
 
     private static final int PAGE_SIZE = 5;
@@ -80,7 +81,7 @@ final class SeriesDependenciesScreen extends ConfigScreen {
     public void onClose() { minecraft.setScreen(parent); }
 
     @Override
-    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    public void renderBackground(@Nonnull GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         configFrame(g);
         drawNavigation(g, parent instanceof ModConfigScreen config ? config.section() : "assets");
         text(g, font, label("title"), 10, 7, 250, INK);

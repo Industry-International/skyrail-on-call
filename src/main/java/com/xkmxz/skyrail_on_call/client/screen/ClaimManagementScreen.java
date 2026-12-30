@@ -289,7 +289,7 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
         }
 
         @Override
-        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        protected void renderWidget(@Nonnull GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             int x = getX();
             int y = getY();
             boolean selected = menu.selectedRow() == row;

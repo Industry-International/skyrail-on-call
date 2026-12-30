@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import javax.annotation.Nonnull;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.HolderLookup;
@@ -107,7 +108,8 @@ public final class NavigationStations extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag root, HolderLookup.Provider registries) {
+    @Nonnull
+    public CompoundTag save(@Nonnull CompoundTag root, @Nonnull HolderLookup.Provider registries) {
         var saved = new ListTag();
         stations.forEach((pos, station) -> {
             var tag = position(pos);

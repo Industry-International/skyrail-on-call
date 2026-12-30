@@ -5,6 +5,7 @@ import com.xkmxz.skyrail_on_call.item.TrainExpansionToolItem;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainEditing;
 import java.util.Objects;
 import java.util.UUID;
+import javax.annotation.Nonnull;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -71,7 +72,7 @@ public final class TrainEditorMenu extends AbstractContainerMenu {
     }
 
     @Override
-    public boolean stillValid(Player player) {
+    public boolean stillValid(@Nonnull Player player) {
         return editor == null || !player.isSpectator() && editor.getLevel() == player.level()
             && player.level().hasChunkAt(editor.getBlockPos())
             && player.level().getBlockEntity(editor.getBlockPos()) == editor
@@ -175,7 +176,8 @@ public final class TrainEditorMenu extends AbstractContainerMenu {
     }
 
     @Override
-    public ItemStack quickMoveStack(Player player, int index) {
+    @Nonnull
+    public ItemStack quickMoveStack(@Nonnull Player player, int index) {
         return ItemStack.EMPTY;
     }
 }

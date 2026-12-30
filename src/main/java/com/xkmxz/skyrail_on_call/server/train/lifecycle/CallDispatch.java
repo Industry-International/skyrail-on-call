@@ -142,6 +142,7 @@ final class CallDispatch {
         }
         if (series == null && call.reuseTarget != null) {
             var player = call.level.getServer().getPlayerList().getPlayer(call.caller);
+            if (player == null) return "nav.no_route";
             var fallback = TemporaryTrains.previewNavigation(player, call.stop, call.reuseTarget);
             if (fallback == null) return "nav.no_route";
             formation = fallback.formation();

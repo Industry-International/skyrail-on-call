@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import java.util.function.Consumer;
+import javax.annotation.Nonnull;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.narration.NarratedElementType;
@@ -94,6 +95,7 @@ final class LdlibNavigationSearch implements NavigationSearch {
     }
 
     @Override
+    @Nonnull
     public NarrationPriority narrationPriority() {
         return focused ? NarrationPriority.FOCUSED : NarrationPriority.NONE;
     }
@@ -104,7 +106,7 @@ final class LdlibNavigationSearch implements NavigationSearch {
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partial) {
+    public void render(@Nonnull GuiGraphics graphics, int mouseX, int mouseY, float partial) {
         ui.getWidget().render(graphics, mouseX, mouseY, partial);
     }
 
