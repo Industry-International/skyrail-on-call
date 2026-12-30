@@ -869,7 +869,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         panel(g, 20, 537, 297, 103);
         panel(g, 329, 537, 515, 103);
         label(g, caption(journey ? "journey_progress" : generation ? "generation_point" : "boarding_station"), 35, 549, 14, 267, GOLD);
-        Component progressText = "pickup".equals(state.getString("Phase")) ? caption("heading_to", boarding) : feedback(state);
+        Component progressText = !state.contains("Passing") && "pickup".equals(state.getString("Phase")) ? caption("heading_to", boarding) : feedback(state);
         label(g, journey ? progressText : boarding, 35, 574, 17, 267, TEXT);
         label(g, caption("destination_station"), 345, 549, 14, 479, GOLD);
         Component target = selecting() && mapCoordinates != null ? Component.literal(mapCoordinates.toShortString())
@@ -1122,6 +1122,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private Component feedback(CompoundTag state) {
         return localFeedback != null && !state.contains("Phase") ? localFeedback
             : state.getInt("QueuePosition") > 0 ? caption("queued", state.getInt("QueuePosition"))
+            : state.contains("Passing") ? caption(state.getString("Passing"))
             : state.getBoolean("TrafficWait") ? caption("traffic_wait")
             : state.contains("Failure") ? component(state, "Failure")
             : state.contains("Phase") ? caption(state.getString("Phase")) : component(state, "Feedback");

@@ -1,4 +1,6 @@
 {
+  "skyrail_on_call.nav.retreat": "正在倒车进入会车线",
+  "skyrail_on_call.nav.passing_wait": "已停稳，等待对向列车通过",
   "skyrail_on_call.call_queued": "已加入叫车队列，线路空闲后自动发车。",
   "skyrail_on_call.nav.queued": "正在排队叫车，当前第 %s 位",
   "skyrail_on_call.nav.traffic_wait": "正在等待前方线路空闲",

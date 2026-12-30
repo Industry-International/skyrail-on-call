@@ -62,6 +62,21 @@ public final class NavigationTrips {
         private UUID claimant;
         private boolean wasPaused;
         private boolean remoteCall;
+        PassingMove passing;
+
+        public String passingStatus() {
+            if (passing == null) return "";
+            return passing.parked ? "passing_wait" : "retreat";
+        }
+
+        private boolean followingPlan(Train current) {
+            if (current == null) return false;
+            if (passing == null) return current.navigation.destination == plan.destination;
+            if (current.invalid || current.derailed || CallJourney.hasDriver(current)
+                || !plan.destination.isOn(current.graph) || !passing.retreat.destination.isOn(current.graph)) return false;
+            return passing.parked ? current.navigation.destination == null && Math.abs(current.speed) < 0.01
+                : current.navigation.destination == passing.retreat.destination;
+        }
 
         private Trip(GlobalPos origin, GlobalPos target, Component name, UUID train, String phase, long deadline) {
             this.origin = origin;
@@ -196,7 +211,7 @@ public final class NavigationTrips {
         return second == null || Math.abs(first.path.distance) <= Math.abs(second.path.distance) ? first : second;
     }
 
-    private static Plan planFromEnd(Train train, RemoteTrackDestination station, RemoteTrackDestination stop,
+    static Plan planFromEnd(Train train, RemoteTrackDestination station, RemoteTrackDestination stop,
                                     boolean forward, int arrivalEnd) {
         var path = stop.withEdgePoint(() -> stop.findPath(train, forward));
         if (path == null || path.distance == 0) return null;
@@ -284,7 +299,28 @@ public final class NavigationTrips {
         return true;
     }
 
+    static boolean passingPair(Train train, Train other) {
+        var trip = activeTrip(train);
+        return trip != null && trip.passing != null && !trip.passing.parked
+            && trip.passing.peer == other && other.navigation.destination == trip.passing.through;
+    }
+
+    static boolean heldForPassing(Train train) {
+        for (var trip : TRIPS.values()) {
+            if (trip.passing != null && !trip.passing.parked && trip.passing.peer == train
+                && train.navigation.destination == trip.passing.through) return true;
+        }
+        return false;
+    }
+
     private static void release(Train train, Trip trip) {
+        if (trip.passing != null) {
+            if (train != null && train.navigation.destination == trip.passing.retreat.destination) {
+                train.navigation.cancelNavigation();
+                CallJourney.drive(train, 0);
+            }
+            trip.passing = null;
+        }
         if (train == null || trip.pickup == null) return;
         if (train.navigation.destination == trip.plan.destination) {
             train.navigation.cancelNavigation();
@@ -296,7 +332,7 @@ public final class NavigationTrips {
 
     static boolean reroute(Train train, Vec3 blocked) {
         var trip = activeTrip(train);
-        if (trip == null || trip.plan == null || train.derailed || CallJourney.hasDriver(train)
+        if (trip == null || trip.passing != null || heldForPassing(train) || trip.plan == null || train.derailed || CallJourney.hasDriver(train)
             || train.navigation.waitingForSignal != null || train.navigation.destination != trip.plan.destination
             || !trip.plan.destination.isOn(train.graph)) return false;
         var old = trip.plan;
@@ -377,10 +413,12 @@ public final class NavigationTrips {
                 continue;
             }
             var player = server.getPlayerList().getPlayer(entry.getKey());
-            if (trip.train != null && RailTraffic.waiting(Create.RAILWAYS.trains.get(trip.train))
-                && trip.deadline != Long.MAX_VALUE) trip.deadline++;
+            var train = trip.train == null ? null : Create.RAILWAYS.trains.get(trip.train);
+            if (train != null && trip.deadline != Long.MAX_VALUE
+                && (trip.passing != null || heldForPassing(train) || RailTraffic.waiting(train))) trip.deadline++;
             if (trip.approachingPickup()) {
                 tickPickup(server, player, trip, now);
+                if (trip.passing != null) trip.passing.tick(train, trip, now);
                 continue;
             }
             if (player == null && !trip.phase.equals("travel")) {
@@ -388,9 +426,10 @@ public final class NavigationTrips {
                 iterator.remove();
                 continue;
             }
-            var train = trip.train == null ? null : Create.RAILWAYS.trains.get(trip.train);
             if (trip.phase.equals("travel")) {
-                if (train == null || train.navigation.destination != trip.plan.destination) {
+                if (trip.followingPlan(train)) {
+                    if (trip.passing != null) trip.passing.tick(train, trip, now);
+                } else {
                     release(train, trip);
                     finish(player, trip, "interrupted");
                 }
@@ -451,7 +490,7 @@ public final class NavigationTrips {
             : player.getUUID().equals(data.skyrail$claimant()));
         if (!authorized || pickup == null || !pickup.track().equals(trip.pickup.track()) || now > trip.deadline
             || train.invalid || train.derailed || CallJourney.hasDriver(train)
-            || (trip.phase.equals("pickup") ? train.navigation.destination != trip.plan.destination
+            || (trip.phase.equals("pickup") ? !trip.followingPlan(train)
                 : train.navigation.destination != null || Math.abs(train.speed) > 0.05)) {
             release(train, trip);
             finish(player, trip, "interrupted");
@@ -475,6 +514,15 @@ public final class NavigationTrips {
     }
 
     public static void arrived(Train train, RemoteTrackDestination destination) {
+        var active = activeTrip(train);
+        if (active != null && active.passing != null) {
+            var move = active.passing;
+            if (destination == move.retreat.destination && destination.aligns(train, move.retreat.arrivalEnd)) {
+                CallJourney.drive(train, 0);
+                move.parked = true;
+            }
+            return;
+        }
         TRIPS.forEach((id, trip) -> {
             if ((trip.phase.equals("travel") || trip.phase.equals("pickup"))
                 && train.id.equals(trip.train) && trip.plan.destination == destination) {

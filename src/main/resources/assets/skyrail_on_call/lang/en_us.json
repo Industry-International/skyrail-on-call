@@ -1,4 +1,6 @@
 {
+  "skyrail_on_call.nav.retreat": "Reversing into a siding",
+  "skyrail_on_call.nav.passing_wait": "Waiting for the oncoming train to pass",
   "skyrail_on_call.call_queued": "Call queued. Dispatch will start when the track clears.",
   "skyrail_on_call.nav.queued": "Queued for dispatch (position %s)",
   "skyrail_on_call.nav.traffic_wait": "Waiting for the track to clear",

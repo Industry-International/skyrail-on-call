@@ -715,6 +715,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             }
             if (trip.phase.equals("arrived")) next.putDouble("Remaining", 0);
             next.putString("Phase", trip.phase);
+            if (!trip.passingStatus().isEmpty()) next.putString("Passing", trip.passingStatus());
             if (trip.active() && train != null && com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic.waiting(train))
                 next.putBoolean("TrafficWait", true);
             if (trip.failure != null) next.putString("Failure", encode(trip.failure, player));
@@ -725,7 +726,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             next.putString("Destination", encode(trip.name, player));
             next.putLong("Target", trip.target.pos().asLong());
             if (!next.contains("Center")) next.putLong("Center", trip.target.pos().asLong());
-            if ((trip.phase.equals("travel") || trip.phase.equals("pickup")) && train != null) {
+            if (!next.contains("Passing") && (trip.phase.equals("travel") || trip.phase.equals("pickup")) && train != null) {
                 next.putDouble("Remaining", Math.abs(train.navigation.distanceToDestination));
             }
         }

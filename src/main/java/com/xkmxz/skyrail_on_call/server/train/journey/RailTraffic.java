@@ -131,6 +131,11 @@ public final class RailTraffic {
         routes.remove(train);
         forget(train);
         if (plan == null || plan.geometry().length == 0) return;
+        dispatch(train);
+        routes.put(train, decode(plan));
+    }
+
+    private static Route decode(NavigationTrips.Plan plan) {
         var route = new Route(plan.destination().edge.node1.getLocation().getDimension(), plan.destination());
         var points = new ArrayList<Vec3>();
         for (var curve : TrackGeometry.decode(plan.geometry())) {
@@ -138,8 +143,7 @@ public final class RailTraffic {
             curve.sample(0.15, points::add);
             for (int i = 1; i < points.size(); i++) route.add(points.get(i - 1), points.get(i));
         }
-        dispatch(train);
-        routes.put(train, route);
+        return route;
     }
 
     private static boolean valid(Train train, Route route) {
@@ -198,9 +202,18 @@ public final class RailTraffic {
                 var state = dispatches.get(member);
                 state.retryAt = tick + 100L * (1 << Math.min(3, state.attempts++));
             }
+            boolean changed = false;
             for (var member : cycle) {
                 var state = dispatches.get(member);
-                if (state.obstruction != null && NavigationTrips.reroute(member, state.obstruction)) break;
+                if (state.obstruction != null && NavigationTrips.reroute(member, state.obstruction)) {
+                    changed = true;
+                    break;
+                }
+            }
+            if (!changed && cycle.size() == 2) {
+                for (var member : cycle) {
+                    if (PassingMove.begin(member, dispatches.get(member).blocker)) break;
+                }
             }
         }
     }
@@ -210,11 +223,14 @@ public final class RailTraffic {
         return Math.max(0, route.length - Math.abs(train.navigation.distanceToDestination));
     }
 
-    private static double tail(Train train, Route route) {
-        if (route.destination == null) return 0;
+    static double span(Train train) {
         double[] span = {0};
         train.forEachTravellingPointBackwards((wheel, spacing) -> span[0] += spacing);
-        return progress(train, route) - span[0] - 6;
+        return span[0];
+    }
+
+    private static double tail(Train train, Route route) {
+        return route.destination == null ? 0 : progress(train, route) - span(train) - 6;
     }
 
     // Keep a grant once its holder is within braking range. A later passenger
@@ -256,6 +272,7 @@ public final class RailTraffic {
         for (var entry : routes.entrySet()) {
             var other = entry.getKey();
             var peer = entry.getValue();
+            if (NavigationTrips.passingPair(train, other)) continue;
             if (other == train || route.dimension != peer.dimension || !valid(other, peer)) continue;
             var sample = entrance(route, start, peer, tail(other, peer), horizon);
             if (sample == null) {
@@ -323,12 +340,60 @@ public final class RailTraffic {
         return true;
     }
 
+    static boolean onRoute(Train train, Vec3 point) {
+        var route = routes.get(train);
+        return route != null && valid(train, route)
+            && route.conflict(new Sample(point, Vec3.ZERO, 0), progress(train, route)) != null;
+    }
+
+    static boolean clearForRetreat(Train train, Train peer, NavigationTrips.Plan plan) {
+        var route = decode(plan);
+        var through = routes.get(peer);
+        if (through == null || !valid(peer, through) || route.path.isEmpty()) return false;
+        double parkedFrom = route.length - span(train) - 8;
+        var obstacles = bodies(train, route.dimension);
+        for (var sample : route.path) {
+            for (var body : obstacles) if (body.near(sample.point)) return false;
+        }
+        for (var entry : routes.entrySet()) {
+            var other = entry.getKey();
+            var path = entry.getValue();
+            if (other == train || path.dimension != route.dimension || !valid(other, path)) continue;
+            double cleared = tail(other, path);
+            for (var sample : route.path) {
+                if (other == peer && sample.distance < parkedFrom) continue;
+                if (path.conflict(new Sample(sample.point, Vec3.ZERO, 0), cleared) != null) return false;
+            }
+        }
+        return true;
+    }
+
+    static boolean clearedForReturn(Train train, Train peer, NavigationTrips.Plan plan) {
+        var route = decode(plan);
+        var through = routes.get(peer);
+        if (through != null && valid(peer, through)
+            && entrance(route, 0, through, tail(peer, through), route.length) != null) return false;
+        for (var body : bodies(train, route.dimension)) {
+            for (var sample : route.path) {
+                if (body.owner != peer && sample.distance > RESUME_GAP) break;
+                if (body.near(sample.point)) return false;
+            }
+        }
+        return true;
+    }
+
     public static void limitNavigation(Train train) {
         if (!(train.navigation.destination instanceof RemoteTrackDestination) || train.graph == null
             || train.carriages.isEmpty()) return;
+        if (NavigationTrips.heldForPassing(train)) {
+            train.speed = 0;
+            return;
+        }
         int direction = train.navigation.destinationBehindTrain ? -1 : 1;
         if (train.speed != 0) direction = train.speed < 0 ? -1 : 1;
         double speed = limit(train, direction, Math.abs(train.speed), Math.abs(train.navigation.distanceToDestination));
+        var trip = NavigationTrips.activeTrip(train);
+        if (trip != null && trip.passing != null) speed = Math.min(speed, 0.25);
         train.speed = direction * speed;
     }
 
