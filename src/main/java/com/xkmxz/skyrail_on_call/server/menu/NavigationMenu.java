@@ -63,6 +63,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private NavigationTrips.Trip inspectedTrip;
     private CompoundTag mapCheck;
     private boolean focusTrain = true;
+    private NavigationTrips.Trip pendingSpawn;
     private CompoundTag snapshot = new CompoundTag();
     private long lastUpdate = Long.MIN_VALUE;
 
@@ -308,10 +309,11 @@ public final class NavigationMenu extends AbstractContainerMenu {
     }
 
     private NavigationTrips.Trip trip(ServerPlayer player) {
-        if (remoteJourney != null) return remoteJourney;
+        if (remoteJourney != null) return remoteJourney.retained() ? remoteJourney : null;
+        if (displayedTrip != null && !displayedTrip.retained()) displayedTrip = null;
         if (inspectedTrip != null) {
             var train = Create.RAILWAYS.trains.get(inspectedTrip.train);
-            if (eligible(player, train) && (!inspectedTrip.active() || NavigationTrips.activeTrip(train) == inspectedTrip))
+            if (inspectedTrip.retained() && (eligible(player, train) || !inspectedTrip.active() && mode == Mode.ADMIN))
                 return inspectedTrip;
             inspectedTrip = null;
         }
@@ -547,6 +549,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             feedback = Component.translatable("skyrail_on_call." + result);
             if ("preparing_call".equals(result)) {
                 NavigationTrips.waitForTrain(player, pickup.sign(), target, selectedStation, name, preview, true);
+                pendingSpawn = NavigationTrips.registryTrip(player);
             }
             return;
         }
@@ -583,7 +586,9 @@ public final class NavigationMenu extends AbstractContainerMenu {
         super.broadcastChanges();
         if (viewer == null) return;
         long now = viewer.getServer().overworld().getGameTime();
-        if (lastUpdate == Long.MIN_VALUE || now - lastUpdate >= 10) {
+        boolean expired = snapshot.contains("Phase") && (inspectedTrip != null
+            ? !inspectedTrip.retained() : displayedTrip != null && !displayedTrip.retained());
+        if (expired || lastUpdate == Long.MIN_VALUE || now - lastUpdate >= 10) {
             lastUpdate = now;
             sync(viewer);
         }
@@ -595,6 +600,28 @@ public final class NavigationMenu extends AbstractContainerMenu {
         var source = origin == null ? null : data.get(player, origin);
         var trip = trip(player);
         boolean showTrip = trip != null && (trip == inspectedTrip || trip.active() || trip == displayedTrip || target == null && feedback == null && displayedTrip == null);
+        if (showTrip && trip != inspectedTrip && trip != displayedTrip) {
+            displayedTrip = trip;
+            target = null;
+            selectedStation = null;
+            pickup = null;
+            feedback = null;
+            preview = null;
+            callPlan = null;
+            mapCheck = null;
+            previewSuccess = false;
+            previewVersion++;
+        }
+        if (pendingSpawn != null) {
+            if (!pendingSpawn.active() || !pendingSpawn.retained()) pendingSpawn = null;
+            else if (pendingSpawn.train != null) {
+                trainSource = Source.EXISTING;
+                trainId = pendingSpawn.train;
+                trainQuery = "";
+                focusTrain = true;
+                pendingSpawn = null;
+            }
+        }
         var train = Create.RAILWAYS.trains.get(showTrip ? trip.train : trainId);
         boolean personalTrainSelected = mode == Mode.PERSONAL && eligible(player, Create.RAILWAYS.trains.get(trainId));
         if (mode == Mode.PERSONAL && !showTrip && !personalTrainSelected) {
@@ -606,6 +633,10 @@ public final class NavigationMenu extends AbstractContainerMenu {
         }
         var dimension = showTrip ? trip.target.dimension() : navigationDimension(player, train);
         if (registry() && remoteJourney == null) {
+            if (focusTrain && mode == Mode.ADMIN && showTrip && trip.active() && trip.train == null) {
+                trainSource = Source.NEW;
+                pendingSpawn = trip;
+            }
             if (focusTrain && showTrip && trip.active() && train != null && inspectedTrip == null) {
                 if (mode == Mode.ADMIN && TemporaryTrains.isTemporary(TemporaryTrains.data(train))) trainSource = Source.EXISTING;
                 if (eligible(player, train)) trainId = train.id;
@@ -678,12 +709,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
             else next.putInt("Revision", coordinateRevision);
         }
         if (showTrip) {
-            if (trip != inspectedTrip) displayedTrip = trip;
-            if (trip.active() && registry() && trip != inspectedTrip && preview != null) {
-                preview = null;
-                callPlan = null;
-                previewSuccess = false;
-            }
+            if (trip.train == null && trip.active()) next.putBoolean("AwaitingTrain", true);
+            if (trip.phase.equals("arrived")) next.putDouble("Remaining", 0);
             next.putString("Phase", trip.phase);
             if (trip.failure != null) next.putString("Failure", encode(trip.failure, player));
             if (trip.destinationSign != null) next.put("Selected", NavigationStations.position(trip.destinationSign));

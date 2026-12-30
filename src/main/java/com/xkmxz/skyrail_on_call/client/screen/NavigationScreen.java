@@ -134,7 +134,6 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         send(Action.TRAIN_PAGE, data);
     }
     private NavigationButton openMap;
-    private NavigationButton openJourney;
     private NavigationButton dispatchTrain;
 
     private boolean registry() {
@@ -276,7 +275,10 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                     filterTrains();
                 });
                 refreshTrains = button(316, 153, 90, 33, "refresh_trains", METAL, this::filterTrains);
-                spawnPreview = button(281, 289, 112, 30, "generation_preview", METAL, this::previewGeneration);
+                spawnPreview = button(281, 289, 112, 30, "generation_preview", METAL, () -> {
+                    if (menu.snapshot().getBoolean("AwaitingTrain")) show(View.JOURNEY);
+                    else previewGeneration();
+                });
             } else refreshTrains = button(29, 202, 115, 28, "refresh_list", METAL, this::filterTrains);
             for (int i = 0; i < (admin ? 3 : 2); i++) {
                 int row = i;
@@ -287,7 +289,6 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             }
             previousTrain = button(29, admin ? 342 : 241, 38, 25, "<", METAL, () -> pageTrains(true));
             nextTrain = button(73, admin ? 342 : 241, 38, 25, ">", METAL, () -> pageTrains(false));
-            openJourney = button(423, 478, 177, 38, "journey", METAL, () -> show(View.JOURNEY));
             dispatchTrain = button(610, 478, 195, 38, "personal_dispatch", AMBER, this::dispatchAppliedRoute);
             button(734, 10, 72, 27, "back", METAL, () -> send(Action.BACK));
             updateControls();
@@ -567,7 +568,10 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         boolean active = state.getBoolean("Active");
         boolean sign = menu.mode == NavigationMenu.Mode.SIGN;
         if (overview()) {
-            if (active && !state.hasUUID("Inspecting")) appliedRoute = null;
+            if (state.contains("Phase") && !state.hasUUID("Inspecting")) {
+                appliedRoute = null;
+                generationVersion = null;
+            }
             int source = state.getInt("TrainSource");
             boolean generate = source == 2;
             boolean canPlan = !active && state.getBoolean("CanChooseStations");
@@ -592,7 +596,9 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                 trainSearch.setHint(caption(source == 1 ? "temporary_search" : "train_search"));
                 if (generate) trainSearch.setFocused(false);
                 spawnPreview.visible = generate;
-                spawnPreview.active = ready;
+                boolean waiting = state.getBoolean("AwaitingTrain");
+                spawnPreview.setMessage(caption(waiting ? "view_trip" : "generation_preview"));
+                spawnPreview.active = ready || waiting;
             } else refreshTrains.visible = rows.isEmpty();
             int page = state.getInt("TrainPage");
             int lastPage = state.getInt("LastTrainPage");
@@ -601,7 +607,6 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             nextTrain.active = page < lastPage;
             dispatchTrain.setMessage(caption(generate && !Integer.valueOf(state.getInt("PreviewVersion")).equals(generationVersion) ? "generation_preview"
                 : generate ? "summon_train" : menu.mode == NavigationMenu.Mode.ADMIN ? "dispatch_confirm" : "personal_dispatch"));
-            openJourney.visible = state.contains("Phase");
             dispatchTrain.active = ready;
             return;
         }
@@ -694,6 +699,10 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     @Override
     protected void containerTick() {
         var state = menu.snapshot();
+        if (view == View.JOURNEY && !inspecting && state.contains("Dimension") && !state.contains("Phase")
+            && (previous == null || !previous.contains("Dimension") || previous.contains("Phase"))) {
+            returnToOverview();
+        }
         if (state.hasUUID("Inspecting") && overview()) {
             inspecting = true;
             show(View.JOURNEY);
@@ -918,7 +927,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         label(g, caption(admin ? "dispatch_route" : "personal_route"), 448, 75, 18, 328, GOLD);
         Component train = state.contains("Train") ? component(state, "Train") : caption("choose_train");
         Component pickup = state.contains("PickupName") ? component(state, "PickupName") : caption("choose_pickup");
-        CompoundTag route = state.getBoolean("Active") ? state : appliedRoute;
+        CompoundTag route = state.contains("Phase") ? state : appliedRoute;
         Component destination = route == null ? caption("no_destination") : destination(route);
         var info = state.getCompound("SelectedInfo");
         boolean active = state.getBoolean("Active");
@@ -988,7 +997,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         Component hint = feedback(state);
         if (!state.contains("Phase") && ready && state.getBoolean("PreviewSuccess")) {
             hint = admin ? caption("recheck") : caption("wait_at", pickup);
-        } else if (!active && !state.getBoolean("CanChooseStations")) {
+        } else if (!state.contains("Phase") && !state.getBoolean("CanChooseStations")) {
             hint = info.getBoolean("Journey") ? caption("running_hint")
                 : info.isEmpty() ? caption("choose_train") : component(info, "Status");
         }
@@ -1276,6 +1285,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     }
 
     private static double progress(CompoundTag state) {
+        if ("arrived".equals(state.getString("Phase"))) return 1;
         double total = state.getDouble("Distance");
         return total <= 0 ? 0 : Math.clamp(1 - state.getDouble("Remaining") / total, 0, 1);
     }

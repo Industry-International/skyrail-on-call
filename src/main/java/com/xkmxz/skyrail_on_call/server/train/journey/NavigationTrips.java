@@ -27,6 +27,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 
 public final class NavigationTrips {
+    private static final int RESULT_TICKS = 10 * 20;
     private static final Map<UUID, Trip> TRIPS = new HashMap<>();
 
     public static Component text(String key, Object... args) {
@@ -54,6 +55,8 @@ public final class NavigationTrips {
         public GlobalPos destinationSign;
         public Component failure;
         private long deadline;
+        private int resultTicks = RESULT_TICKS;
+
         private NavigationStations.Station pickup;
         private boolean administrator;
         private UUID claimant;
@@ -67,6 +70,10 @@ public final class NavigationTrips {
             this.train = train;
             this.phase = phase;
             this.deadline = deadline;
+        }
+
+        public boolean retained() {
+            return TRIPS.containsValue(this);
         }
 
         public NavigationStations.Station pickupStation() { return pickup; }
@@ -328,6 +335,10 @@ public final class NavigationTrips {
         while (iterator.hasNext()) {
             var entry = iterator.next();
             var trip = entry.getValue();
+            if (!trip.active()) {
+                if (--trip.resultTicks <= 0) iterator.remove();
+                continue;
+            }
             var player = server.getPlayerList().getPlayer(entry.getKey());
             if (trip.approachingPickup()) {
                 tickPickup(server, player, trip, now);
@@ -338,7 +349,6 @@ public final class NavigationTrips {
                 iterator.remove();
                 continue;
             }
-            if (!trip.active()) continue;
             var train = trip.train == null ? null : Create.RAILWAYS.trains.get(trip.train);
             if (trip.phase.equals("travel")) {
                 if (train == null || train.navigation.destination != trip.plan.destination) {
@@ -444,7 +454,7 @@ public final class NavigationTrips {
     }
 
     public static void cancel(ServerPlayer player, Trip trip) {
-        if (trip == null || !trip.active()) return;
+        if (trip == null || !trip.active() || !TRIPS.remove(player.getUUID(), trip)) return;
         Train train = trip.train == null ? null : Create.RAILWAYS.trains.get(trip.train);
         if (train != null
             && trip.phase.equals("travel") && train.navigation.destination == trip.plan.destination) {
