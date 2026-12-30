@@ -28,6 +28,9 @@ public final class CallSigns {
     public static final DeferredHolder<Block, TrainEditorBlock> TRAIN_EDITOR = BLOCKS.register("train_editor",
         () -> new TrainEditorBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_CYAN).strength(2, 1200).noOcclusion()
             .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK)));
+    public static final DeferredHolder<Block, ? extends Block> SIMURAIL_DRIVER_CONSOLE =
+        BLOCKS.register("simurail_driver_console", () -> new SimurailDriverConsoleBlock(
+            BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_CYAN).strength(2).noOcclusion()));
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity>>
         TRAIN_EDITOR_ENTITY = BLOCK_ENTITIES.register("train_editor", () -> BlockEntityType.Builder.of(
             com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity::new, TRAIN_EDITOR.get()).build(null));
@@ -39,6 +42,7 @@ public final class CallSigns {
             .displayItems((parameters, output) -> {
                 output.accept(SkyrailItems.CALL_SIGN.get());
                 output.accept(SkyrailItems.TRAIN_EDITOR.get());
+                output.accept(SkyrailItems.SIMURAIL_DRIVER_CONSOLE.get());
                 output.accept(SkyrailItems.TRAIN_EXPANSION_TOOL.get());
                 output.accept(SkyrailItems.TRAIN_REGISTER.get());
                 if (parameters.hasPermissions()) {

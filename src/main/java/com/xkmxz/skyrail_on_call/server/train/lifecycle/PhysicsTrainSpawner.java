@@ -90,6 +90,7 @@ final class PhysicsTrainSpawner {
                 container.physicsSystem().getPipeline().teleport(vehicle, live.position(), live.orientation());
                 vehicle.updateLastPose();
                 vehicle.updateBoundingBox();
+                PhysicsTrainIdentity.markSpawned(vehicle);
                 complete = true;
                 return "command.physics_spawned";
             } finally {
