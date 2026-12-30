@@ -11,6 +11,10 @@ import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
 import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
 import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
+import com.xkmxz.skyrail_on_call.train.state.CarriageClaimAccess;
+import com.xkmxz.skyrail_on_call.train.state.CarriageDrivingAccess;
+import com.xkmxz.skyrail_on_call.server.train.journey.DriverCruise;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -32,6 +36,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value = Train.class, remap = false)
 abstract class TrainMixin implements TemporaryTrain {
     @Unique private boolean skyrail$commandSpawned;
+    @Unique private int skyrail$lastGear = Integer.MIN_VALUE;
+    @Unique private boolean skyrail$lastClaimable;
     @Unique private UUID skyrail$claimant;
     @Unique private String skyrail$templateId = "";
     @Unique private JourneyState skyrail$journey;
@@ -159,6 +165,19 @@ abstract class TrainMixin implements TemporaryTrain {
             destination.tick(train, () -> original.call(level));
         } else {
             original.call(level);
+        }
+        if (!level.isClientSide) {
+            int gear = DriverCruise.gear(train);
+            boolean claimable = !train.invalid && TemporaryTrains.isTemporary(this);
+            if (gear == skyrail$lastGear && claimable == skyrail$lastClaimable) return;
+            for (var carriage : train.carriages) {
+                carriage.forEachPresentEntity(entity -> {
+                    if (gear != skyrail$lastGear) ((CarriageDrivingAccess) entity).skyrail$cruiseGear(gear);
+                    if (claimable != skyrail$lastClaimable) ((CarriageClaimAccess) entity).skyrail$claimable(claimable);
+                });
+            }
+            skyrail$lastGear = gear;
+            skyrail$lastClaimable = claimable;
         }
     }
 

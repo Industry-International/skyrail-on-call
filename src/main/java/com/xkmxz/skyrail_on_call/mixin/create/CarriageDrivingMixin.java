@@ -1,6 +1,9 @@
 package com.xkmxz.skyrail_on_call.mixin.create;
 
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
+import com.simibubi.create.content.trains.entity.Carriage;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.train.state.CarriageClaimAccess;
 import com.xkmxz.skyrail_on_call.server.train.journey.DriverCruise;
 import com.xkmxz.skyrail_on_call.train.state.CarriageDrivingAccess;
 import java.util.Collection;
@@ -28,12 +31,14 @@ abstract class CarriageDrivingMixin implements CarriageDrivingAccess {
         builder.define(SKYRAIL_CRUISE_GEAR, -1);
     }
 
-    @Inject(method = "tick", at = @At("TAIL"), remap = true)
-    private void skyrail$syncDriving(CallbackInfo callback) {
+    @Inject(method = "setCarriage", at = @At("RETURN"))
+    private void skyrail$syncDriving(Carriage carriage, CallbackInfo callback) {
         var entity = (CarriageContraptionEntity) (Object) this;
         if (!entity.level().isClientSide()) {
-            var carriage = entity.getCarriage();
-            skyrail$cruiseGear(DriverCruise.gear(carriage == null ? null : carriage.train));
+            var train = carriage.train;
+            skyrail$cruiseGear(DriverCruise.gear(train));
+            ((CarriageClaimAccess) entity).skyrail$claimable(train != null && !train.invalid
+                && TemporaryTrains.isTemporary(TemporaryTrains.data(train)));
         }
     }
 

@@ -12,6 +12,8 @@ import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.Comparator;
+import java.util.ArrayList;
+import java.util.Objects;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -30,7 +32,6 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class NavigationMenu extends AbstractContainerMenu {
     public enum Mode { SIGN, PERSONAL, ADMIN, ONBOARD }
@@ -66,6 +67,9 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private boolean focusTrain = true;
     private NavigationTrips.Trip pendingSpawn;
     private CompoundTag snapshot = new CompoundTag();
+    private record StationRow(NavigationStations.Station station, String name, boolean available, CompoundTag tag) {}
+    private final List<StationRow> stationRows = new ArrayList<>();
+    private ListTag stationList = new ListTag();
     private long lastUpdate = Long.MIN_VALUE;
 
     public static boolean open(ServerPlayer player, Mode mode, GlobalPos origin, Train train) {
@@ -701,22 +705,39 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 if (source == null) next.putLong("Center", BlockPos.containing(pos).asLong());
             }
         }
-        var list = new ListTag();
+        int count = 0;
+        boolean changed = false;
         for (var pos : data.discovered(player)) {
+            if (count >= 2048) break;
             var station = data.get(player, pos);
-            if (station == null || list.size() >= 2048) continue;
-            var tag = NavigationStations.position(pos);
-            tag.putLong("Track", station.track().asLong());
-            tag.putString("Name", encode(station.name(player), player));
+            if (station == null) continue;
             var level = player.getServer().getLevel(pos.dimension());
-            tag.putBoolean("Available", (mode != Mode.SIGN || source != null && !source.track().equals(station.track()))
+            var assigned = level == null ? null : CallStopNames.assignedName(level, station.track());
+            String name = assigned == null ? null : assigned.json();
+            boolean available = (mode != Mode.SIGN || source != null && !source.track().equals(station.track()))
                 && dimension.equals(pos.dimension())
-                && level != null && (!level.hasChunkAt(station.track()) || TemporaryTrains.isCallStop(level, station.track())));
-            list.add(tag);
+                && level != null && (!level.hasChunkAt(station.track()) || TemporaryTrains.isCallStop(level, station.track()));
+            var old = count < stationRows.size() ? stationRows.get(count) : null;
+            if (old == null || !old.station.equals(station) || !Objects.equals(old.name, name) || old.available != available) {
+                var tag = NavigationStations.position(pos);
+                tag.putLong("Track", station.track().asLong());
+                tag.putString("Name", encode(station.name(player), player));
+                tag.putBoolean("Available", available);
+                var row = new StationRow(station, name, available, tag);
+                if (old == null) stationRows.add(row);
+                else stationRows.set(count, row);
+                changed = true;
+            }
+            count++;
         }
-        next.put("Stations", list);
+        if (changed || count != stationRows.size()) {
+            stationRows.subList(count, stationRows.size()).clear();
+            stationList = new ListTag();
+            for (var row : stationRows) stationList.add(row.tag);
+        }
+        next.put("Stations", stationList);
         if (registry() && remoteJourney == null) {
-            syncTrainList(player, next, list);
+            syncTrainList(player, next, stationList);
             if (showTrip && train != null && !train.carriages.isEmpty() && train.id.equals(trainId)) {
                 var info = next.getCompound("SelectedInfo");
                 if (info.contains("Location")) next.putString("TripLocation", info.getString("Location"));
@@ -763,8 +784,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
             next.putLongArray("RouteCurves", !showTrip && callPlan != null ? callPlan.previewGeometry() : plan.geometry());
         }
         if (!next.equals(snapshot)) {
+            NavigationPayload.send(player, containerId, snapshot, next);
             snapshot = next;
-            PacketDistributor.sendToPlayer(player, new NavigationPayload.State(containerId, next));
         }
     }
 

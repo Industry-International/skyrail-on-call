@@ -1,7 +1,6 @@
 package com.xkmxz.skyrail_on_call.mixin.create;
 
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
-import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.train.state.CarriageClaimAccess;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -23,14 +22,9 @@ abstract class CarriageClaimMixin implements CarriageClaimAccess {
         builder.define(SKYRAIL_CLAIMABLE, false);
     }
 
-    @Inject(method = "tick", at = @At("TAIL"), remap = true)
-    private void skyrail$syncClaimable(CallbackInfo callback) {
-        var entity = (CarriageContraptionEntity) (Object) this;
-        if (!entity.level().isClientSide()) {
-            var carriage = entity.getCarriage();
-            entity.getEntityData().set(SKYRAIL_CLAIMABLE, carriage != null && carriage.train != null
-                && !carriage.train.invalid && TemporaryTrains.isTemporary(TemporaryTrains.data(carriage.train)));
-        }
+    @Override
+    public void skyrail$claimable(boolean claimable) {
+        ((CarriageContraptionEntity) (Object) this).getEntityData().set(SKYRAIL_CLAIMABLE, claimable);
     }
 
     @Override

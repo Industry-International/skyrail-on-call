@@ -726,7 +726,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             } else localFeedback = caption("map_rejected");
         }
         if (previous != state) {
-            stations(state);
+            if (previous == null || previous.get("Stations") != state.get("Stations")
+                || !previous.getString("Dimension").equals(state.getString("Dimension"))) stations(state);
             if (registry() && state.getInt("TrainSource") == 2 && state.getBoolean("Ready")
                 && (previous == null || !previous.getBoolean("Ready")
                 || previous.getInt("PreviewVersion") != state.getInt("PreviewVersion"))) {
