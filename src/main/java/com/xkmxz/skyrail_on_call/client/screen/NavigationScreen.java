@@ -69,7 +69,6 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private float guiX;
     private float guiY;
     private Component localFeedback;
-    private int coordinateRevision;
     private int mapTicks;
     private enum View { OVERVIEW, SELECT, PICKUP, JOURNEY, GENERATION }
     private View view = View.OVERVIEW;
@@ -292,32 +291,10 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             search.setValue(searchText);
             search.setResponder(this::updateSearch);
         } else addWidget(enhancedSearch);
-        for (int i = 0; i < axes.length; i++) {
-            var coordinateText = axes[i] == null ? "" : axes[i].getValue();
-            axes[i] = edit(620 + i * 70, 190, 66, new String[]{"X", "Y", "Z"}[i], 9);
-            axes[i].setFilter(value -> value.matches("-?[0-9]{0,8}"));
-            axes[i].setValue(coordinateText);
-            axes[i].setResponder(value -> {
-                coordinateRevision++;
-                localFeedback = null;
-            });
-        }
         primary = dispatch ? button(674, 552, 154, 31, "start", AMBER, this::primary)
             : button(620, 425, 208, 40, "start", AMBER, this::primary);
         call = dispatch ? button(548, 552, 116, 31, "call", METAL, () -> send(Action.CALL))
             : button(620, 381, 208, 27, "call", METAL, () -> send(Action.CALL));
-        coordinateTab = button(650, 25, 130, 32, "coordinates", METAL, () -> {
-            coordinates = !coordinates;
-            coordinateRevision++;
-            localFeedback = null;
-            if (coordinates && axes[0].getValue().isEmpty() && minecraft.player != null) {
-                var p = minecraft.player.blockPosition();
-                axes[0].setValue(Integer.toString(p.getX()));
-                axes[1].setValue(Integer.toString(p.getY()));
-                axes[2].setValue(Integer.toString(p.getZ()));
-            }
-            updateControls();
-        });
         renameStation = dispatch ? button(166, 552, 128, 31, "rename", METAL, () -> showRenamePage(true))
             : button(620, 311, 208, 31, "rename", METAL, () -> showRenamePage(true));
         if (menu.mode == NavigationMenu.Mode.SIGN) {
@@ -635,44 +612,18 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         call.visible = sign && !active;
         renameStation.visible = sign && !active && (dispatchLayout() || !state.contains("Target"));
         renameStation.active = state.getBoolean("Rename");
-        coordinateTab.visible = menu.coordinatesAllowed() && !active;
-        coordinateTab.setMessage(caption(coordinates ? "title" : "coordinates"));
-        primary.setMessage(caption(active ? "cancel" : coordinates && !coordinatesReady(state) ? "check"
-            : sign ? "call_to" : "start"));
+        primary.setMessage(caption(active ? "cancel" : sign ? "call_to" : "start"));
         primary.gold = !active;
-        primary.active = active || coordinates || state.getBoolean("Ready") && state.contains("Selected");
+        primary.active = active || state.getBoolean("Ready") && state.contains("Selected");
     }
 
     private void primary() {
         var state = menu.snapshot();
         if (state.getBoolean("Active")) {
             send(Action.CANCEL);
-        } else if (coordinates) {
-            try {
-                var data = new CompoundTag();
-                int x = Integer.parseInt(axes[0].getValue());
-                int y = Integer.parseInt(axes[1].getValue());
-                int z = Integer.parseInt(axes[2].getValue());
-                if (Math.abs((long) x) > 30_000_000 || Math.abs((long) z) > 30_000_000 || y < -2048 || y > 2047) {
-                    localFeedback = caption("invalid_coordinates");
-                    return;
-                }
-                data.putLong("Pos", new BlockPos(x, y, z).asLong());
-                data.putInt("Revision", coordinateRevision);
-                localFeedback = null;
-                send(coordinatesReady(state) ? Action.START : Action.PREVIEW_COORDINATES, data);
-            } catch (NumberFormatException ignored) {
-                localFeedback = caption("invalid_coordinates");
-                setFocused(axes[0]);
-            }
         } else if (state.getBoolean("Ready") && state.contains("Selected")) {
             send(Action.START, state.getCompound("Selected"));
         }
-    }
-
-    private boolean coordinatesReady(CompoundTag state) {
-        return (registry() ? state.contains("Target") : state.getBoolean("Ready")) && state.contains("Revision")
-            && state.getInt("Revision") == coordinateRevision;
     }
 
     private CompoundTag visibleState() {
@@ -691,8 +642,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             return visible;
         }
         if (state.contains("Phase") || !state.contains("Target")) return state;
-        if (coordinates ? state.contains("Revision") && state.getInt("Revision") == coordinateRevision
-            : state.contains("Selected")) return state;
+        if (state.contains("Selected")) return state;
         var visible = state.copy();
         for (String key : List.of("Target", "Selected", "Ready", "Parking", "Distance", "RouteCurves", "Feedback")) visible.remove(key);
         return visible;
@@ -1045,7 +995,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         g.fill(620, 189, 828, 190, 0xFF5C5548);
         g.fill(620, 404, 828, 405, 0xFF5C5548);
         label(g, caption(view == View.GENERATION ? "generation_preview" : view == View.PICKUP ? "boarding_station"
-            : active ? "journey" : coordinates ? "coordinates" : "review"),
+            : active ? "journey" : "review"),
             620, 96, 14, 208, 0xFFE6BC6B);
         if (state.contains("Target")) {
             label(g, destination(state), 620, 123, 26, 208, 0xFFF2E9D7);
@@ -1053,7 +1003,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             label(g, Component.literal("X  " + point.getX() + "   Y  " + point.getY() + "   Z  " + point.getZ()),
                 620, 162, 12, 208, 0xFFC0B6A0);
         } else {
-            label(g, caption(coordinates ? "input" : "choose"), 620, 123, 16, 208, 0xFFC0B6A0);
+            label(g, caption("choose"), 620, 123, 16, 208, 0xFFC0B6A0);
         }
         label(g, feedback(state), 620, 228, 16, 208,
             state.contains("Failure") || !state.getBoolean("Ready") && !active ? 0xFFE49F90 : 0xFFB1D18D);
@@ -1193,6 +1143,10 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         if (routeTolerance != tolerance || !Arrays.equals(routeCurves, geometry)) {
             routeCurves = geometry;
             sampledRoute = sample(TrackGeometry.decode(geometry), tolerance);
+            if (menu.mode == NavigationMenu.Mode.SIGN && state.contains("Center") && state.contains("Target")) {
+                trimToStation(sampledRoute, BlockPos.of(state.getLong("Center")), true);
+                trimToStation(sampledRoute, BlockPos.of(state.getLong("Target")), false);
+            }
             routeTolerance = tolerance;
         }
         g.flush();
@@ -1207,6 +1161,36 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             : state.contains("Remaining") ? progress(state) : 0;
         if (fraction > 0) drawCompleted(g, buffer, fraction);
         g.flush();
+    }
+
+    private static void trimToStation(List<List<Vec3>> paths, BlockPos station, boolean start) {
+        if (paths.isEmpty()) return;
+        var marker = Vec3.atLowerCornerOf(station);
+        var ordered = start ? paths : paths.reversed();
+        // 长编组的停车位置可能越过站点多个轨道段。
+        double nearest = Double.POSITIVE_INFINITY;
+        int cutPath = 0;
+        int cutPoint = 0;
+        for (int i = 0; i < ordered.size(); i++) {
+            var points = start ? ordered.get(i) : ordered.get(i).reversed();
+            for (int j = 1; j < points.size(); j++) {
+                var from = points.get(j - 1);
+                var delta = points.get(j).subtract(from);
+                double lengthSq = delta.lengthSqr();
+                if (lengthSq == 0) continue;
+                double t = Math.clamp(marker.subtract(from).dot(delta) / lengthSq, 0, 1);
+                double distance = from.add(delta.scale(t)).distanceToSqr(marker);
+                if (distance < nearest) {
+                    nearest = distance;
+                    cutPath = i;
+                    cutPoint = j - 1;
+                }
+            }
+        }
+        ordered.subList(0, cutPath).clear();
+        var points = start ? ordered.getFirst() : ordered.getFirst().reversed();
+        points.subList(0, cutPoint).clear();
+        points.set(0, marker);
     }
 
     private static List<List<Vec3>> sample(List<TrackGeometry> curves, double tolerance) {
