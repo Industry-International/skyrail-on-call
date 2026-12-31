@@ -4,6 +4,7 @@ import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasL
 
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.trains.station.StationBlockEntity;
+import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.menu.BindingMenu;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
@@ -27,7 +28,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class BindingActions {
     private record Pending(WeakReference<BlockEntity> first, long expires) {}
-    private record Placement(Pending selection, WeakReference<StationBlockEntity> station, long deadline) {}
+    private record Placement(Pending selection, WeakReference<BlockEntity> placed, long deadline) {}
     private static final Map<ServerPlayer, Pending> PENDING = new WeakHashMap<>();
     private static final Map<ServerPlayer, Placement> PLACEMENTS = new WeakHashMap<>();
 
@@ -69,13 +70,18 @@ public final class BindingActions {
         if (player instanceof ServerPlayer server) cancel(server);
     }
 
-    public static void stationPlaced(BlockEvent.EntityPlaceEvent event) {
-        if (!(event.getEntity() instanceof ServerPlayer player) || !AllBlocks.TRACK_STATION.has(event.getPlacedBlock())
-            || !(firstEndpoint(player) instanceof CallSignEntity)) return;
+    public static void endpointPlaced(BlockEvent.EntityPlaceEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player) || !PENDING.containsKey(player)) return;
+        var first = firstEndpoint(player);
+        var state = event.getPlacedBlock();
+        boolean placingSign = first instanceof StationBlockEntity && state.is(CallSigns.CALL_SIGN.get());
+        boolean placingStation = first instanceof CallSignEntity && AllBlocks.TRACK_STATION.has(state);
+        if (!placingSign && !placingStation) return;
         var level = player.serverLevel();
-        if (event.getLevel() != level || !hasLoadedChunk(level, event.getPos())
-            || !(level.getBlockEntity(event.getPos()) instanceof StationBlockEntity station)) return;
-        PLACEMENTS.putIfAbsent(player, new Placement(PENDING.get(player), new WeakReference<>(station),
+        if (event.getLevel() != level || !hasLoadedChunk(level, event.getPos())) return;
+        var placed = level.getBlockEntity(event.getPos());
+        if (placed == null) return;
+        PLACEMENTS.putIfAbsent(player, new Placement(PENDING.get(player), new WeakReference<>(placed),
             level.getGameTime() + 100));
     }
 
@@ -85,15 +91,19 @@ public final class BindingActions {
         PLACEMENTS.entrySet().removeIf(entry -> {
             var player = entry.getKey();
             var placement = entry.getValue();
-            var station = placement.station.get();
+            var placed = placement.placed.get();
+            var first = firstEndpoint(player);
             var level = player.serverLevel();
             if (player.isRemoved() || !player.isAlive() || PENDING.get(player) != placement.selection
-                || !(firstEndpoint(player) instanceof CallSignEntity sign)
-                || station == null || station.isRemoved() || station.getLevel() != level
-                || !hasLoadedChunk(level, station.getBlockPos())
-                || level.getBlockEntity(station.getBlockPos()) != station) return true;
-            if (station.getStation() == null && level.getGameTime() < placement.deadline) return false;
-            complete(player, sign, station);
+                || first == null || placed == null || placed.isRemoved() || placed.getLevel() != level
+                || !hasLoadedChunk(level, placed.getBlockPos())
+                || level.getBlockEntity(placed.getBlockPos()) != placed) return true;
+            if (first instanceof StationBlockEntity station && placed instanceof CallSignEntity sign) {
+                complete(player, sign, station);
+            } else if (first instanceof CallSignEntity sign && placed instanceof StationBlockEntity station) {
+                if (station.getStation() == null && level.getGameTime() < placement.deadline) return false;
+                complete(player, sign, station);
+            }
             return true;
         });
     }

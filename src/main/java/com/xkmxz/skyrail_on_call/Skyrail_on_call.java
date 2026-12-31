@@ -52,7 +52,7 @@ public final class Skyrail_on_call {
         NeoForge.EVENT_BUS.addListener(CallSignCommands::register);
         NeoForge.EVENT_BUS.addListener(BindingActions::useStationOnBlock);
         NeoForge.EVENT_BUS.addListener(BindingActions::useStationInAir);
-        NeoForge.EVENT_BUS.addListener(BindingActions::stationPlaced);
+        NeoForge.EVENT_BUS.addListener(BindingActions::endpointPlaced);
         NeoForge.EVENT_BUS.addListener(BindingActions::finishPlacements);
         NeoForge.EVENT_BUS.addListener(TrainNames::load);
         NeoForge.EVENT_BUS.addListener(TrackConnections::loaded);

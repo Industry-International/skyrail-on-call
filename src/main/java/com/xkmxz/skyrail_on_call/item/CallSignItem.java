@@ -41,17 +41,17 @@ public final class CallSignItem extends BlockItem {
     public InteractionResult onItemUseFirst(@Nonnull ItemStack stack, @Nonnull UseOnContext context) {
         Level level = context.getLevel();
         BlockPos track = context.getClickedPos();
-        if (context.getPlayer() != null && context.getPlayer().isShiftKeyDown()) {
+        Player player = context.getPlayer();
+        if (player != null) {
             var endpoint = level.getBlockEntity(track);
-            if (endpoint instanceof CallSignEntity || endpoint instanceof StationBlockEntity) {
-                if (context.getPlayer() instanceof ServerPlayer player) BindingActions.click(player, endpoint);
+            if (endpoint instanceof StationBlockEntity || endpoint instanceof CallSignEntity && player.isShiftKeyDown()) {
+                if (player instanceof ServerPlayer server) BindingActions.click(server, endpoint);
                 return InteractionResult.sidedSuccess(level.isClientSide);
             }
         }
         if (!(level.getBlockState(track).getBlock() instanceof ITrackBlock)) {
             return InteractionResult.PASS;
         }
-        Player player = context.getPlayer();
         if (level instanceof ServerLevel server && player != null) {
             if (!CallSignActions.selectTrack(server, player, stack, track)) {
                 return InteractionResult.FAIL;
