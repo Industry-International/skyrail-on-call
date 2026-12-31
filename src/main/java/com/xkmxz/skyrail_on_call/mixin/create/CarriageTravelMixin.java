@@ -12,6 +12,7 @@ import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
+@SuppressWarnings("unused")
 @Mixin(value = Carriage.class, remap = false)
 abstract class CarriageTravelMixin {
     @WrapOperation(method = "travel", at = @At(value = "INVOKE",

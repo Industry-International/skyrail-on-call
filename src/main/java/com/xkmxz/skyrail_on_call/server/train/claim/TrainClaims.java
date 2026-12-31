@@ -146,6 +146,7 @@ public final class TrainClaims {
         return true;
     }
 
+    @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private static boolean canManage(ServerPlayer player, Train train, boolean admin) {
         return train != null && TemporaryTrains.data(train).skyrail$claimant() != null
             && (admin ? player.hasPermissions(2) : isOwner(train, player.getUUID()));

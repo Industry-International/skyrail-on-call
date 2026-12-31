@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+@SuppressWarnings("unused")
 @Mixin(value = StationBlock.class, remap = false)
 abstract class StationRemovalMixin {
     @Inject(method = "onRemove", at = @At("HEAD"))

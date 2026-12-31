@@ -7,7 +7,6 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney.StopReason;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
-import com.xkmxz.skyrail_on_call.train.state.CarriageDrivingAccess;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Locale;
@@ -277,7 +276,7 @@ public final class DriverCruise {
         train.manualTick = false;
     }
 
-    public static void reset(ServerStoppedEvent event) {
+    public static void reset(@SuppressWarnings("unused") ServerStoppedEvent event) {
         SESSIONS.clear();
         CRUISES.clear();
         StationStops.reset();

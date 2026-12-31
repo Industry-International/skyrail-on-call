@@ -318,7 +318,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         enhancedSearch = minecraft == null || minecraft.player == null ? null
             : NavigationSearch.create(this, minecraft.player, imageWidth, imageHeight,
                 34, 95, 174, caption("search"), searchText, this::updateSearch);
-        search = enhancedSearch == null ? edit(34, 95, 174, "search", 64) : null;
+        search = enhancedSearch == null ? edit(34, 95, 174, 32, "search", 64) : null;
         if (search != null) {
             search.setValue(searchText);
             search.setResponder(this::updateSearch);
@@ -491,10 +491,6 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private void updateSearch(String value) {
         searchText = value;
         stations(menu.snapshot());
-    }
-
-    private EditBox edit(int x, int y, int fieldWidth, String key, int max) {
-        return edit(x, y, fieldWidth, 32, key, max);
     }
 
     private EditBox edit(int x, int y, int fieldWidth, int fieldHeight, String key, int max) {

@@ -111,12 +111,6 @@ final class LdlibNavigationSearch implements NavigationSearch {
     }
 
     @Override
-    public void setVisible(boolean visible) {
-        field.setDisplay(visible);
-        if (!visible && focused) setFocused(false);
-    }
-
-    @Override
     public void remove() {
         ui.onRemoved();
     }

@@ -254,7 +254,7 @@ public final class TrainExpansionToolItem extends Item {
 
         public TrainEditing.Result apply(ServerPlayer player, TrainEditorEntity station, boolean clear) {
             if (!clear) {
-                var result = TrainEditing.confirmExpansion(player.serverLevel(), player, station, carriage(),
+                var result = TrainEditing.confirmExpansion(player.serverLevel(), station, carriage(),
                     BlockPos.of(selection.getLong(FIRST)), BlockPos.of(selection.getLong(SECOND)),
                     selection.getLongArray(PREVIEW), selection.getLongArray(EXCLUDED));
                 if (result.failed()) return result;

@@ -56,6 +56,7 @@ public final class NavigationTrips {
         return COLLECTIONS.size();
     }
 
+    @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     public static boolean idle(Train train) {
         return idle(train, false);
     }

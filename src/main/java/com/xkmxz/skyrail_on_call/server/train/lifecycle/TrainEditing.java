@@ -221,7 +221,7 @@ public final class TrainEditing {
         }
     }
 
-    public static Result confirmExpansion(ServerLevel level, ServerPlayer player, TrainEditorEntity editor, int carriage,
+    public static Result confirmExpansion(ServerLevel level, TrainEditorEntity editor, int carriage,
                                            BlockPos first, BlockPos second, long[] preview, long[] excluded) {
         try {
             var areas = editor.session().getList("Areas", Tag.TAG_COMPOUND);

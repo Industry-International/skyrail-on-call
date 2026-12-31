@@ -83,10 +83,6 @@ public final class RemoteTrackDestination extends GlobalStation {
         return filter == null || filter.test(edge);
     }
 
-    DiscoveredPath detour(Train train, boolean forward, Vec3 blocked) {
-        return detour(train, forward, blocked, java.util.Set.of());
-    }
-
     DiscoveredPath detour(Train train, boolean forward, Vec3 blocked, java.util.Set<UUID> blockedGroups) {
         DETOUR.set(candidate -> {
             if (candidate.isInterDimensional()) return false;
@@ -117,7 +113,7 @@ public final class RemoteTrackDestination extends GlobalStation {
         if (link == null) return withEdgePoint(() -> search(train, forward, this));
         if (!forward || !isOn(train.graph)) return null;
         var target = link.station(graph);
-        return target == null ? null : search(train, forward, target);
+        return target == null ? null : search(train, true, target);
     }
 
     private DiscoveredPath search(Train train, boolean forward, GlobalStation target) {

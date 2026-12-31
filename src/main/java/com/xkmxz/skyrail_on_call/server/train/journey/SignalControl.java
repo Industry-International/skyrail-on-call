@@ -866,6 +866,7 @@ public final class SignalControl {
             return true;
         }
 
+        @SuppressWarnings("BooleanMethodIsAlwaysInverted")
         private boolean validBranch(Branch branch) {
             var edge = branch.incoming;
             return graph.getConnectionsFrom(edge.node1).get(edge.node2) == edge

@@ -44,7 +44,8 @@ public final class TrainEditorMenu extends AbstractContainerMenu {
         return Component.translatable("block.skyrail_on_call.train_editor");
     }
 
-    public TrainEditorMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public TrainEditorMenu(int id, @SuppressWarnings("unused") Inventory inventory,
+                           @SuppressWarnings("unused") RegistryFriendlyByteBuf buffer) {
         this(id, null, new CompoundTag());
     }
 

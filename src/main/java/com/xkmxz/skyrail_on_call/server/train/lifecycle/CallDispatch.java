@@ -662,11 +662,13 @@ final class CallDispatch {
             }
         }
 
+        @SuppressWarnings("BooleanMethodIsAlwaysInverted")
         boolean ready(Set<ChunkPos> required) {
             for (var chunk : required) if (!ready(chunk)) return false;
             return true;
         }
 
+        @SuppressWarnings("BooleanMethodIsAlwaysInverted")
         boolean ready(ChunkPos chunk) {
             return level.getChunkSource().getChunkNow(chunk.x, chunk.z) != null
                 && level.isPositionEntityTicking(chunk.getWorldPosition());

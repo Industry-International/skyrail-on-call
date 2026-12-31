@@ -85,7 +85,10 @@ final class ConfigTemplateEditor {
             count = Integer.toString(value.count());
         }
 
-        void layout(int x, int y, int width, Runnable update) {
+        void layout(Runnable update) {
+            int x = 297;
+            int y = 170;
+            int width = 115;
             caption("claim_cost", x, y, width);
             button(x, y + 12, width / 2 - 2, "use_default_cost", custom ? BRONZE : AMBER, () -> toggle(false, update));
             button(x + width / 2, y + 12, width / 2, "custom_cost", custom ? AMBER : BRONZE, () -> toggle(true, update));
@@ -192,7 +195,7 @@ final class ConfigTemplateEditor {
                 }
                 load(StylePackDraft.create(id), null, null);
             });
-            button(101, 125, 103, "editor_open_zip", BRONZE, () -> screen.chooseFile(label("editor_open_zip"), "zip", null, this::open));
+            button(101, 125, 103, "editor_open_zip", BRONZE, () -> screen.chooseZip(label("editor_open_zip"), null, this::open));
             if (draft != null) button(101, 150, 103, "editor_resume", BRONZE, () -> go(""));
             screen.back(screen::onClose);
         }
@@ -299,7 +302,7 @@ final class ConfigTemplateEditor {
                 selectDependency(-1);
                 go("required_mods");
             });
-            packFee.layout(297, 170, 115, this::update);
+            packFee.layout(this::update);
         }
 
         private void partRow(JsonArray parts, String group, int index, JsonElement part, int y) {
@@ -687,7 +690,7 @@ final class ConfigTemplateEditor {
         }
 
         private void export() {
-            screen.chooseFile(label("editor_export"), "zip", Path.of(draft.id() + ".zip"), path -> {
+            screen.chooseZip(label("editor_export"), Path.of(draft.id() + ".zip"), path -> {
                 var target = path.getFileName().toString().endsWith(".zip") ? path
                     : path.resolveSibling(path.getFileName() + ".zip");
                 try {

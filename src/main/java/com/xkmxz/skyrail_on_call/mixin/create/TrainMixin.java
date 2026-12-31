@@ -38,6 +38,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+@SuppressWarnings("unused")
 @Mixin(value = Train.class, remap = false)
 abstract class TrainMixin implements TemporaryTrain {
     @Unique private boolean skyrail$commandSpawned;

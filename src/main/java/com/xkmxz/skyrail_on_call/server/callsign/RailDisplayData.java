@@ -107,7 +107,7 @@ public final class RailDisplayData {
         return train == null ? text("none") : train.name;
     }
 
-    public static Component signalState(ServerLevel level, BlockEntity source) {
+    public static Component signalState(@SuppressWarnings("unused") ServerLevel level, BlockEntity source) {
         if (!(source instanceof SignalBlockEntity signal)) return text("unavailable");
         return text("signal." + signal.getState().name().toLowerCase(Locale.ROOT));
     }
@@ -163,12 +163,12 @@ public final class RailDisplayData {
         return names.getSiblings().isEmpty() ? text("none") : names;
     }
 
-    public static Component sectionTrain(ServerLevel level, BlockEntity source) {
+    public static Component sectionTrain(@SuppressWarnings("unused") ServerLevel level, BlockEntity source) {
         var section = section(source);
         return section == null ? text("unavailable") : names(section.group.trains, section::occupied);
     }
 
-    public static Component reservedTrain(ServerLevel level, BlockEntity source) {
+    public static Component reservedTrain(@SuppressWarnings("unused") ServerLevel level, BlockEntity source) {
         var section = section(source);
         if (section == null) return text("unavailable");
         var names = Component.empty();
@@ -180,24 +180,24 @@ public final class RailDisplayData {
         return names.getSiblings().isEmpty() ? text("none") : names;
     }
 
-    public static Component waitingTrain(ServerLevel level, BlockEntity source) {
+    public static Component waitingTrain(@SuppressWarnings("unused") ServerLevel level, BlockEntity source) {
         var section = section(source);
         return section == null ? text("unavailable") : names(Create.RAILWAYS.trains.values(),
             train -> SignalControl.waitingAt(train, section.boundary.id, section.side));
     }
 
-    public static Component signalType(ServerLevel level, BlockEntity source) {
+    public static Component signalType(@SuppressWarnings("unused") ServerLevel level, BlockEntity source) {
         var section = section(source);
         if (section == null) return text("unavailable");
         return text(section.chain() ? "signal.chain" : "signal.normal");
     }
 
-    public static Component sectionStatus(ServerLevel level, BlockEntity source) {
+    public static Component sectionStatus(@SuppressWarnings("unused") ServerLevel level, BlockEntity source) {
         var section = section(source);
         return section == null ? text("unavailable") : text(section.state());
     }
 
-    public static Component signalReason(ServerLevel level, BlockEntity source) {
+    public static Component signalReason(@SuppressWarnings("unused") ServerLevel level, BlockEntity source) {
         var section = section(source);
         if (section == null) return text("unavailable");
         var details = Component.empty();

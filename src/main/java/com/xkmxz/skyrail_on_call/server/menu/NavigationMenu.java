@@ -101,7 +101,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
             }).isPresent();
     }
 
-    public NavigationMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public NavigationMenu(int id, @SuppressWarnings("unused") Inventory inventory,
+                          RegistryFriendlyByteBuf buffer) {
         this(id, buffer.readEnum(Mode.class), null, null, null, buffer.readBoolean(), null, "", 0);
     }
 

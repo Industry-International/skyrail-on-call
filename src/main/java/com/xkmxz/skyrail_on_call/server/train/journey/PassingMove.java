@@ -25,6 +25,7 @@ final class PassingMove {
         this.retreat = retreat;
     }
 
+    @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private static boolean eligible(Train train, Trip trip, Train peer) {
         return trip != null && trip.plan != null && trip.passing == null && !NavigationTrips.heldForPassing(train)
             && !train.invalid && !train.derailed && !train.carriages.isEmpty() && !CallJourney.hasDriver(train)

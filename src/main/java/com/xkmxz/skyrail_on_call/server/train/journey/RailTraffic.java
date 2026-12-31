@@ -77,6 +77,7 @@ public final class RailTraffic {
             }
         }
 
+        @SuppressWarnings("BooleanMethodIsAlwaysInverted")
         boolean ready(Train train) {
             return (physicalBlocker != null || !signalBlocks.isEmpty()) && tick - blockedSince >= 100
                 && tick >= retryAt && Math.abs(train.speed) <= 0.01;

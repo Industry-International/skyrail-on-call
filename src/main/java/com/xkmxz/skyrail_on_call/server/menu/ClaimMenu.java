@@ -78,7 +78,8 @@ public final class ClaimMenu extends AbstractContainerMenu {
         }).isPresent() ? 1 : 0;
     }
 
-    public ClaimMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public ClaimMenu(int id, @SuppressWarnings("unused") Inventory inventory,
+                     RegistryFriendlyByteBuf buffer) {
         this(id, buffer.readBoolean(), buffer.readBoolean(), buffer.readUtf());
     }
 

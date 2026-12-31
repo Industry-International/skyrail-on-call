@@ -125,11 +125,11 @@ public final class ModConfigScreen extends ConfigScreen {
         return Config.isLoaded() && (minecraft.level == null || minecraft.hasSingleplayerServer());
     }
 
-    void chooseFile(Component title, String extension, Path suggestion, Consumer<Path> onSelected) {
+    void chooseZip(Component title, Path suggestion, Consumer<Path> onSelected) {
         if (!editable()) return;
         Path selected;
         try (var stack = MemoryStack.stackPush()) {
-            String pattern = "*." + extension;
+            String pattern = "*.zip";
             var filters = stack.pointers(stack.UTF8(pattern));
             String result = suggestion == null
                 ? TinyFileDialogs.tinyfd_openFileDialog(title.getString(), "", filters, pattern, false)
@@ -137,7 +137,7 @@ public final class ModConfigScreen extends ConfigScreen {
             if (result == null) return;
             selected = Path.of(result);
         } catch (RuntimeException | LinkageError failure) {
-            LOGGER.warn("Could not open the {} file dialog", extension, failure);
+            LOGGER.warn("Could not open the zip file dialog", failure);
             message(label(suggestion == null ? "file_picker_failed" : "file_save_picker_failed"));
             return;
         }

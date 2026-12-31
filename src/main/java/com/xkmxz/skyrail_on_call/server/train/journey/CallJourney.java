@@ -536,7 +536,8 @@ public final class CallJourney {
         return SignalControl.Passage.CLEAR;
     }
 
-    static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, @Nullable Train train,
+    static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance,
+                              @SuppressWarnings("SameParameterValue") @Nullable Train train,
                               @Nullable TravellingPoint.IEdgePointListener stations, boolean signals) {
         return advance(graph, scout, distance, train, stations, signals, null, 0);
     }

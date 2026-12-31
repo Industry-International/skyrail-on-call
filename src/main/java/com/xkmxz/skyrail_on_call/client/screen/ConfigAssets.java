@@ -122,7 +122,7 @@ final class ConfigAssets {
     }
 
     void choose(ImportAction action) {
-        screen.chooseFile(label("import_zip"), "zip", null, path -> open(path, action));
+        screen.chooseZip(label("import_zip"), null, path -> open(path, action));
     }
 
     void drop(List<Path> files) {

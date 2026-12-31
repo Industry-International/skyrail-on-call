@@ -284,6 +284,7 @@ public final class Config {
         return MAX_PHYSICS_CRUISE_SPEED.get();
     }
 
+    @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     public static boolean validCruiseSpeed(double speed) {
         return speed >= MIN_CRUISE_SPEED && speed <= CRUISE_SPEED_LIMIT;
     }

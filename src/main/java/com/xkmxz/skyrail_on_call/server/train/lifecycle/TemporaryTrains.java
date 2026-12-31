@@ -573,7 +573,7 @@ public final class TemporaryTrains {
         NavigationTrips.tick(event.getServer());
     }
 
-    public static void reset(ServerStoppingEvent event) {
+    public static void reset(@SuppressWarnings("unused") ServerStoppingEvent event) {
         RailTraffic.reset();
         TrainPreparation.reset();
         CallDispatch.reset();

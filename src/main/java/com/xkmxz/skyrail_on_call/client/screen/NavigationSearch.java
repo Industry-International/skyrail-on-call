@@ -26,7 +26,5 @@ interface NavigationSearch extends GuiEventListener, Renderable, NarratableEntry
         return new LdlibNavigationSearch(screen, player, width, height, x, y, fieldWidth, hint, value, onChanged);
     }
 
-    void setVisible(boolean visible);
-
     void remove();
 }

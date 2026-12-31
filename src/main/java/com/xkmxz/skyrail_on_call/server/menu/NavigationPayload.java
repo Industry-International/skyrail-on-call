@@ -14,7 +14,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.registration.NetworkRegistry;
 
 public final class NavigationPayload {
     public record Request(int menu, NavigationMenu.Action action, CompoundTag data) implements CustomPacketPayload {
@@ -79,7 +78,7 @@ public final class NavigationPayload {
     }
 
     static void send(ServerPlayer player, int menu, CompoundTag previous, CompoundTag next) {
-        if (previous.isEmpty() || !NetworkRegistry.hasChannel(player.connection, Delta.TYPE.id())) {
+        if (previous.isEmpty() || !player.connection.hasChannel(Delta.TYPE)) {
             PacketDistributor.sendToPlayer(player, new State(menu, next));
         } else {
             PacketDistributor.sendToPlayer(player, Delta.between(menu, previous, next));

@@ -1,6 +1,5 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
-import static com.xkmxz.skyrail_on_call.client.screen.ConfigScreen.*;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 import static com.xkmxz.skyrail_on_call.client.screen.ModConfigScreen.*;
 

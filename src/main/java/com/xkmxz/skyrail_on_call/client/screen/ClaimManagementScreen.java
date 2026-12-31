@@ -60,8 +60,7 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
             () -> send(ClaimMenu.LIST), this::browsing, () -> true);
         nearbyTab = control("nearby_short", 72, 31, 63, METAL, () -> send(ClaimMenu.NEARBY), this::browsing, () -> true);
         for (int index = 0; index < ClaimMenu.PAGE_SIZE; index++) {
-            int row = index;
-            trainRows.add(addRenderableWidget(new TrainRow(row)));
+            trainRows.add(addRenderableWidget(new TrainRow(index)));
         }
         control("previous_short", 8, PAGE_BUTTON_Y, 20, METAL, () -> send(ClaimMenu.PREVIOUS),
             () -> !confirming(), menu::hasPrevious);

@@ -52,7 +52,8 @@ public final class BindingMenu extends AbstractContainerMenu {
             });
     }
 
-    public BindingMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public BindingMenu(int id, @SuppressWarnings("unused") Inventory inventory,
+                       RegistryFriendlyByteBuf buffer) {
         this(id, null, null, buffer.readBlockPos(), buffer.readBlockPos(),
             ComponentSerialization.STREAM_CODEC.decode(buffer), ComponentSerialization.STREAM_CODEC.decode(buffer),
             buffer.readBoolean());

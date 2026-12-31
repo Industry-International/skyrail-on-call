@@ -87,7 +87,7 @@ public final class BindingActions {
     }
 
     // Create 在方块实体 tick 时才建立轨道站点。只跟踪本次放置的实体，避免绑定到同位置的替换方块。
-    public static void finishPlacements(ServerTickEvent.Post event) {
+    public static void finishPlacements(@SuppressWarnings("unused") ServerTickEvent.Post event) {
         if (PLACEMENTS.isEmpty()) return;
         PLACEMENTS.entrySet().removeIf(entry -> {
             var player = entry.getKey();
@@ -166,6 +166,7 @@ public final class BindingActions {
         player.displayClientMessage(text(result), true);
     }
 
+    @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private static boolean editable(ServerPlayer player, BlockEntity endpoint) {
         var level = player.serverLevel();
         var pos = endpoint.getBlockPos();

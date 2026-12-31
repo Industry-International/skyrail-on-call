@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+@SuppressWarnings("unused")
 @Mixin(value = TrackGraph.class, remap = false)
 abstract class TrackGraphMixin implements SignalControl.TrackRevision {
     @Unique private long skyrail$trackRevision;
