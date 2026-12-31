@@ -3,6 +3,8 @@ package com.xkmxz.skyrail_on_call;
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.TrainNames;
+import com.xkmxz.skyrail_on_call.server.callsign.BindingActions;
+import com.xkmxz.skyrail_on_call.server.callsign.BindingSelection;
 import com.xkmxz.skyrail_on_call.server.command.CallSignCommands;
 import com.xkmxz.skyrail_on_call.server.menu.ClaimMenuTypes;
 import com.xkmxz.skyrail_on_call.server.menu.ClaimSearchPayload;
@@ -36,6 +38,7 @@ public final class Skyrail_on_call {
         bus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(TrainTemplates::installDefault));
         CallSigns.register(bus);
         ClaimMenuTypes.register(bus);
+        bus.addListener(BindingSelection::register);
         bus.addListener(ClaimSearchPayload::register);
         bus.addListener(NavigationPayload::register);
         bus.addListener(CruiseInputPayload::register);
@@ -47,6 +50,10 @@ public final class Skyrail_on_call {
         bus.addListener(TrainCaptureCornerPayload::register);
         bus.addListener(TrainExpansionCornerPayload::register);
         NeoForge.EVENT_BUS.addListener(CallSignCommands::register);
+        NeoForge.EVENT_BUS.addListener(BindingActions::useStationOnBlock);
+        NeoForge.EVENT_BUS.addListener(BindingActions::useStationInAir);
+        NeoForge.EVENT_BUS.addListener(BindingActions::stationPlaced);
+        NeoForge.EVENT_BUS.addListener(BindingActions::finishPlacements);
         NeoForge.EVENT_BUS.addListener(TrainNames::load);
         NeoForge.EVENT_BUS.addListener(TrackConnections::loaded);
         NeoForge.EVENT_BUS.addListener(TrackConnections::tick);

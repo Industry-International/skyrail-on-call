@@ -1,6 +1,11 @@
 package com.xkmxz.skyrail_on_call.item;
 
+import com.simibubi.create.content.trains.station.StationBlockEntity;
 import com.simibubi.create.content.trains.track.ITrackBlock;
+import com.xkmxz.skyrail_on_call.server.callsign.BindingActions;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResultHolder;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
 import java.util.List;
@@ -36,6 +41,13 @@ public final class CallSignItem extends BlockItem {
     public InteractionResult onItemUseFirst(@Nonnull ItemStack stack, @Nonnull UseOnContext context) {
         Level level = context.getLevel();
         BlockPos track = context.getClickedPos();
+        if (context.getPlayer() != null && context.getPlayer().isShiftKeyDown()) {
+            var endpoint = level.getBlockEntity(track);
+            if (endpoint instanceof CallSignEntity || endpoint instanceof StationBlockEntity) {
+                if (context.getPlayer() instanceof ServerPlayer player) BindingActions.click(player, endpoint);
+                return InteractionResult.sidedSuccess(level.isClientSide);
+            }
+        }
         if (!(level.getBlockState(track).getBlock() instanceof ITrackBlock)) {
             return InteractionResult.PASS;
         }
@@ -46,6 +58,16 @@ public final class CallSignItem extends BlockItem {
             }
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    @Override
+    @Nonnull
+    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        if (player.isShiftKeyDown()) {
+            if (player instanceof ServerPlayer server) BindingActions.cancel(server);
+            return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide);
+        }
+        return super.use(level, player, hand);
     }
 
     @Override
@@ -79,6 +101,7 @@ public final class CallSignItem extends BlockItem {
     public void appendHoverText(@Nonnull ItemStack stack, @Nonnull TooltipContext context,
                                 @Nonnull List<Component> tooltip, @Nonnull TooltipFlag flag) {
         super.appendHoverText(stack, context, tooltip, flag);
+        tooltip.add(BindingActions.text("hint"));
         CompoundTag target = selection(stack);
         if (target.contains("Track", Tag.TAG_LONG)) {
             tooltip.add(Component.translatable("skyrail_on_call.selection_tooltip",

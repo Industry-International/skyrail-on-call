@@ -10,6 +10,7 @@ import com.simibubi.create.content.trains.graph.TrackEdge;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.graph.TrackNode;
 import com.simibubi.create.content.trains.station.GlobalStation;
+import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import java.util.UUID;
 import java.util.function.Supplier;
 import net.createmod.catnip.data.Couple;
@@ -25,8 +26,17 @@ public final class RemoteTrackDestination extends GlobalStation {
     final TrackEdge edge;
     final TrackEdge reverse;
     final Vec3 location;
+    private final StationBindings bindings;
+    private final StationBindings.Link link;
 
     RemoteTrackDestination(TrackGraph graph, TrackEdge edge, TrackEdge reverse, double fraction) {
+        this(graph, edge, reverse, fraction, null, null);
+    }
+
+    RemoteTrackDestination(TrackGraph graph, TrackEdge edge, TrackEdge reverse, double fraction,
+                           StationBindings bindings, StationBindings.Link link) {
+        this.bindings = bindings;
+        this.link = link;
         this.graph = graph;
         this.edge = edge;
         this.reverse = reverse;
@@ -37,6 +47,13 @@ public final class RemoteTrackDestination extends GlobalStation {
     }
 
     boolean isOn(TrackGraph currentGraph) {
+        if (link != null) {
+            var platform = link.station(graph);
+            if (bindings.at(link.sign()) != link || platform == null || platform.edgeLocation == null
+                || !platform.edgeLocation.getFirst().equals(edge.node1.getLocation())
+                || !platform.canApproachFrom(edge.node2)
+                || Math.abs(platform.getLocationOn(edge) - getLocationOn(edge)) > 0.001) return false;
+        }
         return currentGraph == graph
             && graph.getConnection(Couple.create(edge.node1, edge.node2)) == edge
             && graph.getConnection(Couple.create(edge.node2, edge.node1)) == reverse;
@@ -73,22 +90,28 @@ public final class RemoteTrackDestination extends GlobalStation {
             return true;
         });
         try {
-            return withEdgePoint(() -> findPath(train, forward));
+            return findPath(train, forward);
         } finally {
             DETOUR.remove();
         }
     }
 
     DiscoveredPath findPath(Train train, boolean forward) {
+        if (link == null) return withEdgePoint(() -> search(train, forward, this));
+        var target = link.station(graph);
+        return target == null ? null : search(train, forward, target);
+    }
+
+    private DiscoveredPath search(Train train, boolean forward, GlobalStation target) {
         var start = CallJourney.front(train, forward ? 1 : -1);
         var initialEdge = forward ? start.edge : graph.getConnection(Couple.create(start.node2, start.node1));
         if (initialEdge == null) return null;
         var result = new MutableObject<DiscoveredPath>();
         var stations = new ArrayList<GlobalStation>();
-        stations.add(this);
+        stations.add(target);
         train.navigation.search(Double.MAX_VALUE, Double.MAX_VALUE, forward, stations,
             (distance, cost, reachedVia, entry, station) -> {
-                if (station != this) return false;
+                if (station != target) return false;
                 // Create probes a new edge before recording its predecessor. Accept the
                 // target now and reconstruct the path when the edge leaves the queue.
                 if (entry.getSecond() != initialEdge && !reachedVia.containsKey(entry.getSecond())) return true;
@@ -130,6 +153,10 @@ public final class RemoteTrackDestination extends GlobalStation {
         double fraction = point.position / point.edge.getLength();
         return Math.abs(point.position - locationOnTrack) <= 0.25
             && point.edge.getPosition(graph, fraction).distanceToSqr(location) <= 0.25 * 0.25;
+    }
+
+    boolean dock(Train train) {
+        return link == null || StationStops.arrive(train, link.station(graph));
     }
 
     double startAutomatic(Train train, DiscoveredPath path) {

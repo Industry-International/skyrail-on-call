@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.train.state;
 
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -11,6 +12,7 @@ public final class JourneyState {
     private final Direction axis;
     private final int direction;
     private final int arrivalSide;
+    private final UUID platform;
     private Phase phase = Phase.APPROACH;
     private long phaseSince;
     private boolean carriedPassenger;
@@ -20,11 +22,20 @@ public final class JourneyState {
     }
 
     public JourneyState(BlockPos stop, Direction axis, int direction, long now, int arrivalSide) {
+        this(stop, axis, direction, now, arrivalSide, null);
+    }
+
+    public JourneyState(BlockPos stop, Direction axis, int direction, long now, int arrivalSide, UUID platform) {
+        this.platform = platform;
         this.stop = stop;
         this.axis = axis;
         this.direction = direction;
         this.arrivalSide = arrivalSide;
         this.phaseSince = now;
+    }
+
+    public UUID platform() {
+        return platform;
     }
 
     public BlockPos stop() {
@@ -81,6 +92,7 @@ public final class JourneyState {
         tag.putLong("PhaseSince", phaseSince);
         tag.putBoolean("CarriedPassenger", carriedPassenger);
         tag.putInt("ArrivalSide", arrivalSide);
+        if (platform != null) tag.putUUID("Platform", platform);
         return tag;
     }
 
@@ -91,7 +103,8 @@ public final class JourneyState {
             return null;
         }
         JourneyState journey = new JourneyState(BlockPos.of(tag.getLong("Stop")), axis, direction,
-            tag.getLong("PhaseSince"), Integer.signum(tag.getInt("ArrivalSide")));
+            tag.getLong("PhaseSince"), Integer.signum(tag.getInt("ArrivalSide")),
+            tag.hasUUID("Platform") ? tag.getUUID("Platform") : null);
         try {
             journey.phase = Phase.valueOf(tag.getString("Phase"));
         } catch (IllegalArgumentException ignored) {

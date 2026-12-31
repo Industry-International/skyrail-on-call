@@ -11,6 +11,7 @@ import com.simibubi.create.content.trains.signal.SignalBoundary;
 import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.server.callsign.BoundCallStops;
 import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
+import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import javax.annotation.Nullable;
 import net.minecraft.network.chat.Component;
 import com.xkmxz.skyrail_on_call.config.Config;
@@ -66,13 +67,21 @@ public final class CallJourney {
                 if (level == null || train.graph == null || train.derailed || now - journey.phaseSince() >= APPROACH_TIMEOUT) {
                     failApproach(server, train, journey, now);
                 } else {
-                    double remaining = journey.graphApproach() ? distanceAlongTrack(level, train, journey)
+                    var stop = journey.graphApproach()
+                        ? TrainPlacement.stopAnchor(level, data.skyrail$station(), journey.stop()) : null;
+                    double remaining = journey.graphApproach() ? distanceAlongTrack(stop, train, journey)
                         : distanceToStop(train, journey);
                     if (!Double.isFinite(remaining)) {
                         failApproach(server, train, journey, now);
                     } else if (remaining <= EPSILON) {
                         drive(train, 0);
-                        StationStops.of(train).leaveOrigin(Vec3.atBottomCenterOf(journey.stop()), journey.direction());
+                        if (stop != null && stop.platform() != null && !StationStops.arrive(train, stop.platform())) {
+                            failApproach(server, train, journey, now);
+                            break;
+                        }
+                        Vec3 origin = stop != null && stop.platform() != null
+                            ? stop.point().getPosition(train.graph) : Vec3.atBottomCenterOf(journey.stop());
+                        StationStops.of(train).leaveOrigin(origin, journey.direction());
                         change(journey, occupied && !NavigationTrips.holdForBoarding(train) ? Phase.CRUISE : Phase.WAITING, now);
                         var owner = train.owner;
                         var caller = owner == null ? null : server.getPlayerList().getPlayer(owner);
@@ -140,14 +149,15 @@ public final class CallJourney {
         }
     }
 
-    private static double distanceAlongTrack(ServerLevel level, Train train, JourneyState journey) {
-        var stop = TrainPlacement.trackAnchor(level, journey.stop());
-        if (stop == null || stop.graph() != train.graph || stop.forward() != journey.axis()) {
+    private static double distanceAlongTrack(TrainPlacement.TrackAnchor stop, Train train, JourneyState journey) {
+        if (stop == null || stop.graph() != train.graph || stop.forward() != journey.axis()
+            || !stop.allows(journey.arrivalSide())
+            || !java.util.Objects.equals(journey.platform(), stop.platform() == null ? null : stop.platform().id)) {
             return Double.POSITIVE_INFINITY;
         }
         TravellingPoint target = stop.point();
         double wheelOffset = AllBlocks.SMALL_BOGEY.get().getWheelPointSpacing() / 2;
-        if (!followTrack(train.graph, target, wheelOffset * journey.arrivalSide())) {
+        if (stop.platform() == null && !followTrack(train.graph, target, wheelOffset * journey.arrivalSide())) {
             return Double.POSITIVE_INFINITY;
         }
         int direction = journey.direction();
@@ -284,7 +294,9 @@ public final class CallJourney {
                         && station.canApproachFrom(edgePoint.getSecond().getSecond())) {
                         var edge = scout.edge;
                         Vec3 at = edge.getPosition(train.graph, station.getLocationOn(edge) / edge.getLength());
-                        var candidate = new StationStops.Stop(at, Component.literal(station.name), from.distanceTo(at));
+                        boolean linked = StationBindings.get(level).bound(station);
+                        var candidate = new StationStops.Stop(at, Component.literal(station.name), null,
+                            linked ? Math.abs(offset) : from.distanceTo(at), linked ? station : null);
                         if (stops.accepts(at)) {
                             found[0] = candidate;
                         }

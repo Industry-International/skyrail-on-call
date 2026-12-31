@@ -8,7 +8,9 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
+import com.xkmxz.skyrail_on_call.server.callsign.BindingActions;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
+import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
@@ -135,6 +137,10 @@ public final class CallSignCommands {
         BlockPos track = BlockPosArgument.getBlockPos(context, "track");
         if (!level.hasChunk(SectionPos.blockToSectionCoord(signPos.getX()), SectionPos.blockToSectionCoord(signPos.getZ())) || !(level.getBlockEntity(signPos) instanceof CallSignEntity sign)) {
             source.sendFailure(Component.translatable("skyrail_on_call.no_sign"));
+            return 0;
+        }
+        if (StationBindings.get(level).at(signPos) != null) {
+            source.sendFailure(BindingActions.text("taken"));
             return 0;
         }
         if (TemporaryTrains.hasTrain(level, signPos)) {

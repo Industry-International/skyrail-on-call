@@ -12,6 +12,9 @@ public final class ClaimMenuTypes {
     private static final DeferredRegister<MenuType<?>> TYPES =
         DeferredRegister.create(Registries.MENU, Skyrail_on_call.ID);
 
+    public static final Supplier<MenuType<BindingMenu>> BINDING =
+        TYPES.register("station_binding", () -> IMenuTypeExtension.create(BindingMenu::new));
+
     public static final Supplier<MenuType<ClaimPaymentMenu>> PAYMENT =
         TYPES.register("claim_payment", () -> IMenuTypeExtension.create(ClaimPaymentMenu::new));
 

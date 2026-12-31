@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.block.entity;
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.server.callsign.BoundCallStops;
 import com.xkmxz.skyrail_on_call.train.template.StationNameGroup.StationName;
+import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import java.util.UUID;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -24,6 +25,14 @@ public final class CallSignEntity extends BlockEntity {
     }
 
     public BlockPos track() {
+        if (level instanceof ServerLevel server) {
+            var link = StationBindings.get(server).at(worldPosition);
+            if (link != null) return link.track();
+        }
+        return track;
+    }
+
+    public BlockPos originalTrack() {
         return track;
     }
 
@@ -51,6 +60,7 @@ public final class CallSignEntity extends BlockEntity {
 
     public void bind(BlockPos pos) {
         if (level instanceof ServerLevel server) {
+            if (StationBindings.get(server).at(worldPosition) != null) return;
             BoundCallStops.remove(server, this);
         }
         track = pos.immutable();

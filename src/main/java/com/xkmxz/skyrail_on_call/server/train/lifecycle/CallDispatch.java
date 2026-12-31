@@ -4,6 +4,8 @@ import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasL
 
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.Create;
+import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations.Station;
+import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackGraph;
@@ -52,7 +54,7 @@ final class CallDispatch {
 
     // Keep the original order even when an approach becomes blocked during preparation.
     private record Call(ServerLevel level, UUID caller, GlobalPos station, BlockPos stop,
-                        List<TrainTemplate> formation, TrainSeries series, int side, GlobalPos reuseTarget) {
+                        List<TrainTemplate> formation, TrainSeries series, int side, Station reuseTarget, StationBindings.Link link) {
         boolean matches(GlobalPos sign, UUID player) {
             return station.equals(sign) && caller.equals(player);
         }
@@ -64,6 +66,7 @@ final class CallDispatch {
         boolean active(ServerPlayer player) {
             return player != null && player.serverLevel() == level && hasLoadedChunk(level, station.pos())
                 && level.getBlockEntity(station.pos()) instanceof CallSignEntity sign
+                && StationBindings.get(level).at(station.pos()) == link
                 && (sign.track() == null || stop.equals(sign.track()))
                 && NavigationTrips.authorizedCall(player, station);
         }
@@ -99,13 +102,14 @@ final class CallDispatch {
     }
 
     static String queue(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos stop,
-                        List<TrainTemplate> formation, TrainSeries series, int arrivalSide, GlobalPos reuseTarget) {
+                        List<TrainTemplate> formation, TrainSeries series, int arrivalSide, Station reuseTarget) {
         UUID id = caller.getUUID();
         var existing = TemporaryTrains.find(level, station.pos());
         if (existing != null && id.equals(existing.owner) && !NavigationTrips.idle(existing) || QUEUE.stream().anyMatch(call ->
             call.caller.equals(id) && call.sharesStop(station, stop))) return "already_called";
         if (QUEUE.size() >= 64) return "call_busy";
-        var call = new Call(level, id, station, stop, formation, series, arrivalSide, reuseTarget);
+        var call = new Call(level, id, station, stop, formation, series, arrivalSide, reuseTarget,
+            StationBindings.get(level).at(station.pos()));
         String status = promote(call);
         if ("call_queued".equals(status) || "preparing_call".equals(status)) QUEUE.add(call);
         return status;
@@ -119,7 +123,7 @@ final class CallDispatch {
         if (PENDING.size() + APPROACHING.size() + NavigationTrips.pickupCount() >= Performance.DISPATCH_LIMIT.get()) return "call_queued";
         var existing = TemporaryTrains.find(call.level, call.station.pos());
         if (existing != null && !NavigationTrips.idle(existing)) return "call_queued";
-        var anchor = TrainPlacement.trackAnchor(call.level, call.stop);
+        var anchor = TrainPlacement.stopAnchor(call.level, call.station, call.stop);
         if (anchor == null) return "invalid_track";
         var point = anchor.point().getPosition(anchor.graph());
         int side = call.side;
@@ -127,7 +131,7 @@ final class CallDispatch {
         var series = call.series;
         // Only the administrator's explicit new-train request has a side but no reuse target.
         if (side == 0 || call.reuseTarget != null) {
-            var match = NavigationTrips.nearestIdle(call.level, call.stop, anchor, call.reuseTarget);
+            var match = NavigationTrips.nearestIdle(call.level, call.station, call.stop, anchor, call.reuseTarget);
             if (match != null) {
                 if (existing != null && existing != match.train()
                     || stopOccupied(call.level, call.stop, point, match.train())
@@ -143,7 +147,7 @@ final class CallDispatch {
         if (series == null && call.reuseTarget != null) {
             var player = call.level.getServer().getPlayerList().getPlayer(call.caller);
             if (player == null) return "nav.no_route";
-            var fallback = TemporaryTrains.previewNavigation(player, call.stop, call.reuseTarget);
+            var fallback = TemporaryTrains.previewNavigation(player, call.station, call.stop, call.reuseTarget);
             if (fallback == null) return "nav.no_route";
             formation = fallback.formation();
             series = fallback.series();
@@ -201,6 +205,7 @@ final class CallDispatch {
     private static List<Candidate> candidates(ServerLevel level, TrainPlacement.TrackAnchor anchor) {
         List<Candidate> candidates = new ArrayList<>();
         for (int side : new int[] {1, -1}) {
+            if (!anchor.allows(side)) continue;
             TravellingPoint scout = TrainPlacement.copy(anchor.point());
             Set<ChunkPos> route = new LinkedHashSet<>();
             Set<ChunkPos> approach = Set.of();
@@ -369,7 +374,7 @@ final class CallDispatch {
             if (finished || !active(player)) {
                 return true;
             }
-            var anchor = TrainPlacement.trackAnchor(level, stop);
+            var anchor = TrainPlacement.stopAnchor(level, station, stop);
             if (anchor == null || anchor.graph() != graph) {
                 notifyCaller("invalid_track");
                 return true;
@@ -451,7 +456,7 @@ final class CallDispatch {
                         formation, () -> clearApproach(candidate)
                             ? TrainPlacement.resolve(level, graph, candidate.start(), formation, layout) : null,
                         station, () -> new JourneyState(stop, axis, 1, level.getServer().overworld().getGameTime(),
-                            candidate.arrivalSide()), series, this::complete);
+                            candidate.arrivalSide(), call.link == null ? null : call.link.id()), series, this::complete);
                     if (!preparing) {
                         retry = true;
                         return true;

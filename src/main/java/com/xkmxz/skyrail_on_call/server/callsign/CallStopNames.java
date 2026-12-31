@@ -46,6 +46,11 @@ public final class CallStopNames extends SavedData {
         get(level).put(track, StationName.legacy(name));
     }
 
+    static void removeLocalName(ServerLevel level, BlockPos sign) {
+        var data = get(level);
+        if (data.names.remove(sign) != null) data.setDirty();
+    }
+
     private static CallStopNames get(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(FACTORY, "skyrail_on_call_station_names");
     }

@@ -47,8 +47,9 @@ public final class CallSignActions {
 
     public static void rename(ServerLevel level, CallSignEntity sign, String name, @Nullable Player editor) {
         if (sign.track() != null) {
-            CallStopNames.rename(level, sign.track(), name);
-        } else {
+            CallStopNames.rename(level, StationBindings.get(level).nameKey(sign.getBlockPos(), sign.track()), name);
+        }
+        if (sign.originalTrack() == null) {
             if (editor != null) sign.claimName(editor.getUUID());
             sign.setLocalName(StationName.legacy(name));
         }
@@ -60,7 +61,7 @@ public final class CallSignActions {
         var stations = NavigationStations.get(player);
         var key = GlobalPos.of(level.dimension(), pos);
         if (sign.track() != null && stations.get(player, key) == null) {
-            if (!TemporaryTrains.isCallStop(level, sign.track())) {
+            if (StationBindings.get(level).at(pos) == null && !TemporaryTrains.isCallStop(level, sign.track())) {
                 player.displayClientMessage(Component.translatable("skyrail_on_call.invalid_track"), true);
                 return;
             }

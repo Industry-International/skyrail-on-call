@@ -10,6 +10,7 @@ import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
 import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
 import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations;
+import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
@@ -290,7 +291,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
                         NavigationTrips.waitForTrain(player, origin, target, selectedStation, name, preview);
                     }
                 } else {
-                    feedback = NavigationTrips.text(preview.alreadyThere() ? "already_there"
+                    feedback = NavigationTrips.text(preview.alreadyThere() ? (preview.arrive(train) ? "already_there" : "busy")
                         : NavigationTrips.start(player, train, target, selectedStation, name, preview) ? "travel" : "busy");
                 }
             }
@@ -304,12 +305,9 @@ public final class NavigationMenu extends AbstractContainerMenu {
             case RENAME -> {
                 String name = request.data().getString("Name").strip();
                 if (!TrainTemplates.validStationName(name)) return;
-                if (source != null && canRename(player, source)) {
-                    CallStopNames.rename(player.serverLevel(), source.track(), name);
-                    feedback = NavigationTrips.text("renamed");
-                } else if (mode == Mode.SIGN
+                if (mode == Mode.SIGN
                     && player.serverLevel().getBlockEntity(origin.pos()) instanceof CallSignEntity sign
-                    && CallSignActions.canRenameUnbound(player, sign)) {
+                    && (source != null ? canRename(player, source) : CallSignActions.canRenameUnbound(player, sign))) {
                     CallSignActions.rename(player.serverLevel(), sign, name, player);
                     feedback = NavigationTrips.text("renamed");
                 }
@@ -462,7 +460,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             || !pickup.sign().dimension().equals(target.dimension()) || pickup.sign().equals(selectedStation)) return null;
         // The passenger leg starts at the pickup station and is planned when the player boards.
         var server = player.getServer();
-        return NavigationTrips.plan(server, train, GlobalPos.of(pickup.sign().dimension(), pickup.track()), true);
+        return NavigationTrips.plan(server, train, pickup.target(), pickup.sign());
     }
 
     private void refreshRegistryPreview(ServerPlayer player, Train train) {
@@ -475,7 +473,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
             if (trainSource == Source.NEW) {
                 if (exact && pickup.sign().dimension().equals(player.serverLevel().dimension())
                     && hasLoadedChunk(player.serverLevel(), pickup.sign().pos())) {
-                    callPlan = TemporaryTrains.previewNavigation(player, pickup.track(), target);
+                    var destination = NavigationStations.get(player).get(player, selectedStation);
+                    callPlan = TemporaryTrains.previewNavigation(player, pickup.sign(), pickup.track(), destination);
                     if (callPlan != null) preview = callPlan.plan();
                 }
             } else {
@@ -523,10 +522,10 @@ public final class NavigationMenu extends AbstractContainerMenu {
             if (boarding == null || requested == null || boarding.sign().equals(destinationKey)) return;
             if (trainSource == Source.NEW) {
                 if (!dimension.equals(player.serverLevel().dimension()) || !hasLoadedChunk(player.serverLevel(), boarding.sign().pos())) return;
-                var call = TemporaryTrains.previewNavigation(player, boarding.track(), requested);
+                var call = TemporaryTrains.previewNavigation(player, boarding.sign(), boarding.track(), stations.get(player, destinationKey));
                 if (call != null) mapCheck.putLongArray("RouteCurves", call.previewGeometry());
             } else {
-                var plan = NavigationTrips.plan(player.getServer(), train, GlobalPos.of(dimension, boarding.track()), true);
+                var plan = NavigationTrips.plan(player.getServer(), train, boarding.target(), boarding.sign());
                 if (plan != null) mapCheck.putLongArray("RouteCurves", plan.geometry());
             }
             mapCheck.putLong("PickupTrack", boarding.track().asLong());
@@ -582,10 +581,10 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private NavigationTrips.Plan plan(ServerPlayer player, NavigationStations.Station source, Train train) {
         if (mode == Mode.SIGN) {
             callPlan = source == null || !origin.dimension().equals(target.dimension()) || source.track().equals(target.pos())
-                ? null : TemporaryTrains.previewStationCall(player, source.track(), target);
+                ? null : TemporaryTrains.previewStationCall(player, source, NavigationStations.get(player).get(player, selectedStation));
             return callPlan == null ? null : callPlan.plan();
         }
-        return NavigationTrips.plan(player.getServer(), train, target, exact);
+        return NavigationTrips.plan(player.getServer(), train, target, selectedStation);
     }
 
     private static boolean canRename(ServerPlayer player, NavigationStations.Station source) {
@@ -717,11 +716,12 @@ public final class NavigationMenu extends AbstractContainerMenu {
             var station = data.get(player, pos);
             if (station == null) continue;
             var level = player.getServer().getLevel(pos.dimension());
-            var assigned = level == null ? null : CallStopNames.assignedName(level, station.track());
+            var assigned = level == null ? null : CallStopNames.assignedName(level, station.nameKey(level));
             String name = assigned == null ? null : assigned.json();
             boolean available = (mode != Mode.SIGN || source != null && !source.track().equals(station.track()))
                 && dimension.equals(pos.dimension())
-                && level != null && (!hasLoadedChunk(level, station.track()) || TemporaryTrains.isCallStop(level, station.track()));
+                && level != null && (StationBindings.get(level).at(pos.pos()) != null
+                    || !hasLoadedChunk(level, station.track()) || TemporaryTrains.isCallStop(level, station.track()));
             var old = count < stationRows.size() ? stationRows.get(count) : null;
             if (old == null || !old.station.equals(station) || !Objects.equals(old.name, name) || old.available != available) {
                 var tag = NavigationStations.position(pos);

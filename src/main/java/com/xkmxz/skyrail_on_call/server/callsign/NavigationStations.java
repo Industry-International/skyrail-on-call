@@ -19,6 +19,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.saveddata.SavedData;
 
@@ -29,9 +30,17 @@ public final class NavigationStations extends SavedData {
     private final Map<UUID, Set<GlobalPos>> discoveries = new HashMap<>();
 
     public record Station(GlobalPos sign, BlockPos track, UUID owner) {
+        public GlobalPos target() {
+            return GlobalPos.of(sign.dimension(), track);
+        }
+
+        public BlockPos nameKey(ServerLevel level) {
+            return StationBindings.get(level).nameKey(sign.pos(), track);
+        }
+
         public Component name(ServerPlayer player) {
             var level = player.getServer().getLevel(sign.dimension());
-            var assigned = level == null ? null : CallStopNames.assignedName(level, track);
+            var assigned = level == null ? null : CallStopNames.assignedName(level, nameKey(level));
             return assigned == null ? Component.translatable("skyrail_on_call.nav.fallback", track.toShortString())
                 : assigned.component(player.registryAccess());
         }
@@ -39,6 +48,22 @@ public final class NavigationStations extends SavedData {
 
     public static NavigationStations get(ServerPlayer player) {
         return player.getServer().overworld().getDataStorage().computeIfAbsent(FACTORY, "skyrail_on_call_navigation");
+    }
+
+    static void updateTrack(ServerLevel level, BlockPos pos, BlockPos track) {
+        var data = level.getServer().overworld().getDataStorage().computeIfAbsent(FACTORY, "skyrail_on_call_navigation");
+        var key = GlobalPos.of(level.dimension(), pos);
+        var old = data.stations.get(key);
+        if (old == null) return;
+        if (track == null) data.stations.remove(key);
+        else data.stations.put(key, new Station(key, track, old.owner()));
+        data.setDirty();
+    }
+
+    public boolean canManage(ServerPlayer player, CallSignEntity sign) {
+        var station = stations.get(GlobalPos.of(player.serverLevel().dimension(), sign.getBlockPos()));
+        var owner = station == null ? sign.nameOwner() : station.owner();
+        return owner == null || player.hasPermissions(2) || player.getUUID().equals(owner);
     }
 
     public Station discover(ServerPlayer player, CallSignEntity sign) {
@@ -56,7 +81,7 @@ public final class NavigationStations extends SavedData {
     }
 
     public Station get(ServerPlayer player, GlobalPos key) {
-        if (!discoveries.getOrDefault(player.getUUID(), Set.of()).contains(key)) return null;
+        if (key == null || !discoveries.getOrDefault(player.getUUID(), Set.of()).contains(key)) return null;
         var station = stations.get(key);
         if (station == null) return null;
         var level = player.getServer().getLevel(key.dimension());

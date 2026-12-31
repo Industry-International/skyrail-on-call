@@ -9,7 +9,10 @@ import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackEdge;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.graph.TrackGraphHelper;
+import com.simibubi.create.content.trains.station.GlobalStation;
 import com.simibubi.create.content.trains.track.ITrackBlock;
+import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
+import net.minecraft.core.GlobalPos;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.train.TrackGeometry;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
@@ -61,7 +64,35 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
         }
     }
 
-    public record TrackAnchor(TrackGraph graph, Direction forward, TravellingPoint point) {}
+    public record TrackAnchor(TrackGraph graph, Direction forward, TravellingPoint point, GlobalStation platform) {
+        public boolean allows(int side) {
+            return platform == null || platform.canApproachFrom(side > 0 ? point.node2 : point.node1);
+        }
+    }
+
+    // 保留原来的正轴约定，进站方向单独由 Create 的站台决定。
+    public static TrackAnchor stopAnchor(ServerLevel level, GlobalPos sign, BlockPos track) {
+        var bindings = StationBindings.get(level);
+        var link = bindings.at(sign.pos());
+        if (link == null) return trackAnchor(level, track);
+        if (!link.track().equals(track)) return null;
+        var graph = bindings.graph(link);
+        return graph == null ? null : platformAnchor(graph, link.station(graph));
+    }
+
+    public static TrackAnchor platformAnchor(TrackGraph graph, GlobalStation platform) {
+        if (platform == null || platform.assembling || platform.edgeLocation == null) return null;
+        var nodes = platform.edgeLocation.map(graph::locateNode);
+        if (nodes.getFirst() == null || nodes.getSecond() == null) return null;
+        var edge = graph.getConnection(nodes);
+        if (edge == null || edge.isInterDimensional() || edge.getLength() <= 0) return null;
+        double position = platform.getLocationOn(edge);
+        var axis = edge.getDirectionAt(position);
+        Direction forward = Math.abs(axis.x) >= Math.abs(axis.z) ? Direction.EAST : Direction.SOUTH;
+        var point = new TravellingPoint(edge.node1, edge.node2, edge, position, false);
+        if (axis.dot(Vec3.atLowerCornerOf(forward.getNormal())) < 0) point = reverse(graph, point);
+        return point == null ? null : new TrackAnchor(graph, forward, point, platform);
+    }
 
     public static TrackAnchor trackAnchor(ServerLevel level, BlockPos trackPos) {
         if (!hasLoadedChunk(level, trackPos)) {
@@ -92,7 +123,7 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
         if (edge.getDirectionAt(location.position).dot(Vec3.atLowerCornerOf(forward.getNormal())) < 0) {
             point = reverse(graph, point);
         }
-        return point == null ? null : new TrackAnchor(graph, forward, point);
+        return point == null ? null : new TrackAnchor(graph, forward, point, null);
     }
 
     static TravellingPoint copy(TravellingPoint point) {

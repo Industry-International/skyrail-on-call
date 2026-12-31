@@ -5,6 +5,7 @@ import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasL
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.Create;
+import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations.Station;
 import com.simibubi.create.content.contraptions.actors.trainControls.ControlsBlock;
 import com.simibubi.create.content.trains.entity.AddTrainPacket;
 import com.simibubi.create.content.trains.entity.Carriage;
@@ -88,7 +89,7 @@ public final class TemporaryTrains {
     }
 
     public record NavigationCall(NavigationTrips.Plan plan, List<TrainTemplate> formation,
-                                 TrainSeries series, int arrivalSide, long[] previewGeometry, GlobalPos reuseTarget) {}
+                                 TrainSeries series, int arrivalSide, long[] previewGeometry, Station reuseTarget) {}
 
     public static boolean accepted(String result) {
         return "approaching".equals(result) || "called".equals(result)
@@ -112,30 +113,36 @@ public final class TemporaryTrains {
             call.arrivalSide(), call.reuseTarget());
     }
 
-    public static NavigationCall previewStationCall(ServerPlayer player, BlockPos track, GlobalPos target) {
+    public static NavigationCall previewStationCall(ServerPlayer player, Station source, Station target) {
+        if (target == null) return null;
+        var track = source.track();
         var level = player.serverLevel();
-        var anchor = TrainPlacement.trackAnchor(level, track);
+        var anchor = TrainPlacement.stopAnchor(level, source.sign(), track);
         if (anchor == null) return null;
-        var match = NavigationTrips.nearestIdle(level, track, anchor, target);
+        var match = NavigationTrips.nearestIdle(level, source.sign(), track, anchor, target);
         if (match != null) {
             var plan = match.onward();
             return new NavigationCall(plan, List.of(), null, 0, plan.geometry(), target);
         }
-        var spawn = previewNavigation(player, track, target);
+        var spawn = previewNavigation(player, source.sign(), track, target);
         return spawn == null ? null : new NavigationCall(spawn.plan(), spawn.formation(), spawn.series(),
             spawn.arrivalSide(), spawn.previewGeometry(), target);
     }
 
-    public static NavigationCall previewNavigation(ServerPlayer player, BlockPos track, GlobalPos target) {
+    public static NavigationCall previewNavigation(ServerPlayer player, GlobalPos sign, BlockPos track, Station target) {
+        if (target == null) return null;
         ServerLevel level = player.serverLevel();
-        var anchor = TrainPlacement.trackAnchor(level, track);
+        var anchor = TrainPlacement.stopAnchor(level, sign, track);
         var series = TrainTemplates.selected();
         if (anchor == null || series == null) return null;
         var formation = series.sample();
         var layout = TrainPlacement.layout(level, formation);
         var point = anchor.point();
         for (int direction : new int[]{1, -1}) {
-            var start = direction > 0 ? point : TrainPlacement.reverse(anchor.graph(), point);
+            if (!anchor.allows(direction)) continue;
+            var start = direction > 0 ? TrainPlacement.copy(point) : TrainPlacement.reverse(anchor.graph(), point);
+            if (anchor.platform() != null && start != null
+                && !CallJourney.followTrack(anchor.graph(), start, -formation.getFirst().leading().halfSpacing())) continue;
             if (start == null) continue;
             var placement = TrainPlacement.resolve(level, anchor.graph(), start, formation, layout);
             if (placement == null) continue;
@@ -145,7 +152,7 @@ public final class TemporaryTrains {
             var settings = new StructurePlaceSettings();
             boolean rearCab = rear.structure().filterBlocks(BlockPos.ZERO, settings, controls).stream()
                 .anyMatch(block -> rear.rotation().rotate(block.state().getValue(ControlsBlock.FACING)) == Direction.WEST);
-            var plan = NavigationTrips.plan(player.getServer(), train, target, true, rearCab);
+            var plan = NavigationTrips.plan(player.getServer(), train, target.target(), target.sign(), rearCab);
             if (plan == null) continue;
             var geometry = plan.geometry();
             if (geometry.length > 0) {

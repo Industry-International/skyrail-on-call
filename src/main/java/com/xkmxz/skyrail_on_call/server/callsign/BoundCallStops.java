@@ -13,20 +13,20 @@ public final class BoundCallStops {
     private static final Map<ServerLevel, Map<BlockPos, Set<BlockPos>>> LEVELS = new WeakHashMap<>();
 
     public static void add(ServerLevel level, CallSignEntity sign) {
-        if (sign.track() != null) {
+        if (sign.originalTrack() != null && StationBindings.get(level).at(sign.getBlockPos()) == null) {
             LEVELS.computeIfAbsent(level, key -> new HashMap<>())
-                .computeIfAbsent(sign.track(), key -> new HashSet<>()).add(sign.getBlockPos());
+                .computeIfAbsent(sign.originalTrack(), key -> new HashSet<>()).add(sign.getBlockPos());
         }
     }
 
     public static void remove(ServerLevel level, CallSignEntity sign) {
         var tracks = LEVELS.get(level);
-        if (tracks == null || sign.track() == null) {
+        if (tracks == null || sign.originalTrack() == null) {
             return;
         }
-        var signs = tracks.get(sign.track());
+        var signs = tracks.get(sign.originalTrack());
         if (signs != null && signs.remove(sign.getBlockPos()) && signs.isEmpty()) {
-            tracks.remove(sign.track());
+            tracks.remove(sign.originalTrack());
         }
     }
 

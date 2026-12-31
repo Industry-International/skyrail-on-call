@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.train.journey;
 
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
+import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
@@ -22,13 +23,18 @@ public final class StationStops {
     private static final String TEXT = "skyrail_on_call.station.";
     private static final Map<Train, StationStops> STATES = new HashMap<>();
 
-    record Stop(Vec3 position, Component name, @Nullable StationName localized, double distance) {
+    record Stop(Vec3 position, Component name, @Nullable StationName localized, double distance,
+                @Nullable GlobalStation platform) {
+        Stop(Vec3 position, Component name, @Nullable StationName localized, double distance) {
+            this(position, name, localized, distance, null);
+        }
+
         Stop(Vec3 position, Component name, double distance) {
             this(position, name, null, distance);
         }
 
         Stop atDistance(double distance) {
-            return new Stop(position, name, localized, distance);
+            return new Stop(position, name, localized, distance, platform);
         }
 
         Component displayName() {
@@ -164,6 +170,30 @@ public final class StationStops {
         return bypassed == null || bypassed.position().distanceToSqr(position) > SAME_PLATFORM * SAME_PLATFORM;
     }
 
+    static boolean arrive(Train train, GlobalStation platform) {
+        if (platform == null || platform.assembling || train.graph == null || train.derailed) return false;
+        var present = platform.getPresentTrain();
+        if (present != null) return present == train;
+        if (train.navigation.destination != null) return false;
+        double previousDistance = train.navigation.distanceToDestination;
+        train.navigation.distanceToDestination = 0;
+        platform.reserveFor(train);
+        if (platform.getNearestTrain() != train) {
+            train.navigation.distanceToDestination = previousDistance;
+            return false;
+        }
+        if (train.currentStation != null && train.getCurrentStation() != platform) train.leaveStation();
+        // 原版 arriveAt 会推进时刻表。手动接管期间只同步停靠状态。
+        if (train.runtime.getSchedule() == null) {
+            train.arriveAt(platform);
+        } else {
+            train.setCurrentStation(platform);
+            train.reservedSignalBlocks.clear();
+        }
+        Create.RAILWAYS.markTracksDirty();
+        return true;
+    }
+
     double limit(Train train, ServerLevel level, Stop stop, double clearDistance) {
         upcoming = stop;
         if (stop == null || stop.distance() > clearDistance) {
@@ -177,7 +207,11 @@ public final class StationStops {
             return Double.POSITIVE_INFINITY;
         }
         if (stop.distance() > 0.02) {
-            return stop.distance();
+            return stop.platform() == null ? stop.distance() : stop.distance() - 0.005;
+        }
+        if (stop.platform() != null) {
+            CallJourney.drive(train, 0);
+            if (!arrive(train, stop.platform())) return 0;
         }
         holding = stop;
         departure = level.getGameTime() + 20L * seconds(train);

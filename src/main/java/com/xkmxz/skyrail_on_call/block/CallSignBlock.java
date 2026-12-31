@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.block;
 import com.mojang.serialization.MapCodec;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
+import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
@@ -33,6 +34,14 @@ final class CallSignBlock extends Block implements EntityBlock {
         Block.box(3, 9, 3, 13, 15, 13),
         Block.box(2.5, 15, 2.5, 13.5, 16, 13.5)
     );
+
+    @Override
+    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState next, boolean moving) {
+        if (level instanceof ServerLevel server && !state.is(next.getBlock())) {
+            StationBindings.get(server).remove(server, pos);
+        }
+        super.onRemove(state, level, pos, next, moving);
+    }
 
     CallSignBlock(Properties properties) {
         super(properties);
