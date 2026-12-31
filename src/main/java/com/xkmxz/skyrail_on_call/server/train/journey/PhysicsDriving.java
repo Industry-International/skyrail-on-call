@@ -195,6 +195,7 @@ public final class PhysicsDriving {
             }
         }
         STOPPING.values().removeIf(session -> {
+            //noinspection UnstableApiUsage
             if (session.vehicle.isRemoved() || session.vehicle.latestLinearVelocity.lengthSquared() < 0.01
                 || session.vehicle.getLevel().getGameTime() >= session.stopUntil) {
                 session.clearOverrides();
@@ -210,6 +211,7 @@ public final class PhysicsDriving {
         int steer = axis(keys, LEFT, RIGHT);
         int drive = axis(keys, FORWARD, BACKWARD);
         boolean braking = (keys & BRAKE) != 0;
+        //noinspection UnstableApiUsage
         double speed = session.vehicle.latestLinearVelocity.length();
         double configuredMaximum = Config.maxPhysicsCruiseSpeed();
         double target;
@@ -228,6 +230,7 @@ public final class PhysicsDriving {
             target = drive == 0 ? 0 : manualSpeedLimit(session.bogeys, configuredMaximum);
         }
         if (drive != 0) {
+            //noinspection UnstableApiUsage
             braking |= target <= 0 || speed > target + 0.15
                 || session.vehicle.latestLinearVelocity.dot(movement) * drive < -0.2;
         }
@@ -290,7 +293,7 @@ public final class PhysicsDriving {
         if (player != null) PacketDistributor.sendToPlayer(player, new State(0, 0));
     }
 
-    public static void reset(ServerStoppedEvent event) {
+    public static void reset(@SuppressWarnings("unused") ServerStoppedEvent event) {
         DRIVERS.clear();
         PREFERENCES.clear();
         STOPPING.clear();
