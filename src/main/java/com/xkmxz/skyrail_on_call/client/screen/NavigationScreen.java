@@ -51,6 +51,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private EditBox rename;
     private NavigationButton primary;
     private Button call;
+    private Button deleteTrain;
+    private int lastDeleteSeconds;
     private Button coordinateTab;
     private Button renameStation;
     private Button saveName;
@@ -317,6 +319,10 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         renameStation = dispatch ? button(166, 552, 128, 31, "rename", METAL, () -> showRenamePage(true))
             : button(620, 311, 208, 31, "rename", METAL, () -> showRenamePage(true));
         if (menu.mode == NavigationMenu.Mode.SIGN) {
+            lastDeleteSeconds = -1;
+            deleteTrain = button(dispatch ? 36 : 620, dispatch ? 552 : 348, dispatch ? 122 : 208,
+                dispatch ? 31 : 27, "delete_train", RED, () -> send(Action.DELETE_NEAREST));
+            deleteTrain.setTooltip(net.minecraft.client.gui.components.Tooltip.create(caption("delete_hint")));
             button(650, 25, 130, 32, dispatch ? "standard_layout" : "dispatch_layout", METAL, () -> {
                 preferDispatchLayout = !preferDispatchLayout;
                 rebuildWidgets();
@@ -526,6 +532,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                 return;
             }
             int face = !active ? 0xFF38352E : gold ? (highlighted ? 0xFFF1C879 : 0xFFE7BA67)
+                : this == deleteTrain ? (highlighted ? RED : 0xFF683B32)
                 : (highlighted ? 0xFF555044 : 0xFF444138);
             bevel(g, getX(), getY(), getWidth(), getHeight(), gold ? 0xFF775934 : 0xFF14130F,
                 face, gold && active ? 0xFFF3D491 : 0xFF676156, 2);
@@ -636,6 +643,17 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             return;
         }
         call.visible = sign && !active;
+        if (sign) {
+            deleteTrain.visible = !active;
+            long ticks = state.getLong("DeleteReadyAt") - minecraft.level.getGameTime();
+            int seconds = (int) ((Math.max(0L, ticks) + 19) / 20);
+            deleteTrain.active = state.contains("DeleteReadyAt") && seconds == 0 && !minecraft.player.isSpectator();
+            if (seconds != lastDeleteSeconds) {
+                lastDeleteSeconds = seconds;
+                deleteTrain.setMessage(seconds > 0 ? caption("delete_wait", seconds)
+                    : caption(dispatchLayout() ? "delete_short" : "delete_train"));
+            }
+        }
         renameStation.visible = sign && !active && (dispatchLayout() || !state.contains("Target"));
         renameStation.active = state.getBoolean("Rename");
         primary.setMessage(caption(active ? "cancel" : sign ? "call_to" : "start"));
@@ -1130,6 +1148,12 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             : state.contains("Phase") ? caption(state.getString("Phase")) : component(state, "Feedback");
     }
 
+    private static int feedbackColor(CompoundTag state, boolean unavailable) {
+        boolean error = state.contains("Deleted") ? !state.getBoolean("Deleted")
+            : state.contains("Failure") || unavailable;
+        return error ? 0xFFE49F90 : 0xFFB1D18D;
+    }
+
     private void renderDispatch(GuiGraphics g, CompoundTag state) {
         panel(g, 20, 493, 290, 106);
         panel(g, 322, 493, 522, 106);
@@ -1141,8 +1165,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         if (state.contains("Distance")) summary.append("  ·  ").append(caption("distance", Math.round(state.getDouble("Distance"))));
         label(g, summary, 338, 527, 15, 490, 0xFFF2E9D7);
         label(g, feedback(state), 338, 560, 13, active ? 326 : 200,
-            state.contains("Failure") || state.contains("Target") && !state.getBoolean("Ready") && !active
-                ? 0xFFE49F90 : 0xFFB1D18D);
+            feedbackColor(state, state.contains("Target") && !state.getBoolean("Ready") && !active));
         if (active && state.contains("Remaining")) {
             g.fill(338, 584, 664, 589, 0xFF514A3E);
             g.fill(338, 584, 338 + (int) (326 * progress(state)), 589, 0xFFA5BF80);
@@ -1166,7 +1189,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             label(g, caption("choose"), 620, 123, 16, 208, 0xFFC0B6A0);
         }
         label(g, feedback(state), 620, 228, 16, 208,
-            state.contains("Failure") || !state.getBoolean("Ready") && !active ? 0xFFE49F90 : 0xFFB1D18D);
+            feedbackColor(state, !state.getBoolean("Ready") && !active));
         if (state.contains("Source") && !active) {
             label(g, caption("map_boarding_summary", component(state, "PickupName")), 620,
                 state.contains("Target") ? 266 : 281, 14, 208, 0xFFF2E9D7);

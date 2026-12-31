@@ -19,6 +19,16 @@ public final class CallSignEntity extends BlockEntity {
     private BlockPos track;
     private StationName localName;
     private UUID nameOwner;
+    private long deleteReadyAt;
+
+    public long deleteReadyAt() {
+        return deleteReadyAt;
+    }
+
+    public void startDeleteCooldown(long readyAt) {
+        deleteReadyAt = readyAt;
+        setChanged();
+    }
 
     public CallSignEntity(BlockPos pos, BlockState state) {
         super(CallSigns.CALL_SIGN_ENTITY.get(), pos, state);
@@ -97,6 +107,7 @@ public final class CallSignEntity extends BlockEntity {
     @Override
     protected void saveAdditional(@Nonnull CompoundTag tag, @Nonnull HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
+        if (deleteReadyAt > 0) tag.putLong("DeleteReadyAt", deleteReadyAt);
         if (track != null) {
             tag.putLong("Track", track.asLong());
         }
@@ -107,6 +118,7 @@ public final class CallSignEntity extends BlockEntity {
     @Override
     protected void loadAdditional(@Nonnull CompoundTag tag, @Nonnull HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
+        deleteReadyAt = tag.getLong("DeleteReadyAt");
         track = tag.contains("Track", Tag.TAG_LONG) ? BlockPos.of(tag.getLong("Track")) : null;
         nameOwner = tag.hasUUID("NameOwner") ? tag.getUUID("NameOwner") : null;
         localName = null;

@@ -12,6 +12,8 @@ public final class Config {
     private static final ModConfigSpec SPEC;
     private static final ModConfigSpec.EnumValue<StationMode> STATION_MODE;
     private static final ModConfigSpec.IntValue EMPTY_TIMEOUT_SECONDS;
+    private static final ModConfigSpec.IntValue DELETE_COOLDOWN_SECONDS;
+    public static final int MAX_DELETE_COOLDOWN_SECONDS = 600;
     private static final ModConfigSpec.BooleanValue ALLOW_STANDARD_STATION_DISASSEMBLY;
     private static final ModConfigSpec.DoubleValue MAX_CRUISE_SPEED;
     private static final ModConfigSpec.DoubleValue MAX_PHYSICS_CRUISE_SPEED;
@@ -128,7 +130,7 @@ public final class Config {
         SPEC.save();
     }
 
-    public record Settings(int emptySeconds, double maxSpeed, double maxPhysicsSpeed, int stopSeconds,
+    public record Settings(int emptySeconds, double maxSpeed, double maxPhysicsSpeed, int stopSeconds, int deleteCooldownSeconds,
                            int claimLimit, ResourceLocation costItem, int costCount, TrainGeneration generation,
                            StationMode stationMode, boolean blockSummonedTrainDisassembly) {}
 
@@ -139,6 +141,10 @@ public final class Config {
             .comment("临时列车持续无人乘坐多久后回收，单位为秒。按每秒 20 个游戏刻计算。")
             .translation("skyrail_on_call.configuration.emptyTimeoutSeconds")
             .defineInRange("emptyTimeoutSeconds", 120, 1, Integer.MAX_VALUE);
+        DELETE_COOLDOWN_SECONDS = builder
+            .comment("同一叫车牌成功删除临时列车后的共享冷却时间，单位为秒。")
+            .translation("skyrail_on_call.configuration.deleteCooldownSeconds")
+            .defineInRange("deleteCooldownSeconds", 15, 1, MAX_DELETE_COOLDOWN_SECONDS);
         MAX_CRUISE_SPEED = builder
             .comment("列车自动巡航的最高速度，单位为格/秒。驾驶台的五挡使用此上限。")
             .translation("skyrail_on_call.configuration.maxCruiseSpeed")
@@ -226,9 +232,13 @@ public final class Config {
         return new TrainGeneration(TrainGeneration.decode(PACK_WEIGHTS.get()), groups);
     }
 
+    public static int deleteCooldownSeconds() {
+        return DELETE_COOLDOWN_SECONDS.get();
+    }
+
     public static Settings settings() {
         return new Settings(EMPTY_TIMEOUT_SECONDS.get(), MAX_CRUISE_SPEED.get(), maxPhysicsCruiseSpeed(),
-            STATION_STOP_SECONDS.get(),
+            STATION_STOP_SECONDS.get(), deleteCooldownSeconds(),
             CLAIM_LIMIT.get(), claimCostItem(), CLAIM_COST_COUNT.get(), generation(), stationMode(),
             !allowStandardStationDisassembly());
     }
@@ -252,6 +262,7 @@ public final class Config {
         MAX_CRUISE_SPEED.set(settings.maxSpeed());
         MAX_PHYSICS_CRUISE_SPEED.set(settings.maxPhysicsSpeed());
         STATION_STOP_SECONDS.set(settings.stopSeconds());
+        DELETE_COOLDOWN_SECONDS.set(settings.deleteCooldownSeconds());
         ALLOW_STANDARD_STATION_DISASSEMBLY.set(!settings.blockSummonedTrainDisassembly());
         CLAIM_LIMIT.set(settings.claimLimit());
         CLAIM_COST_ITEM.set(settings.costItem().toString());

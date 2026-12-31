@@ -57,6 +57,14 @@ public final class NavigationTrips {
     }
 
     public static boolean idle(Train train) {
+        return idle(train, false);
+    }
+
+    public static boolean canRemoveAtSign(Train train) {
+        return !collecting(train) && !holdForBoarding(train) && idle(train, true);
+    }
+
+    private static boolean idle(Train train, boolean allowWaiting) {
         var data = TemporaryTrains.data(train);
         if (!TemporaryTrains.isTemporary(data) || train.invalid || train.derailed || train.graph == null
             || train.carriages.isEmpty() || Math.abs(train.speed) > 0.001 || train.speedBeforeStall != null
@@ -65,6 +73,7 @@ public final class NavigationTrips {
             || DriverCruise.gear(train) > 0 || TemporaryTrains.hasPassengers(train)) return false;
         var journey = data.skyrail$journey();
         return journey == null || journey.phase() == Phase.EMPTY
+            || allowWaiting && journey.phase() == Phase.WAITING
             || journey.phase() == Phase.MANUAL && journey.carriedPassenger();
     }
 

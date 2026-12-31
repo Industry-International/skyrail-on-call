@@ -437,24 +437,55 @@ public final class TemporaryTrains {
             if (!isTemporary(data(train)) || train.invalid) {
                 continue;
             }
-            LocatedTrain nearest = null;
-            for (var carriage : train.carriages) {
-                Vec3 position = position(train, carriage, level);
-                if (position == null) {
-                    continue;
-                }
-                double distanceSquared = position.distanceToSqr(center);
-                if (distanceSquared <= maxDistanceSquared && (nearest == null
-                    || distanceSquared < nearest.distanceSquared())) {
-                    nearest = new LocatedTrain(train, BlockPos.containing(position), distanceSquared);
-                }
-            }
+            LocatedTrain nearest = locateCarriage(train, level, center, maxDistanceSquared);
             if (nearest != null) {
                 matches.add(nearest);
             }
         }
         matches.sort(Comparator.comparingDouble(LocatedTrain::distanceSquared));
         return matches;
+    }
+
+    private static LocatedTrain locateCarriage(Train train, ServerLevel level, Vec3 center, double maxDistanceSquared) {
+        LocatedTrain nearest = null;
+        for (var carriage : train.carriages) {
+            Vec3 position = position(train, carriage, level);
+            if (position == null) {
+                continue;
+            }
+            double distanceSquared = position.distanceToSqr(center);
+            if (distanceSquared <= maxDistanceSquared && (nearest == null
+                || distanceSquared < nearest.distanceSquared())) {
+                nearest = new LocatedTrain(train, BlockPos.containing(position), distanceSquared);
+            }
+        }
+        return nearest;
+    }
+
+    public static String deleteNearest(ServerLevel level, BlockPos sign) {
+        Vec3 center = sign.getCenter();
+        LocatedTrain nearest = null;
+        boolean tied = false;
+        // 先比较所有列车，再判断最近的一列是否允许删除。
+        for (Train train : Create.RAILWAYS.trains.values()) {
+            if (train.invalid) continue;
+            LocatedTrain candidate = locateCarriage(train, level, center, 16 * 16);
+            if (candidate == null) continue;
+            if (nearest == null || candidate.distanceSquared() < nearest.distanceSquared()) {
+                nearest = candidate;
+                tied = false;
+            } else if (candidate.distanceSquared() == nearest.distanceSquared()) {
+                tied = true;
+            }
+        }
+        if (nearest == null) return "delete_none";
+        if (tied) return "delete_tie";
+        Train train = nearest.train();
+        if (!isTemporary(data(train))) return "delete_protected";
+        if (hasPassengers(train)) return "delete_occupied";
+        if (CallDispatch.hasTickets(train.id) || !NavigationTrips.canRemoveAtSign(train)) return "delete_busy";
+        remove(train);
+        return "deleted";
     }
 
     public static Vec3 position(Train train, com.simibubi.create.content.trains.entity.Carriage carriage, ServerLevel level) {

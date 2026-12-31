@@ -5,6 +5,7 @@ import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasL
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
+import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
@@ -40,7 +41,7 @@ import net.minecraft.world.phys.Vec3;
 
 public final class NavigationMenu extends AbstractContainerMenu {
     public enum Mode { SIGN, PERSONAL, ADMIN, ONBOARD }
-    public enum Action { CALL, PREVIEW_STATION, PREVIEW_COORDINATES, START, CANCEL, RENAME, BACK, PICKUP, SOURCE, CYCLE_TRAIN, CLEAR_DESTINATION, FILTER_TRAINS, TRAIN_PAGE, SELECT_TRAIN, APPLY_MAP, VIEW_TRIP, CLOSE_TRIP, CHECK_MAP }
+    public enum Action { CALL, PREVIEW_STATION, PREVIEW_COORDINATES, START, CANCEL, RENAME, BACK, PICKUP, SOURCE, CYCLE_TRAIN, CLEAR_DESTINATION, FILTER_TRAINS, TRAIN_PAGE, SELECT_TRAIN, APPLY_MAP, VIEW_TRIP, CLOSE_TRIP, CHECK_MAP, DELETE_NEAREST }
     private enum Source { CLAIMED, EXISTING, NEW }
 
     public final Mode mode;
@@ -65,6 +66,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private TemporaryTrains.NavigationCall callPlan;
     private NavigationTrips.Plan preview;
     private Component feedback;
+    private String deleteResult;
     private boolean previewSuccess;
     private NavigationTrips.Trip displayedTrip;
     private NavigationTrips.Trip inspectedTrip;
@@ -151,6 +153,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             default -> false;
         };
         if (!browsing && (inspectedTrip != null || trip != null && trip.active())) return;
+        deleteResult = null;
         switch (request.action()) {
             case VIEW_TRIP -> {
                 if (!registry() || !request.data().hasUUID("Train")) return;
@@ -224,6 +227,20 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 int index = candidates.indexOf(train);
                 trainId = candidates.get(index < 0 ? (step < 0 ? candidates.size() - 1 : 0) : Math.floorMod(index + step, candidates.size())).id;
                 refreshRegistryPreview(player, Create.RAILWAYS.trains.get(trainId));
+            }
+            case DELETE_NEAREST -> {
+                var level = player.serverLevel();
+                if (mode != Mode.SIGN || origin == null || player.isSpectator()
+                    || !(level.getBlockEntity(origin.pos()) instanceof CallSignEntity sign)) return;
+                long now = level.getGameTime();
+                if (now >= sign.deleteReadyAt()) {
+                    deleteResult = TemporaryTrains.deleteNearest(level, origin.pos());
+                    if (deleteResult.equals("deleted")) {
+                        sign.startDeleteCooldown(now + Config.deleteCooldownSeconds() * 20L);
+                    }
+                    displayedTrip = null;
+                    feedback = NavigationTrips.text(deleteResult);
+                }
             }
             case CALL -> {
                 if (mode != Mode.SIGN || origin == null
@@ -608,9 +625,10 @@ public final class NavigationMenu extends AbstractContainerMenu {
         var next = new CompoundTag();
         var data = NavigationStations.get(player);
         var source = origin == null ? null : data.get(player, origin);
-        if (source == null && mode == Mode.SIGN && stillValid(player)
-            && player.serverLevel().getBlockEntity(origin.pos()) instanceof CallSignEntity sign && sign.track() != null) {
-            source = data.discover(player, sign);
+        if (mode == Mode.SIGN && stillValid(player)
+            && player.serverLevel().getBlockEntity(origin.pos()) instanceof CallSignEntity sign) {
+            next.putLong("DeleteReadyAt", sign.deleteReadyAt());
+            if (source == null && sign.track() != null) source = data.discover(player, sign);
         }
         var trip = trip(player);
         boolean showTrip = trip != null && (trip == inspectedTrip || trip.active() || trip == displayedTrip || target == null && feedback == null && displayedTrip == null);
@@ -620,6 +638,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             selectedStation = null;
             pickup = null;
             feedback = null;
+            deleteResult = null;
             preview = null;
             callPlan = null;
             mapCheck = null;
@@ -748,6 +767,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 if (info.contains("Location")) next.putString("TripLocation", info.getString("Location"));
             }
         }
+        if (deleteResult != null) next.putBoolean("Deleted", deleteResult.equals("deleted"));
         if (feedback != null) next.putString("Feedback", encode(feedback, player));
         else if (mode == Mode.SIGN && !showTrip) {
             var binding = source == null ? Component.translatable("skyrail_on_call.unbound")

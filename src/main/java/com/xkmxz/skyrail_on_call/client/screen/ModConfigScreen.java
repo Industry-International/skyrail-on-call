@@ -72,6 +72,7 @@ public final class ModConfigScreen extends ConfigScreen {
     private final List<ConfigButton> categories = new ArrayList<>();
     private int categoryOffset;
     private int overviewOffset;
+    private boolean runScrolled;
     private boolean compatibilityScrolled;
     private boolean signalSettings;
     private boolean signalsScrolled;
@@ -80,7 +81,7 @@ public final class ModConfigScreen extends ConfigScreen {
     private boolean enableTab;
     private int treeOffset;
     private final int left = 96, right = 417, body = 73;
-    private String timeout, speed, physicsSpeed, stop, limit, item, cost;
+    private String timeout, speed, physicsSpeed, stop, deleteCooldown, limit, item, cost;
     private Config.StationMode stationMode = Config.StationMode.AUTO;
     private boolean blockSummonedTrainDisassembly;
     private Component feedback = Component.empty();
@@ -104,6 +105,7 @@ public final class ModConfigScreen extends ConfigScreen {
                 speed = Double.toString(saved.maxSpeed());
                 physicsSpeed = Double.toString(saved.maxPhysicsSpeed());
                 stop = Integer.toString(saved.stopSeconds());
+                deleteCooldown = Integer.toString(saved.deleteCooldownSeconds());
                 limit = Integer.toString(saved.claimLimit());
                 item = saved.costItem().toString();
                 cost = Integer.toString(saved.costCount());
@@ -204,6 +206,7 @@ public final class ModConfigScreen extends ConfigScreen {
         paletteOpen = false;
         if (entry == Page.PERFORMANCE && page != entry) performance.open();
         signalSettings = false;
+        if (entry != Page.RUN) runScrolled = false;
         if (entry != Page.COMPATIBILITY) compatibilityScrolled = false;
         page = entry;
         feedback = Component.empty();
@@ -520,11 +523,20 @@ public final class ModConfigScreen extends ConfigScreen {
 
     private void run() {
         heading(label("run"), label(editable() ? "run_hint" : "readonly_hint"));
-        setting(73, 31, "timeout", "seconds", timeout, value -> timeout = value);
-        setting(108, 31, "speed", "blocks_per_second", speed, value -> speed = value);
-        setting(143, 31, "stop", "seconds", stop, value -> stop = value);
-        setting(178, 31, "physics_speed", "blocks_per_second", label("physics_speed_hint"),
+        int y = body;
+        if (!runScrolled) {
+            setting(y, 31, "timeout", "seconds", timeout, value -> timeout = value);
+            y += 45;
+        }
+        setting(y, 31, "speed", "blocks_per_second", speed, value -> speed = value);
+        setting(y + 45, 31, "stop", "seconds", stop, value -> stop = value);
+        setting(y + 90, 31, "physics_speed", "blocks_per_second", label("physics_speed_hint"),
             physicsSpeed, value -> physicsSpeed = value);
+        if (runScrolled) {
+            setting(y + 135, 31, "delete_cooldown", "seconds", deleteCooldown, value -> deleteCooldown = value);
+        }
+        row(412, body, 4, 166, INK);
+        row(413, body + (runScrolled ? 34 : 0), 3, 132, METAL);
         commonActions();
     }
     private void claim() {
@@ -570,12 +582,13 @@ public final class ModConfigScreen extends ConfigScreen {
     private void setting(int py, int height, String key, String unit, Component hint, String value,
                          Consumer<String> change) {
         int fieldY = py + (height - 16) / 2;
-        row(left, py, right - left, height, CARD);
-        caption(label(key), left + 7, py + 6, 185, TEXT);
-        caption(hint, left + 7, fieldY + 11, 185, MUTED);
-        if (editable()) field(293, fieldY, 91, label(key), value, 128, change);
-        else button(293, fieldY, 91, Component.literal("—"), CARD, () -> {}).active = false;
-        if (unit != null) caption(label(unit), 388, fieldY + 4, 29, MUTED);
+        int inset = page == Page.RUN ? 8 : 0;
+        row(left, py, right - left - inset, height, CARD);
+        caption(label(key), left + 7, py + 6, 185 - inset, TEXT);
+        caption(hint, left + 7, fieldY + 11, 185 - inset, MUTED);
+        if (editable()) field(293 - inset, fieldY, 91, label(key), value, 128, change);
+        else button(293 - inset, fieldY, 91, Component.literal("—"), CARD, () -> {}).active = false;
+        if (unit != null) caption(label(unit), 388 - inset, fieldY + 4, 29, MUTED);
     }
 
     private void commonActions() {
@@ -590,17 +603,19 @@ public final class ModConfigScreen extends ConfigScreen {
             double max = Double.parseDouble(speed);
             double maxPhysics = Double.parseDouble(physicsSpeed);
             int dwell = Integer.parseInt(stop);
+            int cooldown = Integer.parseInt(deleteCooldown);
             int cap = Integer.parseInt(limit);
             int count = Integer.parseInt(cost);
             ResourceLocation resource = ResourceLocation.tryParse(item);
             if (empty < 1 || !Config.validCruiseSpeed(max) || !Config.validCruiseSpeed(maxPhysics)
                 || dwell < 1 || dwell > Config.MAX_STATION_STOP_SECONDS || cap < 0 || count < 1
+                || cooldown < 1 || cooldown > Config.MAX_DELETE_COOLDOWN_SECONDS
                 || resource == null || !BuiltInRegistries.ITEM.containsKey(resource)
                 || resource.equals(ResourceLocation.withDefaultNamespace("air"))) {
                 message(label("invalid_values"));
                 return;
             }
-            var next = new Config.Settings(empty, max, maxPhysics, dwell, cap, resource, count, generationDraft(),
+            var next = new Config.Settings(empty, max, maxPhysics, dwell, cooldown, cap, resource, count, generationDraft(),
                 Config.stationMode(), !Config.allowStandardStationDisassembly());
             Minecraft minecraft = game();
             var server = minecraft.getSingleplayerServer();
@@ -796,6 +811,13 @@ public final class ModConfigScreen extends ConfigScreen {
         if (vertical != 0 && mx >= 7 && mx < 83 && my >= 27 && my < 246) {
             categoryOffset = Math.clamp(categoryOffset + (vertical > 0 ? -1 : 1), 0, categories.size() - Page.VISIBLE);
             positionCategories();
+            return true;
+        }
+        if (vertical != 0 && page == Page.RUN && mx >= left && mx < right && my >= body && my < 240) {
+            if (runScrolled != (vertical < 0)) {
+                runScrolled = vertical < 0;
+                redraw();
+            }
             return true;
         }
         if (vertical != 0 && page == Page.PERFORMANCE && mx >= left && mx < right && my >= 91 && my < 240) {
