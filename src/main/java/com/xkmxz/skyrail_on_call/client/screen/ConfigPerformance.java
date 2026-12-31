@@ -13,7 +13,7 @@ final class ConfigPerformance {
         DISPATCH("dispatch", Performance.DISPATCH_LIMIT, Performance.CHUNKS, Performance.CHECKS),
         CACHE("cache", Performance.SNAPSHOTS, Performance.PREPARATIONS, Performance.BUDGET),
         TRAFFIC("traffic", Performance.NAVIGATION, Performance.MEETINGS, Performance.CYCLES,
-            Performance.PASSENGER_STATUS);
+            Performance.PASSENGER_STATUS, Performance.SIGNAL_SEARCH);
 
         final String key;
         final Performance[] options;
@@ -27,6 +27,7 @@ final class ConfigPerformance {
     private final ModConfigScreen screen;
     private final EnumMap<Performance, String> draft = new EnumMap<>(Performance.class);
     private Group group = Group.DISPATCH;
+    private int offset;
 
     ConfigPerformance(ModConfigScreen screen) {
         this.screen = screen;
@@ -34,10 +35,22 @@ final class ConfigPerformance {
 
     void open() {
         group = Group.DISPATCH;
+        offset = 0;
         draft.clear();
         if (screen.editable()) {
             for (Performance option : Performance.values()) draft.put(option, Integer.toString(option.get()));
         }
+    }
+
+    private static int visibleRows(Group tab) {
+        return Math.min(4, tab.options.length);
+    }
+
+    void scroll(int step) {
+        int next = Math.clamp(offset + step, 0, group.options.length - visibleRows(group));
+        if (offset == next) return;
+        offset = next;
+        screen.redraw();
     }
 
     void render() {
@@ -45,15 +58,23 @@ final class ConfigPerformance {
         screen.heading(label("performance"), label(editable ? group.key + "_hint" : "readonly_hint"));
         for (Group tab : Group.values()) {
             screen.button(96 + tab.ordinal() * 108, 72, 104, label(tab.key), tab == group ? AMBER : METAL, () -> {
+                if (group != tab) offset = 0;
                 group = tab;
                 screen.message(Component.empty());
             });
         }
-        boolean compact = group.options.length == 4;
+        int rows = visibleRows(group);
+        boolean compact = rows == 4;
         int y = compact ? 91 : 93;
-        for (Performance option : group.options) {
-            renderOption(option, y, compact ? 35 : 46, editable);
+        for (int i = 0; i < rows; i++) {
+            renderOption(group.options[offset + i], y, compact ? 35 : 46, editable);
             y += compact ? 38 : 50;
+        }
+        if (group.options.length > rows) {
+            int height = 149 * rows / group.options.length;
+            int top = 91 + (149 - height) * offset / (group.options.length - rows);
+            screen.row(413, 91, 3, 149, INK);
+            screen.row(413, top, 3, height, METAL);
         }
         screen.footerNote(label("run_source"));
         if (!editable) {
@@ -69,17 +90,18 @@ final class ConfigPerformance {
         String key = "performance." + option.key;
         Component unit = label(key + "_unit");
         int fieldY = y + (height - 16) / 2;
-        screen.row(96, y, 320, height, CARD);
+        int fieldWidth = group.options.length > 4 ? 83 : 89;
+        screen.row(96, y, 231 + fieldWidth, height, CARD);
         screen.caption(label(key), 103, y + 3, 185, TEXT);
         screen.caption(label(key + "_hint"), 103, y + height / 2 - 4, 185, MUTED);
         screen.caption(label("performance.range", option.initial, unit, option.min, option.max, unit),
             103, y + height - 11, 185, AMBER);
         if (editable) {
-            screen.field(293, fieldY, 89, label(key), draft.get(option), 10, value -> draft.put(option, value));
+            screen.field(293, fieldY, fieldWidth, label(key), draft.get(option), 10, value -> draft.put(option, value));
         } else {
             screen.caption(Component.literal("—"), 334, fieldY + 4, 20, MUTED);
         }
-        screen.caption(unit, 386, fieldY + 4, 30, MUTED);
+        screen.caption(unit, 297 + fieldWidth, fieldY + 4, 30, MUTED);
     }
 
     private void reset() {
@@ -91,7 +113,8 @@ final class ConfigPerformance {
         if (!screen.editable()) return;
         var values = new EnumMap<Performance, Integer>(Performance.class);
         for (Group tab : Group.values()) {
-            for (Performance option : tab.options) {
+            for (int i = 0; i < tab.options.length; i++) {
+                Performance option = tab.options[i];
                 try {
                     int value = Integer.parseInt(draft.get(option));
                     if (value >= option.min && value <= option.max) {
@@ -102,6 +125,7 @@ final class ConfigPerformance {
                     // 非整数与越界输入共用同一条范围提示。
                 }
                 group = tab;
+                offset = Math.max(0, i + 1 - visibleRows(tab));
                 screen.message(label("performance.invalid", label("performance." + option.key), option.min, option.max));
                 return;
             }

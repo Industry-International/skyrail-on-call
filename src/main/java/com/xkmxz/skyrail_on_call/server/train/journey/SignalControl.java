@@ -11,6 +11,7 @@ import com.simibubi.create.content.trains.signal.SignalBlock.SignalType;
 import com.simibubi.create.content.trains.signal.SignalBoundary;
 import com.simibubi.create.content.trains.signal.SignalEdgeGroup;
 import com.simibubi.create.content.trains.station.GlobalStation;
+import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.config.Config.Signal;
 import com.xkmxz.skyrail_on_call.mixin.create.NavigationAccess;
 import java.util.ArrayDeque;
@@ -180,9 +181,7 @@ public final class SignalControl {
         if (!scan.validReservations()) {
             // 保留本刻的制动标记，防止 Create 在 tick 中恢复失速前的速度。
             if (scan.freeCruise) {
-                scan.withdraw();
-                scan.groups.clear();
-                scan.invalidated = true;
+                scan.invalidate();
             } else {
                 release(train);
             }
@@ -199,11 +198,28 @@ public final class SignalControl {
             release(train);
             return;
         }
-        if (scan.invalidated || !scan.validReservations() || train.speed != 0 && !scan.canMove()) {
+        if (!scan.invalidated && !scan.validReservations()) scan.invalidate();
+        if (scan.invalidated) {
             train.speed = 0;
             train.targetSpeed = 0;
-            release(train);
         }
+    }
+
+    // Create 在 Carriage.travel 中叠加车厢间距和转向架修正，按轮对的最终位移检查两端。
+    public static double limitTravel(Train train, TravellingPoint point, double distance) {
+        var scan = ACTIVE.get(train);
+        if (scan == null || !scan.freeCruise || train.navigation.destination != null) return distance;
+        if (scan.invalidated) return 0;
+        int moving = distance > 0 ? 1 : -1;
+        if (point != CallJourney.front(train, moving)) return distance;
+        boolean forward = moving == scan.direction;
+        if (scan.canMove(point, distance, forward)) return distance;
+        if (forward) {
+            scan.invalidate();
+            train.speed = 0;
+            train.targetSpeed = 0;
+        }
+        return 0;
     }
 
     public static void release(Train train) {
@@ -253,6 +269,7 @@ public final class SignalControl {
         private boolean uncertainEntry;
         private UUID recoveryId;
         private Reservation recovered;
+        private EntrySearch search;
         private TrackEdge expectedEdge;
         private double expectedPosition;
         private double firstCrossing = Double.POSITIVE_INFINITY;
@@ -336,13 +353,15 @@ public final class SignalControl {
             if (edge == null) return;
             recoveryEdge = edge;
             recoveryPosition = direction > 0 ? front.position : edge.getLength() - front.position;
-            if (previous != null && previous.recovered != null && previous.recovered.group == group
-                && Objects.equals(previous.recoveryId, id) && valid(previous.recovered)
-                && !previous.recovered.signal.blockEntities.get(previous.recovered.side).isEmpty()
-                && previous.reached(edge, recoveryPosition)) {
+            boolean continuing = previous != null && Objects.equals(previous.recoveryId, id)
+                && previous.reached(edge, recoveryPosition);
+            if (continuing && previous.recovered != null && previous.recovered.group == group
+                && valid(previous.recovered) && !previous.recovered.signal.blockEntities.get(previous.recovered.side).isEmpty()) {
                 recovered = previous.recovered;
             } else {
-                recovered = findEntry(edge, recoveryPosition, group, id);
+                var work = continuing && previous.search != null && previous.search.group == group
+                    ? previous.search : new EntrySearch(edge, recoveryPosition, group);
+                recovered = findEntry(work, id);
             }
             if (recovered == null) {
                 if (id != null) uncertainEntry = true;
@@ -363,22 +382,46 @@ public final class SignalControl {
                 && (position == recoveryPosition || !edge.getEdgeData().hasSignalBoundaries());
         }
 
-        private Reservation findEntry(TrackEdge front, double position, SignalEdgeGroup group, UUID id) {
-            var queue = new ArrayDeque<TrackEdge>();
-            var visited = new HashSet<TrackEdge>();
-            queue.add(front);
-            Reservation result = null;
-            boolean multipleOrdinary = false;
-            while (!queue.isEmpty()) {
-                var edge = queue.removeFirst();
-                if (!visited.add(edge)) continue;
+        // 只携带搜索数据，避免跨刻保留旧 Scan 和列车引用链。
+        private static final class EntrySearch {
+            final TrackEdge front;
+            final double position;
+            final SignalEdgeGroup group;
+            final ArrayDeque<TrackEdge> queue = new ArrayDeque<>();
+            final Set<TrackEdge> visited = new HashSet<>();
+            Reservation result;
+            boolean multipleOrdinary;
+            boolean uncertain;
+
+            EntrySearch(TrackEdge front, double position, SignalEdgeGroup group) {
+                this.front = front;
+                this.position = position;
+                this.group = group;
+                queue.add(front);
+                visited.add(front);
+            }
+        }
+
+        private Reservation findEntry(EntrySearch work, UUID id) {
+            var group = work.group;
+            int budget = Performance.SIGNAL_SEARCH.get();
+            uncertainEntry = work.uncertain;
+            while (!work.queue.isEmpty()) {
+                if (budget-- == 0) {
+                    work.uncertain = uncertainEntry;
+                    search = work;
+                    uncertainEntry = true;
+                    return null;
+                }
+                var edge = work.queue.removeFirst();
                 if (edge.isInterDimensional()) {
                     if (id == null) uncertainEntry = true;
                     continue;
                 }
                 boolean boundary = false;
                 for (var point : edge.getEdgeData().getPoints().reversed()) {
-                    if (!(point instanceof SignalBoundary signal) || edge == front && point.getLocationOn(edge) > position) continue;
+                    if (!(point instanceof SignalBoundary signal)
+                        || edge == work.front && point.getLocationOn(edge) > work.position) continue;
                     boundary = true;
                     if (id != null && !id.equals(signal.id)) break;
                     boolean side = signal.isPrimary(edge.node2);
@@ -389,26 +432,29 @@ public final class SignalControl {
                         break;
                     }
                     if (id != null) return entry;
-                    if (result != null && !result.equals(entry)) {
-                        if (!result.cross && !entry.cross) {
-                            multipleOrdinary = true;
+                    if (work.result != null && !work.result.equals(entry)) {
+                        if (!work.result.cross && !entry.cross) {
+                            work.multipleOrdinary = true;
                             break;
                         }
                         uncertainEntry = true;
                         return null;
                     }
-                    result = entry;
+                    work.result = entry;
                     break;
                 }
                 if (boundary) continue;
                 for (var node : graph.getConnectionsFrom(edge.node1).keySet()) {
                     if (node == edge.node2) continue;
                     var incoming = graph.getConnectionsFrom(node).get(edge.node1);
-                    if (incoming != null && incoming.canTravelTo(edge)) queue.addLast(incoming);
+                    if (incoming != null && incoming.canTravelTo(edge) && work.visited.add(incoming)) {
+                        work.queue.addLast(incoming);
+                    }
                 }
             }
-            if (result == null) uncertainEntry = true;
-            return uncertainEntry || multipleOrdinary ? null : result;
+            if (work.result == null || !valid(work.result)
+                || work.result.signal.blockEntities.get(work.result.side).isEmpty()) uncertainEntry = true;
+            return uncertainEntry || work.multipleOrdinary ? null : work.result;
         }
 
         @Nullable
@@ -734,10 +780,17 @@ public final class SignalControl {
             }
         }
 
+        private void invalidate() {
+            withdraw();
+            groups.clear();
+            invalidated = true;
+        }
+
         private boolean validReservations() {
             if (train.graph != graph || chain != Signal.CHAIN.enabled() || reserve != Signal.RESERVE.enabled()) return false;
             if (groups.isEmpty() && confirmedJunctions == 0) return true;
-            if (graph.getChecksum() != graphChecksum || ((TrackRevision) graph).skyrail$revision() != revision) return false;
+            boolean changed = graph.getChecksum() != graphChecksum || ((TrackRevision) graph).skyrail$revision() != revision;
+            if (changed && (!freeCruise || !routeStillConnected())) return false;
             if (entered != null && !valid(entered)) return false;
             if (cruise) {
                 for (var branch : junctions) if (!validBranch(branch)) return false;
@@ -750,16 +803,38 @@ public final class SignalControl {
             return true;
         }
 
-        private boolean canMove() {
+        // 同一张图可能覆盖远处线路。仅在图变更时，沿原方向逐边核对已确认的信号序列。
+        private boolean routeStillConnected() {
+            if (groups.isEmpty()) return true;
             var front = CallJourney.front(train, direction);
+            if (front.edge == null) return false;
+            var edge = direction > 0 ? front.edge : graph.getConnectionsFrom(front.node2).get(front.node1);
+            if (edge == null || graph.getConnectionsFrom(edge.node1).get(edge.node2) != edge) return false;
+            double start = direction > 0 ? front.position : edge.getLength() - front.position;
+            var visited = new HashSet<TrackEdge>();
+            int index = 0;
+            while (edge != null && !edge.isInterDimensional() && visited.add(edge)) {
+                for (var point : edge.getEdgeData().getPoints()) {
+                    if (!(point instanceof SignalBoundary signal) || point.getLocationOn(edge) <= start) continue;
+                    var expected = groups.get(index);
+                    if (signal != expected.signal || signal.isPrimary(edge.node2) != expected.side) return false;
+                    if (++index == groups.size()) return true;
+                }
+                start = -1;
+                edge = nextEdge(edge, false);
+            }
+            return false;
+        }
+
+        private boolean canMove(TravellingPoint front, double distance, boolean forward) {
             if (front.edge == null || front.edge.isInterDimensional()) return false;
             if (graph.getConnectionsFrom(front.node1).get(front.node2) != front.edge) return false;
             var scout = new TravellingPoint(front.node1, front.node2, front.edge, front.position, front.upsideDown);
             // 本刻实际经过的信号和分支必须都在已确认的进路上，包括关闭预留时。
             boolean[] clear = {true};
             boolean[] crossed = {false};
-            scout.travel(graph, train.speed, (track, options) -> {
-                var selected = select(scout, true, 0, options);
+            scout.travel(graph, distance, (track, options) -> {
+                var selected = forward ? select(scout, true, 0, options) : null;
                 if (selected != null) return selected;
                 clear[0] = false;
                 return options.getSecond().getFirst();
@@ -767,7 +842,9 @@ public final class SignalControl {
                 if (!(point.getFirst() instanceof SignalBoundary signal)) return false;
                 crossed[0] = true;
                 boolean side = signal.isPrimary(point.getSecond().getSecond());
-                for (var r : groups) if (r.signal == signal && r.side == side) return false;
+                if (forward) {
+                    for (var r : groups) if (r.signal == signal && r.side == side) return false;
+                }
                 clear[0] = false;
                 return true;
             }, scout.ignoreTurns(), portal -> {
@@ -775,7 +852,7 @@ public final class SignalControl {
                 return true;
             });
             if (!clear[0] || scout.blocked) return false;
-            if (!crossed[0] && recovered != null) {
+            if (forward && !crossed[0] && (recovered != null || search != null)) {
                 expectedEdge = direction > 0 ? scout.edge : graph.getConnectionsFrom(scout.node2).get(scout.node1);
                 expectedPosition = direction > 0 ? scout.position : scout.edge.getLength() - scout.position;
             }

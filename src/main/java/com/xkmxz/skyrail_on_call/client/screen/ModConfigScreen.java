@@ -774,6 +774,10 @@ public final class ModConfigScreen extends ConfigScreen {
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
         mx = designX(mx);
         my = designY(my);
+        if (vertical != 0 && page == Page.PERFORMANCE && mx >= left && mx < right && my >= 91 && my < 240) {
+            performance.scroll(vertical > 0 ? -1 : 1);
+            return true;
+        }
         if (vertical != 0 && page == Page.COMPATIBILITY
             && mx >= left && mx < right && my >= 72 && my < 240) {
             if (signalSettings) signalsScrolled = vertical < 0;

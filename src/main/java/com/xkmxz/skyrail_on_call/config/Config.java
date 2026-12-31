@@ -74,7 +74,8 @@ public final class Config {
         NAVIGATION("navigationTicks", 10, 2, 60),
         MEETINGS("meetingTicks", 5, 1, 20),
         CYCLES("cycleTicks", 20, 5, 100),
-        PASSENGER_STATUS("passengerStatusTicks", 10, 2, 60);
+        PASSENGER_STATUS("passengerStatusTicks", 10, 2, 60),
+        SIGNAL_SEARCH("signalSearchEdges", 256, 16, 4096);
 
         public final String key;
         public final int initial;
