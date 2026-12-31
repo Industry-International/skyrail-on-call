@@ -648,8 +648,8 @@ public final class RailTraffic {
         double clear = route != null && valid(train, route) ? conflictDistance(train, route, horizon) : horizon;
         if (!obstacles.all.isEmpty()) {
             var scout = new TravellingPoint(front.node1, front.node2, front.edge, front.position, front.upsideDown);
-            var selector = signals != null && train.navigation.destination == null
-                ? signals.cruiseSelector(scout) : train.navigation.controlSignalScout();
+            boolean preview = signals != null && train.navigation.destination == null;
+            var selector = preview ? null : train.navigation.controlSignalScout();
             double end = Math.min(clear, remaining + RESUME_GAP);
             for (double at = 0; at <= end; at += 1) {
                 var point = scout.getPosition(train.graph);
@@ -660,7 +660,11 @@ public final class RailTraffic {
                     clear = at;
                     break;
                 }
-                if (clear <= at || Math.abs(scout.travel(train.graph, direction, selector)) < 0.99
+                if (clear <= at) break;
+                if (preview) {
+                    if (CallJourney.advance(train.graph, scout, direction, train, null, false, signals, at)
+                        != CallJourney.StopReason.NONE) break;
+                } else if (Math.abs(scout.travel(train.graph, direction, selector)) < 0.99
                     || scout.edge == null || scout.edge.isInterDimensional()) break;
             }
         }

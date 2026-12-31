@@ -808,6 +808,8 @@
   "skyrail_on_call.display.signal.normal": "Block signal",
   "skyrail_on_call.display.signal.forced": "Forced red by redstone",
   "skyrail_on_call.display.signal.downstream": "Downstream exit blocked",
+  "skyrail_on_call.display.signal.blocked": "Signal section occupied or reserved",
+  "skyrail_on_call.display.signal.unknown_route": "Cannot confirm chain signal route",
   "skyrail_on_call.display.signal.partial": "Some exits clear",
   "skyrail_on_call.config_screen.modern_ui_navigation": "Modern UI navigation text",
   "skyrail_on_call.config_screen.modern_ui_navigation_hint": "Use cached text layout from Modern UI",

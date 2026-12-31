@@ -241,7 +241,9 @@ public final class DriverCruise {
             ? Component.translatable(MESSAGE + (now < session.unavailableUntil ? "unavailable" : "manual"), key)
             : Component.translatable(MESSAGE + "active", gear, Math.round(speedLimit(gear) * 200) / 10.0, key);
         if (gear > 0 && session.reason != StopReason.NONE) {
-            message.append(" · ").append(Component.translatable(MESSAGE + session.reason.name().toLowerCase(Locale.ROOT)));
+            var detail = session.reason == StopReason.SIGNAL ? SignalControl.waitReason(session.entity.getCarriage().train) : null;
+            message.append(" · ").append(detail != null ? detail
+                : Component.translatable(MESSAGE + session.reason.name().toLowerCase(Locale.ROOT)));
         }
         Component station = gear > 0 ? StationStops.status(session.entity.getCarriage().train,
             driver.serverLevel().getGameTime()) : null;

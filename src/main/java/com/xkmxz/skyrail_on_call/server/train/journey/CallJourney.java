@@ -265,7 +265,7 @@ public final class CallJourney {
         double speed = RailTraffic.limit(train, direction, Math.min(nextSpeed, target), remaining, obstacles, signals);
         drive(train, direction * speed);
         signals.finish(speed == 0 && ahead.reason() == StopReason.SIGNAL && ahead.clearDistance() == 0
-            && signals.passage() == SignalControl.Passage.WAIT, available);
+            && (signals.passage() == SignalControl.Passage.WAIT || Double.isInfinite(remaining)), available);
         if (RailTraffic.waiting(train)) return StopReason.TRAIN;
         return speed == 0 ? ahead.reason() : StopReason.NONE;
     }
@@ -357,11 +357,15 @@ public final class CallJourney {
         }
         if (signals.pending() && reason == StopReason.NONE) {
             // 制动视距外仅查询轨道图。无需访问远处区块、站台或实体。
-            signals.findExit(scout, remaining - clear, stops);
+            signals.findExit(scout, remaining - clear, stops, clear);
         }
         if (signals.pending()) {
-            clear = signals.entry();
-            reason = StopReason.SIGNAL;
+            if (Double.isInfinite(remaining) && reason != StopReason.NONE && reason != StopReason.SIGNAL) {
+                clear = Math.min(clear, signals.stopBeforeObstruction());
+            } else if (signals.entry() <= clear) {
+                clear = signals.entry();
+                reason = StopReason.SIGNAL;
+            }
             if (stop != null && stop.distance() > clear) stop = null;
         }
         return new TrackAhead(clear, curve, reason, stop);
@@ -422,8 +426,9 @@ public final class CallJourney {
                                       @Nullable SignalControl.Scan scan, double clear) {
         StopReason[] reason = {StopReason.NONE};
         double travelled = scout.travel(graph, distance, (trackGraph, options) -> {
-            if (scan != null && scan.followJunction(scout, !signals, clear)) {
-                return scan.cruiseSelector(scout).apply(trackGraph, options);
+            if (scan != null && reason[0] == StopReason.NONE) {
+                var selected = scan.select(scout, !signals, clear, options);
+                if (selected != null) return selected;
             }
             reason[0] = StopReason.JUNCTION;
             return options.getSecond().getFirst();

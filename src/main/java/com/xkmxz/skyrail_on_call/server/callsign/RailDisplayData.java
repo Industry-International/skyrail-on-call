@@ -182,6 +182,13 @@ public final class RailDisplayData {
         var section = section(source);
         if (section == null) return text("unavailable");
         if (section.boundary.isForcedRed(section.side)) return text("signal.forced");
+        if (section.chain()) {
+            for (var train : Create.RAILWAYS.trains.values()) {
+                if (!SignalControl.waitingAt(train, section.boundary.id, section.side)) continue;
+                var detail = SignalControl.waitReason(train);
+                if (detail != null) return detail;
+            }
+        }
         var state = section.state();
         if (!state.equals("section.clear")) return text(state);
         if (section.chain() && source instanceof SignalBlockEntity signal) {

@@ -808,6 +808,8 @@
   "skyrail_on_call.display.signal.normal": "普通信号机",
   "skyrail_on_call.display.signal.forced": "红石强制红灯",
   "skyrail_on_call.display.signal.downstream": "下游出口受阻",
+  "skyrail_on_call.display.signal.blocked": "信号区段被占用或预留",
+  "skyrail_on_call.display.signal.unknown_route": "无法确认连锁进路",
   "skyrail_on_call.display.signal.partial": "部分出口可通行",
   "skyrail_on_call.config_screen.modern_ui_navigation": "Modern UI · 导航文字加速",
   "skyrail_on_call.config_screen.modern_ui_navigation_hint": "使用 Modern UI 的文字布局缓存",
