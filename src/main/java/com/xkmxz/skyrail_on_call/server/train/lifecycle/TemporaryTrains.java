@@ -538,7 +538,8 @@ public final class TemporaryTrains {
             if (journey != null) {
                 if (journey.graphApproach() && journey.phase() == JourneyState.Phase.APPROACH
                     && !CallDispatch.hasTickets(train.id)) {
-                    CallJourney.abortApproach(train, journey, now);
+                    CallJourney.abortApproach(event.getServer(), train, journey, now);
+                    if (data.skyrail$journey() == null) continue;
                 }
                 if (journey.phase() == JourneyState.Phase.WAITING && NavigationTrips.holdForBoarding(train)) {
                     continue;

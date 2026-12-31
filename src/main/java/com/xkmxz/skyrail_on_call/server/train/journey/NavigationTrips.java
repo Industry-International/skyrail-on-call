@@ -802,11 +802,16 @@ public final class NavigationTrips {
             ? player.hasPermissions(2) && (trip.claimant == null ? TemporaryTrains.isTemporary(data)
                 : trip.claimant.equals(data.skyrail$claimant()))
             : player.getUUID().equals(data.skyrail$claimant()));
+        if (train != null && trip.phase.equals("boarding") && !trip.plan.station.validatePickup(train)) {
+            if (trip.pickup.sign().equals(data.skyrail$station())) releaseCall(train);
+            release(train, trip);
+            finish(player, trip, "interrupted");
+            return;
+        }
         if (!authorized || pickup == null || !pickup.track().equals(trip.pickup.track()) || now > trip.deadline
             || train.invalid || train.derailed || CallJourney.hasDriver(train)
             || (trip.phase.equals("pickup") ? !trip.followingPlan(train)
-                : train.navigation.destination != null || Math.abs(train.speed) > 0.05
-                    || !trip.plan.station.validPickup(train))) {
+                : train.navigation.destination != null || Math.abs(train.speed) > 0.05)) {
             release(train, trip);
             finish(player, trip, "interrupted");
             return;

@@ -57,7 +57,6 @@ public final class CallJourney {
             && (journey.platform() == null || link.id().equals(journey.platform()))
             && train.graph != null && StationStops.parked(train, link.station(train.graph))) return true;
         failApproach(server, train, journey, now);
-        if (TemporaryTrains.hasPassengers(train)) change(journey, Phase.MANUAL, now);
         return false;
     }
 
@@ -78,9 +77,9 @@ public final class CallJourney {
         switch (journey.phase()) {
             case APPROACH -> {
                 if (SignalControl.stoppedAtSignal(train) && journey.countSignalWait() >= Config.maxWaitTicks()) {
-                    abortApproach(train, journey, now);
                     NavigationTrips.signalTimeout(server, train.owner, data.skyrail$station());
-                    NavigationTrips.releaseCall(train);
+                    abortApproach(server, train, journey, now);
+                    if (data.skyrail$journey() != null) NavigationTrips.releaseCall(train);
                     break;
                 }
                 if (RailTraffic.waiting(train) || SignalControl.pauseTimeout(train)) journey.pauseApproach();
@@ -171,14 +170,27 @@ public final class CallJourney {
             .dot(Vec3.atLowerCornerOf(journey.axis().getNormal())) * journey.direction();
     }
 
-    public static void abortApproach(Train train, JourneyState journey, long now) {
+    public static void abortApproach(MinecraftServer server, Train train, JourneyState journey, long now) {
         SignalControl.release(train);
         drive(train, 0);
-        change(journey, Phase.EMPTY, now);
+        // 旧存档和早期复用车辆可能缺少站台 ID。
+        var platform = journey.platform();
+        if (platform == null) {
+            var sign = TemporaryTrains.data(train).skyrail$station();
+            var level = sign == null ? null : server.getLevel(sign.dimension());
+            var link = level == null ? null : StationBindings.get(level).at(sign.pos());
+            if (link == null) {
+                change(journey, Phase.EMPTY, now);
+                return;
+            }
+            platform = link.id();
+        }
+        StationStops.releasePlatform(train, platform);
+        NavigationTrips.releaseCall(train);
     }
 
     private static void failApproach(MinecraftServer server, Train train, JourneyState journey, long now) {
-        abortApproach(train, journey, now);
+        abortApproach(server, train, journey, now);
         var caller = train.owner == null ? null : server.getPlayerList().getPlayer(train.owner);
         if (caller != null) {
             caller.displayClientMessage(Component.translatable("skyrail_on_call.call_approach_failed"), true);
@@ -230,7 +242,7 @@ public final class CallJourney {
             if (platformProbe != null && platformProbe.crossed) {
                 if (reason == StopReason.JUNCTION || reason == StopReason.PORTAL
                     || !platform.canApproachFrom(scout.node2)) return Double.POSITIVE_INFINITY;
-                return distance + platformProbe.distance(graph, before, SCOUT_STEP);
+                return distance + platformProbe.distance(graph, before, SCOUT_STEP, null);
             }
             if (reason != StopReason.NONE) break;
             if (delta > 0 && distanceOnEdge(scout, target, direction) <= 0) {
@@ -268,17 +280,23 @@ public final class CallJourney {
             };
         }
 
-        double distance(TrackGraph graph, TravellingPoint from, double step) {
+        double distance(TrackGraph graph, TravellingPoint from, double step, @Nullable SignalControl.Scan signals) {
             double low = 0;
             double high = step;
+            // 只回放本次巡航确认过的分支，不重新选择出口或预留信号区段。
+            if (signals != null && !reaches(graph, from, step, signals)) return Double.POSITIVE_INFINITY;
             while (high - low > EPSILON / 4) {
                 double mid = (low + high) / 2;
-                crossed = false;
-                advance(graph, copy(from), mid, null, listener, false);
-                if (crossed) high = mid;
+                if (reaches(graph, from, mid, signals)) high = mid;
                 else low = mid;
             }
             return high;
+        }
+
+        private boolean reaches(TrackGraph graph, TravellingPoint from, double distance, SignalControl.Scan signals) {
+            crossed = false;
+            var reason = advance(graph, copy(from), distance, null, listener, false, signals, 0);
+            return crossed && reason != StopReason.JUNCTION && reason != StopReason.PORTAL;
         }
     }
 
@@ -323,7 +341,7 @@ public final class CallJourney {
             drive(train, 0);
             return StopReason.NONE;
         }
-        if (stops != null && stops.consumeDockFailure(train)) return StopReason.DOCK_FAILED;
+        if (stops != null && stops.consumeDockFailure(train, level)) return StopReason.DOCK_FAILED;
         double acceleration = acceleration(train);
         double nextSpeed = Math.min(speedLimit, Math.abs(train.speed) + acceleration);
         double lookAhead = Math.clamp(nextSpeed * nextSpeed / (2 * acceleration) + nextSpeed + SCOUT_STEP,
@@ -335,7 +353,7 @@ public final class CallJourney {
         double available = Math.min(remaining, ahead.clearDistance());
         if (stops != null) {
             available = Math.min(available, stops.limit(train, level, ahead.stop(), available));
-            if (stops.consumeDockFailure(train)) return StopReason.DOCK_FAILED;
+            if (stops.consumeDockFailure(train, level)) return StopReason.DOCK_FAILED;
         }
         double target = Math.min(speedLimit, Math.min(available, brakingLimit(acceleration, available, 0)));
         if (ahead.distanceToCurve() < Double.POSITIVE_INFINITY) {
@@ -379,6 +397,9 @@ public final class CallJourney {
         Vec3 previous = scout.getPosition(train.graph);
         while (clear < lookAhead) {
             Vec3 from = previous;
+            var startEdge = scout.edge;
+            double startPosition = scout.position;
+            boolean upsideDown = scout.upsideDown;
             StationStops.Stop[] found = {null};
             double step = Math.min(SCOUT_STEP, remaining - clear);
             signals.noteCrossing(scout, clear, step);
@@ -429,8 +450,15 @@ public final class CallJourney {
                         CallStopNames.assignedName(level, sign.track()), clear + sign.distance());
                 } else if (found[0] != null) {
                     stop = found[0].atDistance(clear + found[0].distance());
-                    if (clear == 0 && stop.platform() != null && (front.edge.isTurn() || front.edge != scout.edge)) {
-                        stop = stop.atDistance(new PlatformProbe(stop.platform()).distance(train.graph, front, step));
+                    if (stop.platform() != null && stops.willStop() && (startEdge.isTurn() || startEdge != scout.edge)) {
+                        var start = new TravellingPoint(startEdge.node1, startEdge.node2, startEdge, startPosition, upsideDown);
+                        double offset = new PlatformProbe(stop.platform()).distance(train.graph, start, step, signals);
+                        if (!Double.isFinite(offset)) {
+                            stop = null;
+                            reason = StopReason.JUNCTION;
+                            break;
+                        }
+                        stop = stop.atDistance(clear + offset);
                     }
                 }
             }

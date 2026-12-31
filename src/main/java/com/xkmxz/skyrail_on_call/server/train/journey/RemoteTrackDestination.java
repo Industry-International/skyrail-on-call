@@ -47,8 +47,11 @@ public final class RemoteTrackDestination extends GlobalStation {
     }
 
     boolean isOn(TrackGraph currentGraph) {
+        return isOn(currentGraph, link == null ? null : link.station(graph));
+    }
+
+    private boolean isOn(TrackGraph currentGraph, GlobalStation platform) {
         if (link != null) {
-            var platform = link.station(graph);
             if (bindings.at(link.sign()) != link || platform == null || platform.edgeLocation == null
                 || !platform.edgeLocation.getFirst().equals(edge.node1.getLocation())
                 || !platform.canApproachFrom(edge.node2)
@@ -171,8 +174,12 @@ public final class RemoteTrackDestination extends GlobalStation {
             && point.edge.getPosition(graph, fraction).distanceToSqr(location) <= 0.25 * 0.25;
     }
 
-    boolean validPickup(Train train) {
-        return link == null || isOn(train.graph) && StationStops.parked(train, link.station(graph));
+    boolean validatePickup(Train train) {
+        if (link == null) return true;
+        var platform = link.station(graph);
+        if (isOn(train.graph, platform) && StationStops.parked(train, platform)) return true;
+        StationStops.releasePlatform(train, link.id());
+        return false;
     }
 
     boolean dock(Train train) {

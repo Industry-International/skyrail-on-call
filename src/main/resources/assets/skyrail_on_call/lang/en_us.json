@@ -573,6 +573,8 @@
   "skyrail_on_call.station.depart": "Leaving the station early",
   "skyrail_on_call.station.skip_next": "Skipping the next stop",
   "skyrail_on_call.station.holding": "%s · %s seconds remaining",
+  "skyrail_on_call.station.dock_failed": "Docking at the linked station failed. The train stopped and exited cruise mode. Check platform occupancy and front wheel alignment.",
+  "skyrail_on_call.station.dock_lost": "The station link or docking position is no longer valid. The train stopped and exited cruise mode.",
   "skyrail_on_call.station.continuous": "Skip all stops",
   "skyrail_on_call.station.approach": "Approaching %s",
   "skyrail_on_call.station.call_sign": "Call Sign Platform",

@@ -165,7 +165,7 @@ public final class StationStops {
         }
         if (holding.platform() != null && (!StationBindings.get(level).bound(holding.platform())
             || !parked(train, holding.platform()))) {
-            cancelStop();
+            releasePlatform(train, holding.platform().id);
             dockFailures = DOCK_RETRY_TICKS;
             return false;
         }
@@ -189,19 +189,33 @@ public final class StationStops {
             || train.carriages.isEmpty() || train.graph.getPoint(EdgePointType.STATION, platform.id) != platform) return false;
         var head = train.carriages.getFirst().getLeadingPoint();
         var edge = head.edge;
-        if (edge == null || edge.isInterDimensional() || edge.getLength() <= 0
+        if (edge == null || edge.isInterDimensional()
             || !platform.edgeLocation.getFirst().equals(edge.node1.getLocation())
             || !platform.canApproachFrom(edge.node2)
             || train.graph.getConnectionsFrom(edge.node1).get(edge.node2) != edge) return false;
+        double length = edge.getLength();
+        if (length <= 0) return false;
         double target = platform.getLocationOn(edge);
+        if (head.position == target) return true;
         // 曲线的轨道参数与实际距离不同，两者都必须落在停车容差内。
         return Math.abs(head.position - target) <= 0.25
-            && edge.getPosition(train.graph, head.position / edge.getLength())
-                .distanceToSqr(edge.getPosition(train.graph, target / edge.getLength())) <= 0.25 * 0.25;
+            && edge.getPosition(train.graph, head.position / length)
+                .distanceToSqr(edge.getPosition(train.graph, target / length)) <= 0.25 * 0.25;
     }
 
     public static boolean parked(Train train, GlobalStation platform) {
         return train.speed == 0 && headAligned(train, platform);
+    }
+
+    static void releasePlatform(Train train, UUID platformId) {
+        if (platformId.equals(train.currentStation)) {
+            train.leaveStation();
+            Create.RAILWAYS.markTracksDirty();
+        }
+        if (train.graph != null) {
+            var platform = train.graph.getPoint(EdgePointType.STATION, platformId);
+            if (platform != null) platform.cancelReservation(train);
+        }
     }
 
     static boolean arrive(Train train, GlobalStation platform) {
@@ -268,8 +282,14 @@ public final class StationStops {
         return 0;
     }
 
-    boolean consumeDockFailure(Train train) {
+    boolean consumeDockFailure(Train train, ServerLevel level) {
         if (dockFailures < DOCK_RETRY_TICKS) return false;
+        var message = Component.translatable(TEXT + (holding == null ? "dock_failed" : "dock_lost"));
+        for (var player : level.players()) {
+            if (DriverCruise.isDriving(player, train) || TemporaryTrains.playerTrain(player) == train) {
+                player.displayClientMessage(message, false);
+            }
+        }
         cancelStop();
         SignalControl.release(train);
         CallJourney.drive(train, 0);

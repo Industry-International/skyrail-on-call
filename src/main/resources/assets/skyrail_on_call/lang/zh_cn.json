@@ -573,6 +573,8 @@
   "skyrail_on_call.station.depart": "本次停靠提前结束",
   "skyrail_on_call.station.skip_next": "将跳过下一站",
   "skyrail_on_call.station.holding": "%s · 还剩 %s 秒",
+  "skyrail_on_call.station.dock_failed": "未能在绑定站台完成停靠，列车已停车并退出巡航。请检查站台占用和车头位置。",
+  "skyrail_on_call.station.dock_lost": "站台绑定或车头停靠状态已失效，列车已停车并退出巡航。",
   "skyrail_on_call.station.continuous": "连续跳站",
   "skyrail_on_call.station.approach": "即将到站 · %s",
   "skyrail_on_call.station.call_sign": "叫车牌站台",
