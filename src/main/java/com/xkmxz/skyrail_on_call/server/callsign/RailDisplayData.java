@@ -85,6 +85,11 @@ public final class RailDisplayData {
             }
             return new Service(called, "occupied");
         }
+        if (link != null) {
+            // 已认领列车的接客任务由登记表维护，停靠记录恢复前仅显示占用。
+            var boarding = NavigationTrips.boardingClaimedTrain(pos, link.track());
+            if (boarding != null) return new Service(boarding, "occupied");
+        }
         var inbound = NavigationTrips.inboundTrain(pos);
         if (inbound != null) return approaching(inbound);
         return new Service(null, TemporaryTrains.pending(pos) ? "dispatching" : "idle");

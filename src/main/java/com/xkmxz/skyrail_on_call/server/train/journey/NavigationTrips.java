@@ -250,6 +250,18 @@ public final class NavigationTrips {
             ? trip : null;
     }
 
+    public static Train boardingClaimedTrain(GlobalPos sign, BlockPos track) {
+        for (var trip : TRIPS.values()) {
+            if (!trip.phase.equals("boarding") || trip.pickup == null || trip.claimant == null
+                || !sign.equals(trip.pickup.sign()) || !track.equals(trip.pickup.track())) continue;
+            var train = Create.RAILWAYS.trains.get(trip.train);
+            if (train != null && !train.invalid && trip.claimant.equals(TemporaryTrains.data(train).skyrail$claimant())) {
+                return train;
+            }
+        }
+        return null;
+    }
+
     public static Train inboundTrain(GlobalPos sign) {
         for (var trip : TRIPS.values()) {
             if (trip.train != null && (trip.phase.equals("travel") && sign.equals(trip.destinationSign)
