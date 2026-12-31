@@ -126,6 +126,8 @@ final class PhysicsTrainSpawner {
         for (var offset : template.blocks()) {
             var pos = anchor.offset(TrainTemplate.orient(offset, forward));
             var source = schematic.getBlockEntity(pos);
+            // 结构中的普通方块可能没有方块实体。
+            //noinspection ConstantValue
             if (source == null) continue;
             var target = level.getBlockEntity(pos);
             if (target == null || target.getType() != source.getType()) {

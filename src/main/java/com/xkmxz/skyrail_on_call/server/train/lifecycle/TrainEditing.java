@@ -9,6 +9,7 @@ import com.simibubi.create.content.contraptions.AssemblyException;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
 import com.simibubi.create.content.trains.bogey.AbstractBogeyBlock;
 import com.simibubi.create.content.trains.entity.AddTrainPacket;
+import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageContraption;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
@@ -81,11 +82,12 @@ public final class TrainEditing {
 
     public record Candidate(UUID id, Component name, int carriages, BlockPos position, Component reason) {}
 
+    @SuppressWarnings("resource")
     public static List<Candidate> candidates(ServerLevel level, ServerPlayer player, BlockPos station) {
         Vec3 center = Vec3.atCenterOf(station);
         return Create.RAILWAYS.trains.values().stream()
             .filter(train -> !train.invalid && TemporaryTrains.isSummoned(train))
-            .flatMap(train -> train.carriages.stream().map(carriage -> carriage.anyAvailableEntity())
+            .flatMap(train -> train.carriages.stream().map(Carriage::anyAvailableEntity)
                 .filter(entity -> entity != null && entity.level() == level)
                 .min(java.util.Comparator.comparingDouble(entity -> entity.getBoundingBox().distanceToSqr(center)))
                 .filter(entity -> entity.getBoundingBox().distanceToSqr(center) <= RANGE * RANGE)
@@ -292,6 +294,7 @@ public final class TrainEditing {
             var entity = carriage.anyAvailableEntity();
             require(!carriage.presentInMultipleDimensions(), "carriage_cross_dimension", i + 1);
             require(entity != null, "carriage_unloaded", i + 1);
+            //noinspection resource
             require(entity.level() == level, "carriage_wrong_dimension", i + 1);
             require(entity.getContraption() instanceof CarriageContraption, "carriage_structure", i + 1);
             require(net.minecraft.util.Mth.equal(entity.pitch, 0)
@@ -499,6 +502,7 @@ public final class TrainEditing {
             SignalControl.cancelNavigation(train);
             var data = TemporaryTrains.data(train);
             data.skyrail$journey(null);
+            //noinspection resource
             data.skyrail$emptySince(level.getServer().overworld().getGameTime());
             for (int i = 0; i < bodies.size(); i++) {
                 var body = bodies.get(i);
@@ -538,8 +542,9 @@ public final class TrainEditing {
         }
     }
 
+    @SuppressWarnings("resource")
     private static double distance(ServerLevel level, Train train, Vec3 center) {
-        return train.carriages.stream().map(carriage -> carriage.anyAvailableEntity())
+        return train.carriages.stream().map(Carriage::anyAvailableEntity)
             .filter(entity -> entity != null && entity.level() == level)
             .mapToDouble(entity -> entity.getBoundingBox().distanceToSqr(center)).min().orElse(Double.POSITIVE_INFINITY);
     }

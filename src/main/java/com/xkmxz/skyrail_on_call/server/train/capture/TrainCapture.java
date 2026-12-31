@@ -60,6 +60,7 @@ public final class TrainCapture {
             return;
         }
         var trains = new LinkedHashSet<Train>();
+        //noinspection resource
         for (var entity : player.serverLevel().getEntitiesOfClass(CarriageContraptionEntity.class, box)) {
             var train = Create.RAILWAYS.trains.get(entity.trainId);
             if (train != null) trains.add(train);
@@ -134,6 +135,8 @@ public final class TrainCapture {
                     nbt.put("LastKnownPos", NbtUtils.writeBlockPos(pos));
                 }
             }
+            // 结构中的普通方块可能没有方块实体。
+            //noinspection ConstantValue
             if (entity != null && (items.containsKey(info.pos()) || fluids.containsKey(info.pos()))) {
                 if (nbt != null) entity.loadWithComponents(nbt.copy(), level.registryAccess());
                 storage.unmount(schematic, info, pos, entity);

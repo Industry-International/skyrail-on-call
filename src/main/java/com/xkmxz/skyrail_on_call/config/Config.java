@@ -158,8 +158,11 @@ public final class Config {
         ALLOW_STANDARD_STATION_DISASSEMBLY = builder
             .comment("设为 true 时，允许机械动力列车站解除组装召唤列车。")
             .define("allowStandardStationDisassembly", false);
+        // 列表由模组界面维护，保留 NeoForge 的空新增项工厂。
+        //noinspection DataFlowIssue
         PACK_WEIGHTS = builder.comment("Pack IDs with a global weight, as pack_id=weight. Omit to weight groups directly.")
             .defineListAllowEmpty("packWeights", List.of(), null, TrainGeneration::validPack);
+        //noinspection DataFlowIssue
         ENABLED_GROUPS = builder.comment("Train groups as template_id=weight or pack_id:series_id=weight. Negative weights keep a group disabled.")
             .defineListAllowEmpty("enabledGroups", List.of(TrainTemplates.EXAMPLE_SERIES + "=1"),
                 null, TrainGeneration::validGroup);

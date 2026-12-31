@@ -37,7 +37,7 @@ final class CallSignBlock extends Block implements EntityBlock {
     );
 
     @Override
-    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState next, boolean moving) {
+    protected void onRemove(@Nonnull BlockState state, @Nonnull Level level, @Nonnull BlockPos pos, @Nonnull BlockState next, boolean moving) {
         if (level instanceof ServerLevel server && !state.is(next.getBlock())) {
             StationBindings.get(server).remove(server, pos);
         }

@@ -34,6 +34,7 @@ public final class BindingActions {
 
     private BindingActions() {}
 
+    @SuppressWarnings("resource")
     private static BlockEntity firstEndpoint(ServerPlayer player) {
         var pending = PENDING.get(player);
         if (pending == null || pending.expires <= player.serverLevel().getGameTime()) return null;
@@ -117,6 +118,7 @@ public final class BindingActions {
         var pending = PENDING.remove(player);
         if (pending == null) return;
         PacketDistributor.sendToPlayer(player, new BindingSelection(BlockPos.ZERO, false, 0));
+        //noinspection resource
         if (pending.expires > player.serverLevel().getGameTime()) player.displayClientMessage(text("cancelled"), true);
     }
 
@@ -146,13 +148,13 @@ public final class BindingActions {
             player.displayClientMessage(text("taken"), true);
             return;
         }
-        if ((first instanceof CallSignEntity) == (clicked instanceof CallSignEntity)) {
+        if (first instanceof CallSignEntity sign && clicked instanceof StationBlockEntity station) {
+            complete(player, sign, station);
+        } else if (first instanceof StationBlockEntity station && clicked instanceof CallSignEntity sign) {
+            complete(player, sign, station);
+        } else {
             player.displayClientMessage(text("opposite"), true);
-            return;
         }
-        var sign = first instanceof CallSignEntity source ? source : (CallSignEntity) clicked;
-        var station = first instanceof StationBlockEntity source ? source : (StationBlockEntity) clicked;
-        complete(player, sign, station);
     }
 
     private static void complete(ServerPlayer player, CallSignEntity sign, StationBlockEntity station) {

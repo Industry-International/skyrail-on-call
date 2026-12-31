@@ -172,6 +172,8 @@ abstract class TrainMixin implements TemporaryTrain {
             + "Lnet/minecraft/world/level/Level;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;"
             + "Lnet/minecraft/resources/ResourceKey;)Lnet/createmod/catnip/data/Pair;"))
     private Pair<Train, Vec3> skyrail$interceptCollision(Pair<Train, Vec3> hit, Level level) {
+        // Mixin 在运行时织入目标类，this 的实际类型由目标类决定。
+        //noinspection ConstantValue
         if (hit != null && !level.isClientSide && TrainSafety.intercept((Train) (Object) this, hit.getFirst())) {
             return null;
         }

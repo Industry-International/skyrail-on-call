@@ -52,6 +52,8 @@ public final class SignalControl {
 
     private static boolean nativeWait(Train train) {
         var nav = train.navigation;
+        // 保留对未解析信号引用的检查。
+        //noinspection ConstantValue
         return nav.destination != null && nav.waitingForSignal != null && nav.waitingForSignal.getFirst() != null;
     }
 
@@ -486,7 +488,7 @@ public final class SignalControl {
             double start = edge == front.edge ? front.position : edge.getLength() - front.position;
             double travelled = 0;
             var visited = new HashSet<TrackEdge>();
-            while (edge != null && !edge.isInterDimensional() && visited.add(edge) && travelled < 16384) {
+            while (!edge.isInterDimensional() && visited.add(edge) && travelled < 16384) {
                 var points = edge.getEdgeData().getPoints();
                 for (int i = points.size() - 1; i >= 0; i--) {
                     var point = points.get(i);
@@ -495,6 +497,8 @@ public final class SignalControl {
                     if (at > start) continue;
                     boolean side = signal.isPrimary(edge.node2);
                     UUID groupId = signal.groups.get(side);
+                    // 信号区段尚未分配时，Create 的组 ID 可以为空。
+                    //noinspection ConstantValue
                     if (signal.types.get(side) != SignalType.CROSS_SIGNAL || groupId == null
                         || !signal.id.equals(train.occupiedSignalBlocks.get(groupId))) continue;
                     var group = Create.RAILWAYS.signalEdgeGroups.get(groupId);

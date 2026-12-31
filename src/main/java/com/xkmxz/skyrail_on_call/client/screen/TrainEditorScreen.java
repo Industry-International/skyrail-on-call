@@ -329,9 +329,13 @@ final class TrainEditorScreen extends AbstractContainerScreen<TrainEditorMenu> {
 
     @Override
     public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
-        int total = picking() ? candidates().size() : editing
-            ? menu.snapshot().getList("Carriages", Tag.TAG_COMPOUND).size()
-            : selectedTrain() == null ? 0 : selectedTrain().getInt("Carriages");
+        int total;
+        if (picking()) total = candidates().size();
+        else if (editing) total = menu.snapshot().getList("Carriages", Tag.TAG_COMPOUND).size();
+        else {
+            var train = selectedTrain();
+            total = train == null ? 0 : train.getInt("Carriages");
+        }
         if (vertical != 0) scroll = Mth.clamp(scroll + (vertical < 0 ? 1 : -1), 0, Math.max(0, total - 4));
         return true;
     }

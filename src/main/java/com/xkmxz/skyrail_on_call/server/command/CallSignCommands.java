@@ -181,6 +181,7 @@ public final class CallSignCommands {
 
     private static BlockPos selectedTrack(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         var source = context.getSource();
+        //noinspection resource
         if (source.getPlayerOrException().serverLevel() != source.getLevel()) {
             throw new com.mojang.brigadier.exceptions.SimpleCommandExceptionType(
                 Component.translatable("skyrail_on_call.command.spawn_dimension")).create();

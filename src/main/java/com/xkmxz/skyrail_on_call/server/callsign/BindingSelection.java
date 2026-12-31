@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.callsign;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import java.lang.ref.WeakReference;
+import javax.annotation.Nonnull;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -29,6 +30,7 @@ public record BindingSelection(BlockPos pos, boolean sign, long expires) impleme
     }
 
     public static BindingSelection preview(Player player) {
+        //noinspection resource
         if (current != null && (viewer.get() != player || current.expires <= player.level().getGameTime())) {
             current = null;
         }
@@ -36,7 +38,7 @@ public record BindingSelection(BlockPos pos, boolean sign, long expires) impleme
     }
 
     @Override
-    public Type<BindingSelection> type() {
+    public @Nonnull Type<BindingSelection> type() {
         return TYPE;
     }
 }

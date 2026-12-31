@@ -137,6 +137,8 @@ public final class RailDisplayData {
         boolean side = boundary.blockEntities.get(true).containsKey(pos);
         if (!side && !boundary.blockEntities.get(false).containsKey(pos)) return null;
         var id = boundary.groups.get(side);
+        // 信号区段尚未分配时，Create 的组 ID 可以为空。
+        //noinspection ConstantValue
         var group = id == null ? null : Create.RAILWAYS.signalEdgeGroups.get(id);
         return group == null ? null : new Section(boundary, side, group);
     }

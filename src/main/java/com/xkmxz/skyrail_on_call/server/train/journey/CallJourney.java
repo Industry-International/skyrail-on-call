@@ -92,6 +92,7 @@ public final class CallJourney {
                         change(journey, occupied && !NavigationTrips.holdForBoarding(train) ? Phase.CRUISE : Phase.WAITING, now);
                         var owner = train.owner;
                         var caller = owner == null ? null : server.getPlayerList().getPlayer(owner);
+                        //noinspection resource
                         if (caller != null && caller.serverLevel() == level) {
                             caller.displayClientMessage(net.minecraft.network.chat.Component
                                 .translatable("skyrail_on_call.called"), true);

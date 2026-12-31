@@ -57,7 +57,7 @@ abstract class ConfigScreen extends Screen {
     static void drawText(GuiGraphics g, Font font, Component value, int x, int y, int width, int color, float size, boolean bold) {
         value = styled(value, bold);
         float fit = (float) width / Math.max(1, font.width(value));
-        size = Math.min(size, Math.max(0.73f, fit));
+        size = size < 0.73f ? size : Math.clamp(fit, 0.73f, size);
         g.pose().pushPose();
         g.pose().translate(x, y, 0);
         g.pose().scale(size, size, 1);

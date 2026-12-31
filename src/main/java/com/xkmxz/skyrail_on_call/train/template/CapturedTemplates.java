@@ -232,7 +232,7 @@ public final class CapturedTemplates {
             throw new TemplateValidationException("filename");
         }
         var source = temporaryDraft();
-        var definition = source.series().asList().stream().map(element -> element.getAsJsonObject())
+        var definition = source.series().asList().stream().map(JsonElement::getAsJsonObject)
             .filter(series -> id.equals(series.get("id").getAsString()))
             .findFirst().orElseThrow(() -> new TemplateValidationException("missing_file", id));
         Path archive = TrainTemplates.stylePackSources().get(pack);

@@ -161,7 +161,7 @@ public final class TrainCollectorOutline {
     }
 
     private static void renderEditorHighlight(RenderLevelStageEvent event, Minecraft game) {
-        if (editorHighlightLevel != game.level || editorTrain == null && editorBlock == null) return;
+        if (game.level == null || editorHighlightLevel != game.level || editorTrain == null && editorBlock == null) return;
         var camera = event.getCamera().getPosition();
         var buffers = game.renderBuffers().bufferSource();
         var vertices = buffers.getBuffer(CONFIRMATION_LINES);
@@ -181,6 +181,7 @@ public final class TrainCollectorOutline {
 
     private static void renderExpansion(RenderLevelStageEvent event, Minecraft game) {
         var player = game.player;
+        if (player == null || game.level == null) return;
         var hand = expansionHand(player);
         if (hand == null) return;
         var stack = player.getItemInHand(hand);

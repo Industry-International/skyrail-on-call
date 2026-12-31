@@ -74,6 +74,7 @@ public final class TrainEditorMenu extends AbstractContainerMenu {
     }
 
     @Override
+    @SuppressWarnings("resource")
     public boolean stillValid(@Nonnull Player player) {
         return editor == null || !player.isSpectator() && editor.getLevel() == player.level()
             && hasLoadedChunk(player.level(), editor.getBlockPos())

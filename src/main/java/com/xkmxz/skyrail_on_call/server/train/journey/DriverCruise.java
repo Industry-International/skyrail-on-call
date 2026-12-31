@@ -54,6 +54,7 @@ public final class DriverCruise {
             this.direction = direction;
         }
 
+        @SuppressWarnings("resource")
         boolean isDriver(ServerPlayer player) {
             return player != null && player.isAlive() && !player.isSpectator() && player.level() == entity.level()
                 && driver.equals(player.getUUID()) && entity.isAlive()
@@ -81,6 +82,7 @@ public final class DriverCruise {
     }
 
     static void input(ServerPlayer player, int entityId, int gearChange) {
+        //noinspection resource
         if (gearChange < -1 || gearChange > 1
             || !(player.serverLevel().getEntity(entityId) instanceof CarriageContraptionEntity entity)
             || entity.getCarriage() == null) {
@@ -99,7 +101,7 @@ public final class DriverCruise {
                 && supportsDirection(train, StationStops.reverses(train))) {
                 CRUISES.put(train, new Cruise(session.direction, START_GEAR, session.claimant));
             } else {
-                session.unavailableUntil = player.serverLevel().getServer().getTickCount() + 40;
+                session.unavailableUntil = player.server.getTickCount() + 40;
             }
         } else if (cruise != null) {
             CRUISES.put(train, new Cruise(cruise.cabForward(), Math.clamp(cruise.gear() + gearChange, 1, GEARS),
@@ -171,6 +173,7 @@ public final class DriverCruise {
             for (var player : server.getPlayerList().getPlayers()) {
                 Train train = TemporaryTrains.playerTrain(player);
                 if (train == null || isDriving(player, train)) continue;
+                //noinspection resource
                 Component status = StationStops.status(train, player.serverLevel().getGameTime());
                 if (status != null) {
                     player.displayClientMessage(status, true);
@@ -206,11 +209,12 @@ public final class DriverCruise {
 
     static boolean allowsPassengerInput(ServerPlayer player, Train train) {
         Session session = SESSIONS.get(train);
-        return session == null || !session.isDriver(player.serverLevel().getServer().getPlayerList().getPlayer(session.driver))
+        return session == null || !session.isDriver(player.server.getPlayerList().getPlayer(session.driver))
             || session.isDriver(player);
     }
 
     static Train inputTrain(ServerPlayer player, int entityId) {
+        //noinspection resource
         if (player.serverLevel().getEntity(entityId) instanceof CarriageContraptionEntity entity
             && entity.getCarriage() != null && StationStops.canRide(player, entity.getCarriage().train)
             && (entity == player.getVehicle() || isDriving(player, entity.getCarriage().train))) {
@@ -245,6 +249,7 @@ public final class DriverCruise {
             message.append(" · ").append(detail != null ? detail
                 : Component.translatable(MESSAGE + session.reason.name().toLowerCase(Locale.ROOT)));
         }
+        //noinspection resource
         Component station = gear > 0 ? StationStops.status(session.entity.getCarriage().train,
             driver.serverLevel().getGameTime()) : null;
         if (station != null) {

@@ -4,6 +4,7 @@ import static com.xkmxz.skyrail_on_call.client.screen.ClaimGui.*;
 
 import com.xkmxz.skyrail_on_call.server.callsign.BindingActions;
 import com.xkmxz.skyrail_on_call.server.menu.BindingMenu;
+import javax.annotation.Nonnull;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.BlockPos;
@@ -30,7 +31,7 @@ final class BindingScreen extends AbstractContainerScreen<BindingMenu> {
                 () -> confirm(false)));
             addRenderableWidget(new MetalButton(leftPos + imageWidth - 89, y, 80, 18, BindingActions.text("confirm"),
                 GOLD, () -> {
-                    if (minecraft.gameMode != null) minecraft.gameMode.handleInventoryButtonClick(menu.containerId, 0);
+                    if (minecraft != null && minecraft.gameMode != null) minecraft.gameMode.handleInventoryButtonClick(menu.containerId, 0);
                 }));
         } else {
             addRenderableWidget(new MetalButton(leftPos + 104, y, 66, 18, BindingActions.text("unlink"),
@@ -52,7 +53,7 @@ final class BindingScreen extends AbstractContainerScreen<BindingMenu> {
     }
 
     @Override
-    protected void renderLabels(GuiGraphics g, int mouseX, int mouseY) {
+    protected void renderLabels(@Nonnull GuiGraphics g, int mouseX, int mouseY) {
         text(g, font, confirming ? BindingActions.text("question") : title, 9, 8, imageWidth - 18, INK);
         if (confirming) {
             text(g, font, menu.signName, 9, 34, 88, GOLD);

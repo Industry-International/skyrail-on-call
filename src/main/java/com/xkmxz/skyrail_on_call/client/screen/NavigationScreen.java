@@ -315,8 +315,9 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             initMapDetail();
             return;
         }
-        enhancedSearch = NavigationSearch.create(this, minecraft.player, imageWidth, imageHeight,
-            34, 95, 174, caption("search"), searchText, this::updateSearch);
+        enhancedSearch = minecraft == null || minecraft.player == null ? null
+            : NavigationSearch.create(this, minecraft.player, imageWidth, imageHeight,
+                34, 95, 174, caption("search"), searchText, this::updateSearch);
         search = enhancedSearch == null ? edit(34, 95, 174, "search", 64) : null;
         if (search != null) {
             search.setValue(searchText);
@@ -367,7 +368,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                 coordinates = !coordinates;
                 updateControls();
             });
-            var point = mapCoordinates != null ? mapCoordinates : minecraft.player == null ? BlockPos.ZERO : minecraft.player.blockPosition();
+            var player = minecraft == null ? null : minecraft.player;
+            var point = mapCoordinates != null ? mapCoordinates : player == null ? BlockPos.ZERO : player.blockPosition();
             int[] values = {point.getX(), point.getY(), point.getZ()};
             for (int i = 0; i < axes.length; i++) {
                 axes[i] = edit(367 + i * 76, 80, 72, 31, new String[]{"X", "Y", "Z"}[i], 9);
@@ -574,7 +576,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     }
 
     private Component component(CompoundTag tag, String key) {
-        if (!tag.contains(key) || minecraft.level == null) return Component.empty();
+        if (!tag.contains(key) || minecraft == null || minecraft.level == null) return Component.empty();
         var result = Component.Serializer.fromJson(tag.getString(key), minecraft.level.registryAccess());
         return result == null ? Component.empty() : result;
     }
@@ -664,7 +666,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             return;
         }
         call.visible = sign && !active;
-        if (sign) {
+        if (sign) deleteTrain.active = false;
+        if (sign && minecraft != null && minecraft.level != null && minecraft.player != null) {
             deleteTrain.visible = !active;
             long ticks = state.getLong("DeleteReadyAt") - minecraft.level.getGameTime();
             int seconds = (int) ((Math.max(0L, ticks) + 19) / 20);
@@ -793,7 +796,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     }
 
     private void updateMap(CompoundTag state) {
-        var level = minecraft.level;
+        var level = minecraft == null ? null : minecraft.level;
         if (level == null || !level.dimension().location().toString().equals(state.getString("Dimension"))) return;
         var curves = new ArrayList<TrackGeometry>();
         for (var graph : CreateClient.RAILWAYS.trackNetworks.values()) {
@@ -1288,7 +1291,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         int x = mapX(), y = mapY();
         g.enableScissor((int) (guiX + x * guiScale), (int) (guiY + y * guiScale),
             (int) (guiX + (x + mapWidth()) * guiScale), (int) (guiY + (y + MAP_HEIGHT) * guiScale));
-        boolean localDimension = minecraft.level != null
+        boolean localDimension = minecraft != null && minecraft.level != null
             && minecraft.level.dimension().location().toString().equals(state.getString("Dimension"));
         g.blit(MAP_BACKGROUND, x, y, mapWidth(), MAP_HEIGHT, 0, 0, 282, 198, 282, 198);
         if (localDimension) {
@@ -1367,6 +1370,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     }
 
     private void drawTracks(GuiGraphics g, CompoundTag state, boolean localDimension) {
+        if (minecraft == null) return;
         // Subdivide by framebuffer pixels, including the game GUI scale.
         double tolerance = .15 / (scale * guiScale * minecraft.getWindow().getGuiScale());
         if (localDimension && trackTolerance != tolerance) {

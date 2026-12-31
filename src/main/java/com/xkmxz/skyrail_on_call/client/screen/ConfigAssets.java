@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.client.screen;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigScreen.*;
 
+import com.google.gson.JsonElement;
 import com.xkmxz.skyrail_on_call.config.TrainGeneration;
 import com.xkmxz.skyrail_on_call.train.state.ClaimCost;
 import com.xkmxz.skyrail_on_call.train.template.RequiredMod;
@@ -35,6 +36,7 @@ final class ConfigAssets {
 
     ConfigAssets(ModConfigScreen screen) { this.screen = screen; }
 
+    @SuppressWarnings("resource")
     void render() {
         if (!screen.editable()) {
             screen.heading(label("assets"), label("readonly_hint"));
@@ -147,6 +149,7 @@ final class ConfigAssets {
     boolean importingIntoEditor() { return action != null; }
 
     private String name(String key, String fallback) {
+        //noinspection resource
         String value = pending.translation(screen.game().options.languageCode, key);
         if (value.isBlank()) value = pending.translation("en_us", key);
         return value.isBlank() ? fallback : value;
@@ -173,9 +176,11 @@ final class ConfigAssets {
             screen.caption(Component.literal(key), 126, y + 18, 195, MUTED);
             screen.button(330, y + 8, 80, label(missing ? "dependencies" : "view_formation"), missing ? AMBER : BRONZE,
                 () -> {
-                    if (missing) screen.game().setScreen(new SeriesDependenciesScreen(screen, title, RequiredMod.read(entry),
-                        inspection.missing().getOrDefault(id, List.of())));
-                    else {
+                    if (missing) {
+                        //noinspection resource
+                        screen.game().setScreen(new SeriesDependenciesScreen(screen, title, RequiredMod.read(entry),
+                            inspection.missing().getOrDefault(id, List.of())));
+                    } else {
                         inspected = id;
                         screen.redraw();
                     }
@@ -215,6 +220,7 @@ final class ConfigAssets {
         }
     }
 
+    @SuppressWarnings("resource")
     private void formation(TrainSeries series) {
         var parts = series.formation();
         var middle = parts.stream().skip(1).filter(part -> !part.tail()).toList();
@@ -223,7 +229,7 @@ final class ConfigAssets {
         screen.button(337, 72, 80, label("dependencies"), BRONZE, () -> {
             if (pending == null) screen.game().setScreen(new SeriesDependenciesScreen(screen, inspected));
             else {
-                var entry = pending.series().asList().stream().map(e -> e.getAsJsonObject())
+                var entry = pending.series().asList().stream().map(JsonElement::getAsJsonObject)
                     .filter(e -> inspected.equals(pending.id() + ":" + e.get("id").getAsString())).findFirst().orElseThrow();
                 screen.game().setScreen(new SeriesDependenciesScreen(screen, series.label(), RequiredMod.read(entry), List.of()));
             }

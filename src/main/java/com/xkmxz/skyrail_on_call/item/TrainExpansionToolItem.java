@@ -274,6 +274,7 @@ public final class TrainExpansionToolItem extends Item {
             ItemStack tool = player.getItemInHand(hand);
             if (!(tool.getItem() instanceof TrainExpansionToolItem)) continue;
             var tag = data(tool);
+            //noinspection resource
             if (tag.hasUUID(SESSION) && tag.getUUID(SESSION).equals(session.getUUID("BlockOwnership"))
                 && tag.getString(DIMENSION).equals(player.level().dimension().location().toString())
                 && tag.getLong(STATION) == station.getBlockPos().asLong() && tag.contains(PREVIEW, Tag.TAG_LONG_ARRAY)) {

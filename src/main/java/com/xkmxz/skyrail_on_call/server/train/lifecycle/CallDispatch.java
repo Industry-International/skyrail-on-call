@@ -75,6 +75,7 @@ final class CallDispatch {
         }
 
         boolean active(ServerPlayer player) {
+            //noinspection resource
             return player != null && player.serverLevel() == level && hasLoadedChunk(level, station.pos())
                 && level.getBlockEntity(station.pos()) instanceof CallSignEntity sign
                 && StationBindings.get(level).at(station.pos()) == link
@@ -387,13 +388,15 @@ final class CallDispatch {
             this.graph = anchor.graph();
             this.layout = TrainPlacement.layout(level, formation);
             this.candidates = new ArrayDeque<>(candidates);
+            //noinspection resource
             loadDeadline = level.getServer().overworld().getGameTime() + LOAD_TIMEOUT;
             tickets = new Tickets(level);
         }
 
+        @SuppressWarnings("resource")
         boolean tick(long now) {
             ServerPlayer player = level.getServer().getPlayerList().getPlayer(caller);
-            if (finished || !active(player)) {
+            if (finished || player == null || !active(player)) {
                 return true;
             }
             var anchor = TrainPlacement.stopAnchor(level, station, stop);
@@ -587,6 +590,7 @@ final class CallDispatch {
         private void complete(TemporaryTrains.SpawnResult result) {
             preparing = false;
             if (PENDING.get(station) != this) return;
+            //noinspection resource
             long elapsed = level.getServer().overworld().getGameTime() - preparationStarted;
             loadDeadline += elapsed;
             LogUtils.getLogger().debug("Carriage preparation finished in {} at {} after {} ticks: {}",

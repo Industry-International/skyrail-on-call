@@ -28,6 +28,7 @@ final class ConfigNames {
 
     ConfigNames(ModConfigScreen screen) { this.screen = screen; }
 
+    @SuppressWarnings("resource")
     private RegistryAccess registries() {
         return screen.game().level == null ? RegistryAccess.EMPTY : screen.game().level.registryAccess();
     }

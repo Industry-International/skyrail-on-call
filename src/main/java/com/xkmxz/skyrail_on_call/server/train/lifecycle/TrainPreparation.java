@@ -192,6 +192,8 @@ final class TrainPreparation {
                 }
                 var fresh = TemplateContraptions.snapshot(blueprint, level, FORWARD);
                 remember(key, fresh);
+                // 共享线程池由 reset() 统一关闭。
+                //noinspection resource
                 workers().execute(() -> CarriageDiskCache.save(entry.file(), fresh));
                 return false;
             }

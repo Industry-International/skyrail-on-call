@@ -220,7 +220,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
             }
             case ASSIGN -> {
                 if (!admin || view() != View.RECIPIENTS || recipient == null) return false;
-                ServerPlayer owner = player.serverLevel().getServer().getPlayerList().getPlayer(recipient);
+                ServerPlayer owner = player.server.getPlayerList().getPlayer(recipient);
                 if (owner == null) {
                     player.sendSystemMessage(TrainClaims.message("owner_offline"));
                 } else if (TrainClaims.assign(player, owner, train)) {
@@ -263,7 +263,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
             display.setItem(DETAIL, preview(player, train));
         }
         if (view() == View.RECIPIENTS) {
-            var online = player.serverLevel().getServer().getPlayerList().getPlayers();
+            var online = player.server.getPlayerList().getPlayers();
             if (recipient != null && online.stream().noneMatch(owner -> recipient.equals(owner.getUUID()))) {
                 recipient = null;
             }
@@ -347,7 +347,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
     private String ownerName(ServerPlayer player, Train train) {
         UUID owner = TemporaryTrains.data(train).skyrail$claimant();
         if (owner == null) return "";
-        var cache = player.serverLevel().getServer().getProfileCache();
+        var cache = player.server.getProfileCache();
         return cache == null ? owner.toString() : cache.get(owner).map(com.mojang.authlib.GameProfile::getName).orElse(owner.toString());
     }
 

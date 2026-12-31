@@ -27,6 +27,7 @@ public final class RegistryTrainControls {
             return TrainClaims.message("remote_unavailable");
         }
         var front = CallJourney.front(train, 1);
+        //noinspection resource
         var dimension = player.serverLevel().dimension();
         if (front.node1 == null || !dimension.equals(front.node1.getLocation().getDimension())) {
             return TrainClaims.message("remote_unavailable");

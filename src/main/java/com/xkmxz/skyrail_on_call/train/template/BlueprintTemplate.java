@@ -105,9 +105,13 @@ final class BlueprintTemplate {
                     throw invalid("bogey_type", pos.toShortString());
                 }
                 bogeys.add(pos);
-            } else if (!(state.getBlock() instanceof ITrackBlock)
-                && (state.liquid() || (entry.contains("nbt") && !entry.contains("nbt", Tag.TAG_COMPOUND)))) {
-                throw invalid("unsupported_block", BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(), pos.toShortString());
+            } else if (!(state.getBlock() instanceof ITrackBlock)) {
+                // 沿用液体方块判定，允许含水的普通方块。
+                @SuppressWarnings("deprecation")
+                boolean liquid = state.liquid();
+                if (liquid || (entry.contains("nbt") && !entry.contains("nbt", Tag.TAG_COMPOUND))) {
+                    throw invalid("unsupported_block", BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(), pos.toShortString());
+                }
             }
             parts.add(new Part(pos, state, entry));
         }
@@ -208,7 +212,7 @@ final class BlueprintTemplate {
         }
         // 仅在内存中提取车厢，保留原始坐标和方块实体，放置时统一旋转。
         CompoundTag carriage = new CompoundTag();
-        carriage.put("size", root.get("size"));
+        carriage.put("size", root.getList("size", Tag.TAG_INT));
         carriage.put("palette", resolvedPalette);
         carriage.put("blocks", carriageBlocks);
         StructureTemplate structure = new StructureTemplate();

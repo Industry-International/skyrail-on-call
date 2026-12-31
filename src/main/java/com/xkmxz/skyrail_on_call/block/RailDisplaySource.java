@@ -56,6 +56,7 @@ public final class RailDisplaySource extends SingleLineDisplaySource {
 
     @Override
     protected MutableComponent provideLine(DisplayLinkContext context, DisplayTargetStats stats) {
+        //noinspection resource
         if (!(context.level() instanceof ServerLevel level)) return Component.empty();
         var source = context.getSourceBlockEntity();
         return source == null ? Component.literal("-") : reader.apply(level, source).copy();

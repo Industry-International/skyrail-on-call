@@ -7,6 +7,7 @@ import com.simibubi.create.content.trains.station.StationBlockEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.BindingActions;
 import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
+import javax.annotation.Nonnull;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -70,13 +71,13 @@ public final class BindingMenu extends AbstractContainerMenu {
     }
 
     @Override
-    public boolean stillValid(Player player) {
+    public boolean stillValid(@Nonnull Player player) {
         return !(player instanceof ServerPlayer server) || link != null && server.canInteractWithBlock(clicked, 0)
             && StationBindings.get(server.serverLevel()).at(clicked) == link;
     }
 
     @Override
-    public boolean clickMenuButton(Player player, int button) {
+    public boolean clickMenuButton(@Nonnull Player player, int button) {
         if (button != 0 || !(player instanceof ServerPlayer server) || !stillValid(server)) return false;
         String result = BindingActions.unlink(server, link);
         server.closeContainer();
@@ -85,7 +86,7 @@ public final class BindingMenu extends AbstractContainerMenu {
     }
 
     @Override
-    public ItemStack quickMoveStack(Player player, int index) {
+    public @Nonnull ItemStack quickMoveStack(@Nonnull Player player, int index) {
         return ItemStack.EMPTY;
     }
 }

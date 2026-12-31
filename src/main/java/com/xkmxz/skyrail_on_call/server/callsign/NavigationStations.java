@@ -50,7 +50,7 @@ public final class NavigationStations extends SavedData {
         }
 
         public Component name(ServerPlayer player) {
-            var level = player.getServer().getLevel(sign.dimension());
+            var level = player.server.getLevel(sign.dimension());
             var assigned = level == null ? null : CallStopNames.assignedName(level, nameKey(level));
             return assigned == null ? Component.translatable("skyrail_on_call.nav.fallback", track.toShortString())
                 : assigned.component(player.registryAccess());
@@ -62,6 +62,7 @@ public final class NavigationStations extends SavedData {
     }
 
     public static NavigationStations get(ServerLevel level) {
+        //noinspection resource
         return level.getServer().overworld().getDataStorage().computeIfAbsent(FACTORY, "skyrail_on_call_navigation");
     }
 
@@ -76,6 +77,7 @@ public final class NavigationStations extends SavedData {
     }
 
     public boolean canManage(ServerPlayer player, CallSignEntity sign) {
+        //noinspection resource
         var station = stations.get(GlobalPos.of(player.serverLevel().dimension(), sign.getBlockPos()));
         var owner = station == null ? sign.nameOwner() : station.owner();
         return owner == null || player.hasPermissions(2) || player.getUUID().equals(owner);
@@ -83,6 +85,7 @@ public final class NavigationStations extends SavedData {
 
     public Station discover(ServerPlayer player, CallSignEntity sign) {
         if (sign.track() == null) return null;
+        //noinspection resource
         var key = GlobalPos.of(player.serverLevel().dimension(), sign.getBlockPos());
         var old = stations.get(key);
         var nameOwner = sign.nameOwner();
@@ -99,7 +102,7 @@ public final class NavigationStations extends SavedData {
         if (key == null || !discoveries.getOrDefault(player.getUUID(), Set.of()).contains(key)) return null;
         var station = stations.get(key);
         if (station == null) return null;
-        var level = player.getServer().getLevel(key.dimension());
+        var level = player.server.getLevel(key.dimension());
         if (level != null && hasLoadedChunk(level, key.pos())) {
             if (!(level.getBlockEntity(key.pos()) instanceof CallSignEntity sign) || sign.track() == null) return null;
             if (!station.track().equals(sign.track())) {

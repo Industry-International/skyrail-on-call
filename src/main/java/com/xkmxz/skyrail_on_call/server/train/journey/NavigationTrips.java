@@ -144,6 +144,7 @@ public final class NavigationTrips {
                                   TrainPlacement.TrackAnchor anchor, Match match, int signalWaitTicks) {
         var train = match.train;
         if (!idle(train) || Create.RAILWAYS.trains.get(train.id) != train) return false;
+        //noinspection resource
         long now = level.getServer().overworld().getGameTime();
         var approach = match.approach;
         var waiting = new JourneyState(stop, anchor.forward(), approach.arrivalEnd, now);
@@ -311,7 +312,7 @@ public final class NavigationTrips {
         PassingMove passing;
 
         private boolean signalTimeout(Train train) {
-            return train != null && (phase.equals("pickup") || remoteCall && phase.equals("travel"))
+            return (phase.equals("pickup") || remoteCall && phase.equals("travel"))
                 && followingPlan(train) && SignalControl.stoppedAtSignal(train)
                 && ++signalWaitTicks >= Config.maxWaitTicks();
         }
@@ -543,10 +544,12 @@ public final class NavigationTrips {
         register(player, trip);
     }
 
+    @SuppressWarnings("resource")
     private static long maxSignalDeadline(Train train) {
         var entity = train.carriages.isEmpty() ? null : train.carriages.getFirst().anyAvailableEntity();
-        if (entity == null || entity.level().getServer() == null) return Long.MAX_VALUE;
-        return entity.level().getServer().overworld().getGameTime() + Config.maxWaitTicks();
+        var server = entity == null ? null : entity.level().getServer();
+        if (server == null) return Long.MAX_VALUE;
+        return server.overworld().getGameTime() + Config.maxWaitTicks();
     }
 
     public static Trip activeTrip(Train train) {
@@ -567,7 +570,7 @@ public final class NavigationTrips {
         var journey = data.skyrail$journey();
         if (journey != null && journey.phase() == Phase.APPROACH) return false;
         var trip = new Trip(null, target, name, train.id, "pickup",
-            player.getServer().overworld().getGameTime() + 20 * 180);
+            player.server.overworld().getGameTime() + 20 * 180);
         trip.pickup = pickup;
         trip.destinationSign = destinationSign;
         trip.administrator = administrator;
@@ -677,7 +680,7 @@ public final class NavigationTrips {
 
     public static void waitForTrain(ServerPlayer player, GlobalPos origin, GlobalPos target,
                                     GlobalPos destinationSign, Component name, Plan preview, boolean administrator) {
-        long now = player.getServer().overworld().getGameTime();
+        long now = player.server.overworld().getGameTime();
         var trip = new Trip(origin, target, name, null, "preparing", now + 20 * 180);
         trip.plan = preview;
         trip.administrator = administrator;

@@ -47,6 +47,8 @@ public final class StationCallSigns {
             return false;
         }
         BlockState floor = templateState(station, pos.below());
+        // 保留 1.21.1 的固体判定，避免改变站点生成位置。
+        @SuppressWarnings("deprecation")
         boolean hasFloor = station.base() == pos.getY() // 通达铁路在模板底层下铺设磨制安山岩。
             || (!isEmpty(floor) && floor.isSolid());
         return hasFloor && isEmpty(templateState(station, pos)) && isEmpty(templateState(station, pos.above()));
@@ -54,10 +56,12 @@ public final class StationCallSigns {
 
     private static BlockState templateState(Station station, BlockPos pos) {
         StationTemplate template = station.t();
+        int centerX = template.getWidth() / 2;
+        int centerZ = template.getDepth() / 2;
         return template.getBlockState(
-            pos.getX() - station.min().getX() - template.getWidth() / 2,
+            pos.getX() - station.min().getX() - centerX,
             pos.getY() - station.base() - template.getBeardifierGroundLevelDelta(),
-            pos.getZ() - station.min().getZ() - template.getDepth() / 2);
+            pos.getZ() - station.min().getZ() - centerZ);
     }
 
     private static boolean isEmpty(BlockState state) {

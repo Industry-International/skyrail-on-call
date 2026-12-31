@@ -63,6 +63,7 @@ public final class PhysicsDriving {
 
         boolean valid(ServerPlayer player) {
             var level = vehicle.getLevel();
+            //noinspection resource
             return player != null && player.isAlive() && !player.isSpectator() && player.serverLevel() == level
                 && !vehicle.isRemoved() && PhysicsTrainIdentity.find(level, console) == vehicle
                 && level.getBlockState(console).is(CallSigns.SIMURAIL_DRIVER_CONSOLE.get())
@@ -136,6 +137,7 @@ public final class PhysicsDriving {
         if (session == null || session.id != payload.session() || !session.valid(player)) return;
         int action = payload.action();
         if (action >= 0 && action <= MOVEMENT_MASK) {
+            //noinspection resource
             session.lastInput = player.serverLevel().getGameTime();
             session.keys = action;
             if (session.gear > 0 && (action & (FORWARD | BACKWARD | BRAKE)) != 0) setGear(player, session, 0);

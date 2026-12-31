@@ -42,7 +42,7 @@ public final class BindingOverlay {
     public static void hint(RenderGuiEvent.Post event) {
         var game = Minecraft.getInstance();
         var selected = selection(game);
-        if (selected == null) return;
+        if (selected == null || game.player == null) return;
         var g = event.getGuiGraphics();
         var font = game.font;
         var message = selected.sign() && game.player.getMainHandItem().is(AllBlocks.TRACK_STATION.asItem())
@@ -73,7 +73,7 @@ public final class BindingOverlay {
             0.96f, 0.8f, 0.46f, 1);
         BlockPos target = null;
         Component caption = null;
-        if (game.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
+        if (game.level != null && game.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
             var pos = hit.getBlockPos();
             var block = game.level.getBlockEntity(pos);
             if (selected.sign() && block instanceof StationBlockEntity || !selected.sign() && block instanceof CallSignEntity) {

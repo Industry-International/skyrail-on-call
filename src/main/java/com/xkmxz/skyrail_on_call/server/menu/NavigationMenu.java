@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.menu;
 
 import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
 
+import com.mojang.authlib.GameProfile;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
@@ -125,6 +126,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
     void receive(CompoundTag data) { snapshot = data; }
 
     @Override
+    @SuppressWarnings("resource")
     public boolean stillValid(@Nonnull Player player) {
         if (!(player instanceof ServerPlayer server)) return true;
         if (mode == Mode.SIGN) return origin != null && origin.dimension().equals(server.serverLevel().dimension())
@@ -140,6 +142,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
     @Nonnull
     public ItemStack quickMoveStack(@Nonnull Player player, int slot) { return ItemStack.EMPTY; }
 
+    @SuppressWarnings("resource")
     void act(ServerPlayer player, NavigationPayload.Request request) {
         if (!stillValid(player)) return;
         if (opensJourney && request.action() != Action.CANCEL && request.action() != Action.BACK) return;
@@ -343,7 +346,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             case RENAME -> {
                 String name = request.data().getString("Name").strip();
                 if (!TrainTemplates.validStationName(name)) return;
-                if (mode == Mode.SIGN
+                if (mode == Mode.SIGN && origin != null
                     && player.serverLevel().getBlockEntity(origin.pos()) instanceof CallSignEntity sign
                     && (source != null ? canRename(player, source) : CallSignActions.canRenameUnbound(player, sign))) {
                     CallSignActions.rename(player.serverLevel(), sign, name, player);
@@ -392,8 +395,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private String ownerName(ServerPlayer player, Train train) {
         var owner = TemporaryTrains.data(train).skyrail$claimant();
         if (owner == null) return "";
-        var cache = player.getServer().getProfileCache();
-        return cache == null ? owner.toString() : cache.get(owner).map(profile -> profile.getName()).orElse(owner.toString());
+        var cache = player.server.getProfileCache();
+        return cache == null ? owner.toString() : cache.get(owner).map(GameProfile::getName).orElse(owner.toString());
     }
 
     private static Vec3 railPosition(Train train, TravellingPoint point, ResourceKey<Level> dimension) {
@@ -419,7 +422,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             : mode == Mode.PERSONAL ? "callable" : "train_available";
         row.putString("Status", encode(NavigationTrips.text(status), player));
         var dimension = navigationDimension(player, train);
-        var level = player.getServer().getLevel(dimension);
+        var level = player.server.getLevel(dimension);
         var pos = level == null ? null : TemporaryTrains.position(train, train.carriages.getFirst(), level);
         if (pos != null) {
             row.putString("Location", encode(Component.literal(BlockPos.containing(pos).toShortString()), player));
@@ -484,6 +487,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             var point = train.carriages.getFirst().getLeadingPoint();
             if (point.node1 != null) return point.node1.getLocation().getDimension();
         }
+        //noinspection resource
         return player.serverLevel().dimension();
     }
 
@@ -509,6 +513,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         if (pickupValid(player) && target != null && pickup.sign().dimension().equals(target.dimension())
             && !pickup.sign().equals(selectedStation)) {
             if (trainSource == Source.NEW) {
+                //noinspection resource
                 if (exact && pickup.sign().dimension().equals(player.serverLevel().dimension())
                     && hasLoadedChunk(player.serverLevel(), pickup.sign().pos())) {
                     var destination = NavigationStations.get(player).get(player, selectedStation);
@@ -524,6 +529,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             : target == null ? "choose" : preview == null ? "no_route" : "reachable");
     }
 
+    @SuppressWarnings("resource")
     private void applyMap(ServerPlayer player, Train train, CompoundTag data, boolean check) {
         if (!registry()) return;
         if (check) {
@@ -593,6 +599,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         }
         var name = station == null ? Component.literal(target.pos().toShortString()) : station.name(player);
         if (trainSource == Source.NEW) {
+            //noinspection resource
             if (mode != Mode.ADMIN || callPlan == null || !pickup.sign().dimension().equals(player.serverLevel().dimension())
                 || !hasLoadedChunk(player.serverLevel(), pickup.sign().pos())) {
                 feedback = NavigationTrips.text("no_route");
@@ -633,7 +640,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
     public void broadcastChanges() {
         super.broadcastChanges();
         if (viewer == null) return;
-        long now = viewer.getServer().overworld().getGameTime();
+        long now = viewer.server.overworld().getGameTime();
         boolean expired = snapshot.contains("Phase") && (inspectedTrip != null
             ? !inspectedTrip.retained() : displayedTrip != null && !displayedTrip.retained());
         if (expired || lastUpdate == Long.MIN_VALUE || now - lastUpdate >= Performance.NAVIGATION.get()) {
@@ -642,11 +649,12 @@ public final class NavigationMenu extends AbstractContainerMenu {
         }
     }
 
+    @SuppressWarnings("resource")
     private void sync(ServerPlayer player) {
         var next = new CompoundTag();
         var data = NavigationStations.get(player);
         var source = origin == null ? null : data.get(player, origin);
-        if (mode == Mode.SIGN && stillValid(player)
+        if (mode == Mode.SIGN && origin != null && stillValid(player)
             && player.serverLevel().getBlockEntity(origin.pos()) instanceof CallSignEntity sign) {
             next.putLong("DeleteReadyAt", data.deleteReadyAt(origin));
             if (source == null && sign.track() != null) source = data.discover(player, sign);
@@ -741,7 +749,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         }
         if (train != null) {
             next.putString("Train", encode(train.name, player));
-            var level = player.getServer().getLevel(dimension);
+            var level = player.server.getLevel(dimension);
             var pos = level == null || train.carriages.isEmpty() ? null
                 : TemporaryTrains.position(train, train.carriages.getFirst(), level);
             if (pos != null) {
@@ -755,7 +763,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             if (count >= 2048) break;
             var station = data.get(player, pos);
             if (station == null) continue;
-            var level = player.getServer().getLevel(pos.dimension());
+            var level = player.server.getLevel(pos.dimension());
             var assigned = level == null ? null : CallStopNames.assignedName(level, station.nameKey(level));
             String name = assigned == null ? null : assigned.json();
             boolean available = (mode != Mode.SIGN || source != null && !source.track().equals(station.track()))
@@ -814,7 +822,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             if (exact) next.put("Selected", NavigationStations.position(selectedStation));
             else next.putInt("Revision", coordinateRevision);
         }
-        if (showTrip) {
+        if (showTrip && trip != null) {
             if (trip.train == null && trip.active()) {
                 next.putBoolean("AwaitingTrain", true);
                 next.putInt("QueuePosition", TemporaryTrains.queuePosition(trip.origin, player.getUUID()));
@@ -836,7 +844,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 next.putDouble("Remaining", Math.abs(train.navigation.distanceToDestination));
             }
         }
-        var plan = showTrip ? trip.plan : preview;
+        var plan = showTrip && trip != null ? trip.plan : preview;
         if (plan != null) {
             next.putBoolean("Ready", !showTrip && (!registry() || next.getBoolean("CanChooseStations")));
             next.putLong("Parking", BlockPos.containing(plan.end()).asLong());

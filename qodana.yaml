@@ -43,3 +43,8 @@ projectJDK: "21" #(Applied in CI/CD pipeline)
 linter: jetbrains/qodana-jvm:2026.3
 include:
   - name: Deprecation
+# 模板中的外部模组 ID 在 NeoForge 加载依赖时解析。
+exclude:
+  - name: TomlUnresolvedReference
+    paths:
+      - src/main/templates/META-INF/neoforge.mods.toml

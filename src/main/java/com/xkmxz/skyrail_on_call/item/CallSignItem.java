@@ -62,7 +62,7 @@ public final class CallSignItem extends BlockItem {
 
     @Override
     @Nonnull
-    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+    public InteractionResultHolder<ItemStack> use(@Nonnull Level level, Player player, @Nonnull InteractionHand hand) {
         if (player.isShiftKeyDown()) {
             if (player instanceof ServerPlayer server) BindingActions.cancel(server);
             return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide);

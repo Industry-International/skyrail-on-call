@@ -234,7 +234,7 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
             var page = footer.get(1);
             int pageWidth = Math.min(font.width(page), 82);
             text(g, font, page, 71 - pageWidth / 2, PAGE_BUTTON_Y + 4, 82, MUTED);
-            text(g, font, footer.get(0), 149, PAGE_BUTTON_Y + 4, 145, AMBER);
+            text(g, font, footer.getFirst(), 149, PAGE_BUTTON_Y + 4, 145, AMBER);
         }
         if (!hasTrain()) {
             text(g, font, label("select_train"), 151, 38, 143, AMBER);

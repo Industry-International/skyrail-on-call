@@ -6,6 +6,7 @@ import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.client.config.ClientConfig;
 import com.xkmxz.skyrail_on_call.config.TrainGeneration;
+import com.xkmxz.skyrail_on_call.train.template.TrainSeries.CarriageRange;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import com.mojang.logging.LogUtils;
 import java.nio.file.Path;
@@ -119,6 +120,7 @@ public final class ModConfigScreen extends ConfigScreen {
     }
 
     boolean editable() {
+        //noinspection resource
         Minecraft minecraft = game();
         return Config.isLoaded() && (minecraft.level == null || minecraft.hasSingleplayerServer());
     }
@@ -139,6 +141,7 @@ public final class ModConfigScreen extends ConfigScreen {
             message(label(suggestion == null ? "file_picker_failed" : "file_save_picker_failed"));
             return;
         }
+        //noinspection resource
         if (game().screen == this && editable()) onSelected.accept(selected);
     }
 
@@ -152,6 +155,7 @@ public final class ModConfigScreen extends ConfigScreen {
             select(Page.OVERVIEW);
             return;
         }
+        //noinspection resource
         game().setScreen(parent);
     }
 
@@ -270,9 +274,10 @@ public final class ModConfigScreen extends ConfigScreen {
         if (!paletteOpen) return;
         int x = 96;
         for (var color : net.minecraft.ChatFormatting.values()) {
-            if (!color.isColor()) continue;
+            var rgb = color.getColor();
+            if (!color.isColor() || rgb == null) continue;
             var name = Component.literal(color.getName());
-            button(x, 159, 13, Component.empty(), 0xFF000000 | color.getColor(), () -> {
+            button(x, 159, 13, Component.empty(), 0xFF000000 | rgb, () -> {
                 change.accept(color.getName());
                 paletteOpen = false;
                 redraw();
@@ -507,6 +512,7 @@ public final class ModConfigScreen extends ConfigScreen {
 
     void saveCommon(Runnable change) {
         if (!editable()) return;
+        //noinspection resource
         var minecraft = game();
         var server = minecraft.getSingleplayerServer();
         Runnable save = () -> {
@@ -563,6 +569,7 @@ public final class ModConfigScreen extends ConfigScreen {
         itemPicker(293, 124, 91, item, value -> item = value);
     }
 
+    @SuppressWarnings("resource")
     void itemPicker(int x, int y, int width, String value, java.util.function.Consumer<String> change) {
         var id = ResourceLocation.tryParse(value);
         var selected = id == null ? ItemStack.EMPTY : BuiltInRegistries.ITEM.get(id).getDefaultInstance();
@@ -617,6 +624,7 @@ public final class ModConfigScreen extends ConfigScreen {
             }
             var next = new Config.Settings(empty, max, maxPhysics, dwell, cooldown, cap, resource, count, generationDraft(),
                 Config.stationMode(), !Config.allowStandardStationDisassembly());
+            //noinspection resource
             Minecraft minecraft = game();
             var server = minecraft.getSingleplayerServer();
             if (server != null) {
@@ -746,6 +754,7 @@ public final class ModConfigScreen extends ConfigScreen {
         redraw();
     }
 
+    @SuppressWarnings("resource")
     private void groupRow(String id, int py) {
         row(left + 7, py - 3, 1, 13, RULE);
         row(left + 7, py + 7, 8, 1, RULE);
@@ -761,8 +770,8 @@ public final class ModConfigScreen extends ConfigScreen {
         if (TrainTemplates.requiredMods(id).isEmpty() && !enableTab) {
             var series = TrainTemplates.selection(id);
             if (series != null) {
-                int min = series.formation().stream().mapToInt(part -> part.min()).sum();
-                int max = series.formation().stream().mapToInt(part -> part.max()).sum();
+                int min = series.formation().stream().mapToInt(CarriageRange::min).sum();
+                int max = series.formation().stream().mapToInt(CarriageRange::max).sum();
                 caption(label("carriage_count", min == max ? "" + min : min + "–" + max), 222, py + 4, 58, MUTED);
             }
         } else if (!TrainTemplates.requiredMods(id).isEmpty()) {
@@ -847,6 +856,7 @@ public final class ModConfigScreen extends ConfigScreen {
     }
 
     private void keys() {
+        //noinspection resource
         Minecraft minecraft = game();
         heading(label("keys"), label("keys_hint"));
         int line = 75;

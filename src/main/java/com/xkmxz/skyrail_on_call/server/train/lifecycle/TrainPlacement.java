@@ -58,9 +58,9 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
             }
         }
 
-        private static double halfExtent(AABB box, double forward, double up, double right) {
+        private static double halfExtent(AABB box, double forward, double up, double lateral) {
             return 0.5 * (box.getXsize() * Math.abs(forward) + box.getYsize() * Math.abs(up)
-                + box.getZsize() * Math.abs(right));
+                + box.getZsize() * Math.abs(lateral));
         }
     }
 
@@ -83,6 +83,8 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
     public static TrackAnchor platformAnchor(TrackGraph graph, GlobalStation platform) {
         if (platform == null || platform.assembling || platform.edgeLocation == null) return null;
         var nodes = platform.edgeLocation.map(graph::locateNode);
+        // 轨道变更后 locateNode 可能返回空节点。
+        //noinspection ConstantValue
         if (nodes.getFirst() == null || nodes.getSecond() == null) return null;
         var edge = graph.getConnection(nodes);
         if (edge == null || edge.isInterDimensional() || edge.getLength() <= 0) return null;

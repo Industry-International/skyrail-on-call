@@ -60,7 +60,7 @@ final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMen
         button(166, ACTION_Y, 42, label("cancel"), this::onClose);
         if (menu.hasNavigation()) {
             button(8, ACTION_Y, 90, Component.translatable("skyrail_on_call.nav.title"), () -> {
-                if (minecraft.gameMode != null) minecraft.gameMode.handleInventoryButtonClick(menu.containerId, 0);
+                if (minecraft != null && minecraft.gameMode != null) minecraft.gameMode.handleInventoryButtonClick(menu.containerId, 0);
             });
         }
         apply = button(213, ACTION_Y, 54, label("apply"), () -> {

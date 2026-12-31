@@ -66,7 +66,7 @@ public final class CallSignActions {
                 return;
             }
             var station = stations.discover(player, sign);
-            player.displayClientMessage(NavigationTrips.text("discovered", station.name(player)), true);
+            if (station != null) player.displayClientMessage(NavigationTrips.text("discovered", station.name(player)), true);
         }
         NavigationMenu.open(player, NavigationMenu.Mode.SIGN, key, null);
     }

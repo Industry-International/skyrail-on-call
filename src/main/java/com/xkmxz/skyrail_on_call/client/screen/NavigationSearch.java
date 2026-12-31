@@ -15,9 +15,8 @@ interface NavigationSearch extends GuiEventListener, Renderable, NarratableEntry
 
     static Availability availability() {
         var info = ModList.get().getModContainerById("ldlib2");
-        if (info.isEmpty()) return Availability.MISSING;
-        return info.get().getModInfo().getVersion().toString().equals("2.2.53")
-            ? Availability.AVAILABLE : Availability.UNSUPPORTED;
+        return info.map(container -> container.getModInfo().getVersion().toString().equals("2.2.53")
+            ? Availability.AVAILABLE : Availability.UNSUPPORTED).orElse(Availability.MISSING);
     }
 
     static NavigationSearch create(Screen screen, Player player, int width, int height,

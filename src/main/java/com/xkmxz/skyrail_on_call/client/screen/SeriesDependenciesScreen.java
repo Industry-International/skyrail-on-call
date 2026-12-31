@@ -30,7 +30,7 @@ final class SeriesDependenciesScreen extends ConfigScreen {
     SeriesDependenciesScreen(Screen parent, Component name, List<RequiredMod> mods, List<ResourceLocation> blocks) {
         super(label("dependencies_title", name));
         this.parent = parent;
-        long installed = mods.stream().filter(mod -> mod.installed()).count();
+        long installed = mods.stream().filter(RequiredMod::installed).count();
         for (var mod : mods) {
             boolean present = mod.installed();
             rows.add(new Row(Component.literal((present ? "✓  " : "×  ") + mod.name()),
@@ -57,11 +57,12 @@ final class SeriesDependenciesScreen extends ConfigScreen {
             var details = new ConfigButton(96, y, row.link == null ? 321 : 250, 29, row.name, CARD, () -> {}, false);
             details.describe(row.name.copy().append("\n").append(row.detail));
             addRenderableWidget(details);
-            if (row.link != null) {
+            var client = minecraft;
+            if (row.link != null && client != null) {
                 addRenderableWidget(new ConfigButton(351, y + 6, 59, 17, label("dependency_download"), BRONZE,
-                    () -> minecraft.setScreen(new ConfirmLinkScreen(open -> {
+                    () -> client.setScreen(new ConfirmLinkScreen(open -> {
                         if (open) Util.getPlatform().openUri(row.link);
-                        minecraft.setScreen(this);
+                        client.setScreen(this);
                     }, row.link.toString(), false)))).describe(Component.literal(row.link.toString()));
             }
         }
@@ -78,7 +79,9 @@ final class SeriesDependenciesScreen extends ConfigScreen {
     }
 
     @Override
-    public void onClose() { minecraft.setScreen(parent); }
+    public void onClose() {
+        if (minecraft != null) minecraft.setScreen(parent);
+    }
 
     @Override
     public void renderBackground(@Nonnull GuiGraphics g, int mouseX, int mouseY, float partialTick) {

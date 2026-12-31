@@ -339,8 +339,8 @@ public final class RailTraffic {
     }
 
     private static boolean unlock(List<Visit> cycle, Map<Train, Train> peers) {
-        for (int i = 0; i < cycle.size(); i++) {
-            var member = cycle.get(i).train;
+        for (var visit : cycle) {
+            var member = visit.train;
             var state = dispatches.get(member);
             if (!state.ready(member)) return false;
         }
@@ -348,7 +348,7 @@ public final class RailTraffic {
         members.sort(PRIORITY.reversed());
         for (var member : members) {
             var state = dispatches.get(member);
-            state.retryAt = tick + 100L * (1 << Math.min(3, state.attempts++));
+            state.retryAt = tick + 100L * (1L << Math.min(3, state.attempts++));
         }
         for (var member : members) {
             var state = dispatches.get(member);

@@ -23,6 +23,8 @@ public final class CallSigns {
         DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, Skyrail_on_call.ID);
     public static final DeferredHolder<Block, ? extends Block> CALL_SIGN = BLOCKS.register("call_sign",
         () -> new CallSignBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_CYAN).strength(1.5F).noOcclusion()));
+    // 模组方块实体没有原版 DataFixer 类型。
+    @SuppressWarnings("DataFlowIssue")
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CallSignEntity>> CALL_SIGN_ENTITY =
         BLOCK_ENTITIES.register("call_sign", () -> BlockEntityType.Builder.of(CallSignEntity::new, CALL_SIGN.get()).build(null));
     public static final DeferredHolder<Block, TrainEditorBlock> TRAIN_EDITOR = BLOCKS.register("train_editor",
@@ -31,6 +33,7 @@ public final class CallSigns {
     public static final DeferredHolder<Block, ? extends Block> SIMURAIL_DRIVER_CONSOLE =
         BLOCKS.register("simurail_driver_console", () -> new SimurailDriverConsoleBlock(
             BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_CYAN).strength(2).noOcclusion()));
+    @SuppressWarnings("DataFlowIssue")
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity>>
         TRAIN_EDITOR_ENTITY = BLOCK_ENTITIES.register("train_editor", () -> BlockEntityType.Builder.of(
             com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity::new, TRAIN_EDITOR.get()).build(null));

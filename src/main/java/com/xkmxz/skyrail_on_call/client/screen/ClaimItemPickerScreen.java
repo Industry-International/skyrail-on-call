@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 import javax.annotation.Nonnull;
+import net.minecraft.world.item.Item;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -96,7 +97,7 @@ final class ClaimItemPickerScreen extends ConfigScreen {
         var level = minecraft.level;
         var player = minecraft.player;
         if (level == null) {
-            registryItems = BuiltInRegistries.ITEM.stream().map(item -> item.getDefaultInstance())
+            registryItems = BuiltInRegistries.ITEM.stream().map(Item::getDefaultInstance)
                 .filter(stack -> !stack.isEmpty()).toList();
             if (initialItem != null) selection = BuiltInRegistries.ITEM.get(initialItem).getDefaultInstance();
             filterItems();

@@ -51,6 +51,7 @@ public final class TrainCollectorItem extends Item {
         var eye = player.getEyePosition();
         var direction = player.getLookAngle();
         var end = eye.add(direction.scale(distance));
+        //noinspection resource
         var level = player.level();
         var hit = level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
         var pos = hit.getType() == HitResult.Type.MISS ? BlockPos.containing(end)

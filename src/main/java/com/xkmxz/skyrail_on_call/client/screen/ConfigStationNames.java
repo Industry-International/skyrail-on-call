@@ -57,6 +57,7 @@ final class ConfigStationNames {
     }
 
     private RegistryAccess registries() {
+        //noinspection resource
         var level = screen.game().level;
         return level == null ? RegistryAccess.EMPTY : level.registryAccess();
     }

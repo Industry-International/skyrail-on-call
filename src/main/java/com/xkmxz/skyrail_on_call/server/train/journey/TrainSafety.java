@@ -88,6 +88,8 @@ public final class TrainSafety {
     }
 
     private static void warn(Train train, Level level, boolean stopped) {
+        var server = level.getServer();
+        if (server == null) return;
         var previous = warnings.get(train);
         if (previous != null && previous.stopped == stopped) return;
         for (var carriage : train.carriages) {
@@ -95,7 +97,7 @@ public final class TrainSafety {
             if (entity == null) continue;
             var driver = entity.getControllingPlayer();
             if (driver.isEmpty()) continue;
-            var player = level.getServer().getPlayerList().getPlayer(driver.get());
+            var player = server.getPlayerList().getPlayer(driver.get());
             if (player != null) {
                 player.displayClientMessage(Component.translatable(stopped
                     ? "skyrail_on_call.safety.stop" : "skyrail_on_call.safety.warn"), true);

@@ -10,6 +10,7 @@ import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -119,7 +120,7 @@ public final class StationBindings extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public @Nonnull CompoundTag save(@Nonnull CompoundTag tag, @Nonnull HolderLookup.Provider registries) {
         var entries = new ListTag();
         for (var link : signs.values()) {
             var entry = new CompoundTag();

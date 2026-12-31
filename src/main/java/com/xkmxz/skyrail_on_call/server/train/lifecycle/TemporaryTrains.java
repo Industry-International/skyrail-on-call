@@ -267,6 +267,7 @@ public final class TemporaryTrains {
         return spawn(player, List.of(point), track, selectSeries, completed);
     }
 
+    @SuppressWarnings("resource")
     private static String spawn(ServerPlayer player, List<SpawnPoint> points, BlockPos track,
                                 Supplier<TrainSeries> selectSeries, Consumer<String> completed) {
         var level = player.serverLevel();
@@ -411,6 +412,7 @@ public final class TemporaryTrains {
                 data(train).skyrail$station(station);
                 data(train).skyrail$journey(journey);
             }
+            //noinspection resource
             data(train).skyrail$emptySince(journey == null ? level.getServer().overworld().getGameTime() : -1);
             train.collectInitiallyOccupiedSignalBlocks();
             Create.RAILWAYS.addTrain(train);
@@ -506,6 +508,7 @@ public final class TemporaryTrains {
 
     public static void tick(ServerTickEvent.Post event) {
         RailTraffic.cleanup();
+        //noinspection resource
         long now = event.getServer().overworld().getGameTime();
         long emptyTimeoutTicks = Config.emptyTimeoutTicks();
         List<Train> expired = new ArrayList<>();

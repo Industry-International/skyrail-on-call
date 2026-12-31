@@ -139,7 +139,7 @@ public final class TrainClaims {
         data.skyrail$markCommandSpawned();
         train.owner = null;
         data.skyrail$emptySince(TemporaryTrains.hasPassengers(train) ? -1
-            : player.serverLevel().getServer().overworld().getGameTime());
+            : player.server.overworld().getGameTime());
         Create.RAILWAYS.markTracksDirty();
         CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
         player.sendSystemMessage(message("released", train.name));
@@ -152,7 +152,7 @@ public final class TrainClaims {
     }
 
     public static GlobalPos location(ServerPlayer player, Train train) {
-        for (var level : player.serverLevel().getServer().getAllLevels()) {
+        for (var level : player.server.getAllLevels()) {
             for (var carriage : train.carriages) {
                 var position = TemporaryTrains.position(train, carriage, level);
                 if (position != null) {

@@ -60,7 +60,7 @@ public final class NavigationPayload {
             var changes = new CompoundTag();
             var removed = new ListTag();
             for (var key : next.getAllKeys()) {
-                var value = next.get(key);
+                var value = Objects.requireNonNull(next.get(key));
                 if (!Objects.equals(value, previous.get(key))) changes.put(key, value);
             }
             for (var key : previous.getAllKeys()) {
@@ -71,9 +71,9 @@ public final class NavigationPayload {
 
         CompoundTag apply(CompoundTag previous) {
             var next = new CompoundTag();
-            for (var key : previous.getAllKeys()) next.put(key, previous.get(key));
+            for (var key : previous.getAllKeys()) next.put(key, Objects.requireNonNull(previous.get(key)));
             for (var key : removed) next.remove(key.getAsString());
-            for (var key : changes.getAllKeys()) next.put(key, changes.get(key));
+            for (var key : changes.getAllKeys()) next.put(key, Objects.requireNonNull(changes.get(key)));
             return next;
         }
     }

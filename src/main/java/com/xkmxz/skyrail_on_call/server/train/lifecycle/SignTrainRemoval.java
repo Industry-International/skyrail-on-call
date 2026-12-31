@@ -29,6 +29,7 @@ public record SignTrainRemoval(UUID token, UUID trainId, Component name, double 
     }
 
     public static Check inspect(ServerPlayer player, CallSignEntity sign, GlobalPos origin) {
+        //noinspection resource
         ServerLevel level = player.serverLevel();
         Vec3 center = origin.pos().getCenter();
         Train nearest = null;
@@ -105,6 +106,7 @@ public record SignTrainRemoval(UUID token, UUID trainId, Component name, double 
     }
 
     public String confirm(ServerPlayer player, CallSignEntity current, GlobalPos origin) {
+        //noinspection resource
         if (current != sign || !Objects.equals(track, current.track())
             || player.serverLevel().getGameTime() >= expiresAt) return "delete_changed";
         var check = inspect(player, current, origin);

@@ -66,6 +66,7 @@ final class ConfigTemplateEditor {
         return detail == null || detail.isBlank() ? label("editor_invalid") : label("editor_error", detail);
     }
 
+    @SuppressWarnings("resource")
     private void confirm(Component detail, Runnable action) {
         screen.game().setScreen(new ConfirmScreen(accepted -> {
             screen.game().setScreen(screen);
@@ -223,6 +224,7 @@ final class ConfigTemplateEditor {
             go("");
         }
 
+        @SuppressWarnings("resource")
         private void tree() {
             String name = draft.translation(screen.game().options.languageCode, "pack." + draft.id() + ".name");
             screen.caption(Component.literal("▾ " + (name.isBlank() ? draft.id() : name)), 100, 62, 65, AMBER);
@@ -317,7 +319,9 @@ final class ConfigTemplateEditor {
             }
             if (removableTail) {
                 screen.button(266, y, 16, Component.literal("×"), BRONZE, () -> {
-                    current().remove("tail");
+                    var current = current();
+                    if (current == null) return;
+                    current.remove("tail");
                     screen.redraw();
                 }).describe(label("remove"));
             }
@@ -413,7 +417,8 @@ final class ConfigTemplateEditor {
         private String modName = "", modId = "", modUrl = "";
 
         private List<RequiredMod> dependencies() {
-            return RequiredMod.read(current());
+            var current = current();
+            return current == null ? List.of() : RequiredMod.read(current);
         }
 
         private void selectDependency(int index) {
@@ -424,10 +429,13 @@ final class ConfigTemplateEditor {
             modUrl = mod == null ? "" : mod.download().toString();
         }
 
+        @SuppressWarnings("resource")
         private void requiredMods() {
             var mods = dependencies();
             button(297, 62, 115, "dependency_view", BRONZE, () -> {
-                String key = seriesId(current());
+                var current = current();
+                if (current == null) return;
+                String key = seriesId(current);
                 String name = draft.translation(screen.game().options.languageCode, "series." + draft.id() + "." + key);
                 try {
                     var missing = draft.inspect().missing().getOrDefault(draft.id() + ":" + key, List.of());
@@ -493,8 +501,10 @@ final class ConfigTemplateEditor {
         private void writeDependencies(List<RequiredMod> mods) {
             var entries = new JsonArray();
             mods.forEach(mod -> entries.add(mod.json()));
-            if (entries.isEmpty()) current().remove("required_mods");
-            else current().add("required_mods", entries);
+            var current = current();
+            if (current == null) return;
+            if (entries.isEmpty()) current.remove("required_mods");
+            else current.add("required_mods", entries);
             dependencyOffset = Math.clamp(dependencyOffset, 0, Math.max(0, mods.size() - 4));
         }
 
@@ -624,7 +634,9 @@ final class ConfigTemplateEditor {
         }
 
         private void preview() {
-            var parts = carriages(current());
+            var current = current();
+            if (current == null) return;
+            var parts = carriages(current);
             int count = parts.size();
             int start = count > 5 ? partsOffset / 4 * 4 : 0;
             screen.caption(label("editor_live"), 297, 80, 52, AMBER);
@@ -634,7 +646,7 @@ final class ConfigTemplateEditor {
                 screen.footerNote(label("module_range", partsOffset + 1, Math.min(partsOffset + 2, count), count));
             }
             try {
-                var formation = draft.preview(current()).formation();
+                var formation = draft.preview(current).formation();
                 int min = formation.stream().mapToInt(TrainSeries.CarriageRange::min).sum();
                 int max = formation.stream().mapToInt(TrainSeries.CarriageRange::max).sum();
                 screen.caption(label("editor_length", min == max ? "" + min : min + "–" + max), 350, 80, 62, MUTED);
