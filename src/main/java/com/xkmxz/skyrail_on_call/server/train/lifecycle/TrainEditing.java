@@ -496,7 +496,7 @@ public final class TrainEditing {
             SignalControl.release(train);
             train.reservedSignalBlocks.clear();
             train.occupiedObservers.clear();
-            train.navigation.cancelNavigation();
+            SignalControl.cancelNavigation(train);
             var data = TemporaryTrains.data(train);
             data.skyrail$journey(null);
             data.skyrail$emptySince(level.getServer().overworld().getGameTime());

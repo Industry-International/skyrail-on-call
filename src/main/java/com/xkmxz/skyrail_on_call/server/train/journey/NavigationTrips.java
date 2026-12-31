@@ -302,7 +302,8 @@ public final class NavigationTrips {
         PassingMove passing;
 
         private boolean signalTimeout(Train train) {
-            return train != null && phase.equals("pickup") && SignalControl.stoppedAtSignal(train)
+            return train != null && (phase.equals("pickup") || remoteCall && phase.equals("travel"))
+                && followingPlan(train) && SignalControl.stoppedAtSignal(train)
                 && ++signalWaitTicks >= Config.maxWaitTicks();
         }
 
@@ -521,14 +522,22 @@ public final class NavigationTrips {
         return trip != null && trip.remoteCall && trip.train.equals(train) ? trip : null;
     }
 
-    static void recordRemoteCall(ServerPlayer player, Train train, GlobalPos target, Plan plan) {
+    static void recordRemoteCall(ServerPlayer player, Train train, GlobalPos target, Plan plan, boolean wasPaused) {
         if (TemporaryTrains.isTemporary(TemporaryTrains.data(train))) cancelCollection(train);
         var name = Component.literal(target.pos().toShortString());
-        var trip = new Trip(null, target, name, train.id, plan == null ? "arrived" : "travel", Long.MAX_VALUE);
+        var trip = new Trip(null, target, name, train.id, plan == null ? "arrived" : "travel",
+            plan == null ? Long.MAX_VALUE : maxSignalDeadline(train));
         trip.plan = plan;
         trip.remoteCall = true;
+        trip.wasPaused = wasPaused;
         RailTraffic.register(train, plan);
         register(player, trip);
+    }
+
+    private static long maxSignalDeadline(Train train) {
+        var entity = train.carriages.isEmpty() ? null : train.carriages.getFirst().anyAvailableEntity();
+        if (entity == null || entity.level().getServer() == null) return Long.MAX_VALUE;
+        return entity.level().getServer().overworld().getGameTime() + Config.maxWaitTicks();
     }
 
     public static Trip activeTrip(Train train) {
@@ -592,28 +601,29 @@ public final class NavigationTrips {
     private static void release(Train train, Trip trip) {
         if (trip.passing != null) {
             if (train != null && train.navigation.destination == trip.passing.retreat.destination) {
-                train.navigation.cancelNavigation();
+                SignalControl.cancelNavigation(train);
                 CallJourney.drive(train, 0);
             }
             trip.passing = null;
         }
-        if (train == null || trip.pickup == null && !trip.phase.equals("pickup")) return;
+        if (train == null || trip.pickup == null && !trip.phase.equals("pickup") && !trip.remoteCall) return;
         if (train.navigation.destination == trip.plan.destination) {
-            train.navigation.cancelNavigation();
+            SignalControl.cancelNavigation(train);
             CallJourney.drive(train, 0);
         }
         train.runtime.paused = trip.wasPaused;
         Create.RAILWAYS.markTracksDirty();
     }
 
-    static boolean reroute(Train train, Vec3 blocked, boolean interlocked) {
+    static boolean reroute(Train train, Vec3 blocked, java.util.Set<UUID> blockedGroups) {
         var trip = activeTrip(train);
+        boolean interlocked = !blockedGroups.isEmpty();
         if (trip == null || trip.passing != null || heldForPassing(train) || trip.plan == null || train.derailed || CallJourney.hasDriver(train)
             || (!interlocked && train.navigation.waitingForSignal != null) || train.navigation.destination != trip.plan.destination
             || !trip.plan.destination.isOn(train.graph)) return false;
         var old = trip.plan;
         boolean forward = !train.navigation.destinationBehindTrain;
-        var path = old.destination.detour(train, forward, blocked);
+        var path = old.destination.detour(train, forward, blocked, blockedGroups);
         if (path == null) return false;
         var geometry = route(old.destination, path, CallJourney.front(train, forward ? 1 : -1));
         if (geometry.length == 0) return false;
@@ -695,14 +705,14 @@ public final class NavigationTrips {
             if (train != null && trip.deadline != Long.MAX_VALUE
                 && (trip.passing != null || heldForPassing(train) || RailTraffic.waiting(train)
                     || SignalControl.pauseTimeout(train))) trip.deadline++;
+            if (trip.signalTimeout(train)) {
+                release(train, trip);
+                trip.failure = Component.translatable("skyrail_on_call.signal_timeout");
+                finish(null, trip, "interrupted");
+                if (player != null) player.displayClientMessage(trip.failure, true);
+                continue;
+            }
             if (trip.approachingPickup()) {
-                if (trip.signalTimeout(train)) {
-                    release(train, trip);
-                    trip.failure = Component.translatable("skyrail_on_call.signal_timeout");
-                    finish(null, trip, "interrupted");
-                    if (player != null) player.displayClientMessage(trip.failure, true);
-                    continue;
-                }
                 tickPickup(server, player, trip, now);
                 if (trip.passing != null) trip.passing.tick(train, trip, now);
                 continue;
@@ -856,7 +866,7 @@ public final class NavigationTrips {
         Train train = trip.train == null ? null : Create.RAILWAYS.trains.get(trip.train);
         if (train != null
             && trip.phase.equals("travel") && train.navigation.destination == trip.plan.destination) {
-            train.navigation.cancelNavigation();
+            SignalControl.cancelNavigation(train);
             CallJourney.drive(train, 0);
         }
         release(train, trip);

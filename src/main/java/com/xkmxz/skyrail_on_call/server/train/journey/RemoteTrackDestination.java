@@ -81,11 +81,25 @@ public final class RemoteTrackDestination extends GlobalStation {
     }
 
     DiscoveredPath detour(Train train, boolean forward, Vec3 blocked) {
+        return detour(train, forward, blocked, java.util.Set.of());
+    }
+
+    DiscoveredPath detour(Train train, boolean forward, Vec3 blocked, java.util.Set<UUID> blockedGroups) {
         DETOUR.set(candidate -> {
             if (candidate.isInterDimensional()) return false;
+            if (!blockedGroups.isEmpty()) {
+                int steps = Math.max(1, (int) Math.ceil(candidate.getLength()));
+                for (int i = 0; i <= steps; i++) {
+                    var id = candidate.getEdgeData().getGroupAtPosition(graph,
+                        (double) i / steps);
+                    if (blockedGroups.contains(id)) return false;
+                }
+            }
             int steps = Math.max(1, (int) Math.ceil(candidate.getLength()));
-            for (int i = 0; i <= steps; i++) {
-                if (candidate.getPosition(graph, (double) i / steps).distanceToSqr(blocked) <= 6.25) return false;
+            if (blocked != null) {
+                for (int i = 0; i <= steps; i++) {
+                    if (candidate.getPosition(graph, (double) i / steps).distanceToSqr(blocked) <= 6.25) return false;
+                }
             }
             return true;
         });
@@ -187,7 +201,7 @@ public final class RemoteTrackDestination extends GlobalStation {
 
     public void tick(Train train, Runnable tick) {
         if (!isOn(train.graph) || train.derailed) {
-            train.navigation.cancelNavigation();
+            SignalControl.cancelNavigation(train);
             train.speedBeforeStall = null;
             CallJourney.drive(train, 0);
             tick.run();

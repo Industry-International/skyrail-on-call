@@ -51,7 +51,7 @@ public final class RegistryTrainControls {
                 BlockPos pos = BlockPos.containing(target.location);
                 GlobalPos destination = GlobalPos.of(dimension, pos);
                 if (Math.abs(path.distance) <= ALREADY_THERE && Math.abs(train.speed) <= POSITION_EPSILON) {
-                    NavigationTrips.recordRemoteCall(player, train, destination, null);
+                    NavigationTrips.recordRemoteCall(player, train, destination, null, wasPaused);
                     return TrainClaims.message("remote_already_here", train.name, pos.getX(), pos.getY(), pos.getZ());
                 }
                 if (train.navigation.startNavigation(path) >= 0) {
@@ -59,7 +59,7 @@ public final class RegistryTrainControls {
                     var geometry = NavigationTrips.route(target, path, CallJourney.front(train, arrivalEnd));
                     target.trackRemoteCall();
                     NavigationTrips.recordRemoteCall(player, train, destination,
-                        new NavigationTrips.Plan(target, path, geometry, target, arrivalEnd));
+                        new NavigationTrips.Plan(target, path, geometry, target, arrivalEnd), wasPaused);
                     DriverCruise.end(train);
                     Create.RAILWAYS.markTracksDirty();
                     dispatched = true;
@@ -159,7 +159,7 @@ public final class RegistryTrainControls {
     public static Component emergencyStop(Train train) {
         NavigationTrips.interruptTemporary(train);
         train.runtime.paused = true;
-        train.navigation.cancelNavigation();
+        SignalControl.cancelNavigation(train);
         DriverCruise.end(train);
         for (var carriage : train.carriages) {
             carriage.forEachPresentEntity(entity -> {

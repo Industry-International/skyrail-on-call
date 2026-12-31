@@ -25,19 +25,18 @@ final class PassingMove {
         this.retreat = retreat;
     }
 
-    private static boolean eligible(Train train, Trip trip) {
+    private static boolean eligible(Train train, Trip trip, Train peer) {
         return trip != null && trip.plan != null && trip.passing == null && !NavigationTrips.heldForPassing(train)
             && !train.invalid && !train.derailed && !train.carriages.isEmpty() && !CallJourney.hasDriver(train)
             && train.navigation.destination == trip.plan.destination()
-            && (train.navigation.waitingForSignal == null || SignalControl.signalBlocker(train) != null
-                && SignalControl.deferPassing(train))
+            && (train.navigation.waitingForSignal == null || SignalControl.blockers(train).containsKey(peer))
             && trip.plan.destination().isOn(train.graph) && Math.abs(train.speed) <= 0.01;
     }
 
     static boolean begin(Train train, Train peer) {
         var trip = NavigationTrips.activeTrip(train);
         var other = NavigationTrips.activeTrip(peer);
-        if (!eligible(train, trip) || !eligible(peer, other) || train.graph != peer.graph) return false;
+        if (!eligible(train, trip, peer) || !eligible(peer, other, train) || train.graph != peer.graph) return false;
         int direction = train.navigation.destinationBehindTrain ? -1 : 1;
         int oncoming = peer.navigation.destinationBehindTrain ? -1 : 1;
         var front = CallJourney.front(train, direction);

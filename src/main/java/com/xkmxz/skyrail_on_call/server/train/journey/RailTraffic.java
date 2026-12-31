@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
@@ -41,9 +42,9 @@ public final class RailTraffic {
         Train deferredPeer;
         long nextDetour;
         Train blocker;
-        Train cycleBlocker;
+        Map<Train, Set<UUID>> signalBlocks = Map.of();
+        Train physicalBlocker;
         long blockedSince;
-        boolean signalDependency;
         Vec3 obstruction;
         long since;
         long lastCheck;
@@ -66,15 +67,25 @@ public final class RailTraffic {
         }
 
         void updateDependency(Train train) {
-            boolean signal = SignalControl.deferPassing(train);
-            Train next = signal ? SignalControl.signalBlocker(train) : blocker;
-            if (next != cycleBlocker || signalDependency != signal) {
+            var signals = SignalControl.blockers(train);
+            if (physicalBlocker != blocker || !signals.equals(signalBlocks)) {
                 blockedSince = tick;
                 retryAt = 0;
                 attempts = 0;
+                physicalBlocker = blocker;
+                signalBlocks = signals;
             }
-            cycleBlocker = next;
-            signalDependency = signal;
+        }
+
+        boolean ready(Train train) {
+            return (physicalBlocker != null || !signalBlocks.isEmpty()) && tick - blockedSince >= 100
+                && tick >= retryAt && Math.abs(train.speed) <= 0.01;
+        }
+
+        List<Train> dependencies() {
+            var peers = new ArrayList<>(signalBlocks.keySet());
+            if (physicalBlocker != null && !signalBlocks.containsKey(physicalBlocker)) peers.add(physicalBlocker);
+        return peers;
         }
     }
 
@@ -247,7 +258,7 @@ public final class RailTraffic {
     }
 
     private static boolean tryDetour(Train train, Vec3 blocked) {
-        return !SignalControl.deferPassing(train) && NavigationTrips.reroute(train, blocked, false);
+        return !SignalControl.deferPassing(train) && NavigationTrips.reroute(train, blocked, Set.of());
     }
 
     private static Vec3 meetingPoint(Route route, double start, Route other, double peerStart) {
@@ -287,51 +298,69 @@ public final class RailTraffic {
         return state != null && state.blocker != null;
     }
 
+    private record Visit(Train train, java.util.Iterator<Train> peers) {}
+
     private static void resolveCycles() {
+        // 同时保留车身和信号依赖。仅当前搜索栈中的回边构成互锁。
         var seen = new HashSet<Train>();
-        for (var start : List.copyOf(dispatches.keySet())) {
-            var chain = new ArrayList<Train>();
-            Train train = start;
-            while (dispatches.containsKey(train) && seen.add(train)) {
-                var state = dispatches.get(train);
-                if (state.cycleBlocker == null || tick - state.blockedSince < 100
-                    || tick < state.retryAt || Math.abs(train.speed) > 0.01) {
-                    train = null;
-                    break;
+        var path = new ArrayList<Visit>();
+        var positions = new HashMap<Train, Integer>();
+        for (var start : dispatches.keySet()) {
+            var first = dispatches.get(start);
+            if (!first.ready(start) || !seen.add(start)) continue;
+            positions.put(start, 0);
+            path.add(new Visit(start, first.dependencies().iterator()));
+            while (!path.isEmpty()) {
+                var visit = path.getLast();
+                if (!visit.peers.hasNext()) {
+                    positions.remove(path.removeLast().train);
+                    continue;
                 }
-                chain.add(train);
-                train = state.cycleBlocker;
-            }
-            int begin = chain.indexOf(train);
-            if (begin < 0) continue;
-            var cycle = chain.subList(begin, chain.size());
-            cycle.sort(PRIORITY.reversed());
-            for (var member : cycle) {
-                var state = dispatches.get(member);
-                state.retryAt = tick + 100L * (1 << Math.min(3, state.attempts++));
-            }
-            boolean changed = false;
-            for (var member : cycle) {
-                var state = dispatches.get(member);
-                Vec3 obstruction = state.obstruction;
-                if (state.signalDependency) {
-                    var peer = state.cycleBlocker;
-                    if (peer.graph == null || peer.carriages.isEmpty()) continue;
-                    var front = CallJourney.front(peer, peer.navigation.destinationBehindTrain ? -1 : 1);
-                    if (front.edge == null) continue;
-                    obstruction = front.getPosition(peer.graph);
-                }
-                if (obstruction != null && NavigationTrips.reroute(member, obstruction, state.signalDependency)) {
-                    changed = true;
-                    break;
-                }
-            }
-            if (!changed && cycle.size() == 2) {
-                for (var member : cycle) {
-                    if (PassingMove.begin(member, dispatches.get(member).cycleBlocker)) break;
+                var next = visit.peers.next();
+                var state = dispatches.get(next);
+                if (state == null || !state.ready(next)) continue;
+                var begin = positions.get(next);
+                if (begin != null) {
+                    var cycle = path.subList(begin, path.size());
+                    var peers = new HashMap<Train, Train>();
+                    for (int i = 0; i + 1 < cycle.size(); i++) {
+                        peers.put(cycle.get(i).train, cycle.get(i + 1).train);
+                    }
+                    peers.put(visit.train, next);
+                    if (unlock(cycle, peers)) return;
+                } else if (seen.add(next)) {
+                    positions.put(next, path.size());
+                    path.add(new Visit(next, state.dependencies().iterator()));
                 }
             }
         }
+    }
+
+    private static boolean unlock(List<Visit> cycle, Map<Train, Train> peers) {
+        for (int i = 0; i < cycle.size(); i++) {
+            var member = cycle.get(i).train;
+            var state = dispatches.get(member);
+            if (!state.ready(member)) return false;
+        }
+        var members = new ArrayList<>(peers.keySet());
+        members.sort(PRIORITY.reversed());
+        for (var member : members) {
+            var state = dispatches.get(member);
+            state.retryAt = tick + 100L * (1 << Math.min(3, state.attempts++));
+        }
+        for (var member : members) {
+            var state = dispatches.get(member);
+            var sections = state.signalBlocks.getOrDefault(peers.get(member), Set.of());
+            var point = sections.isEmpty() ? state.obstruction : null;
+            if ((point != null || !sections.isEmpty())
+                && NavigationTrips.reroute(member, point, sections)) return true;
+        }
+        if (members.size() == 2) {
+            for (var member : members) {
+                if (PassingMove.begin(member, peers.get(member))) return true;
+            }
+        }
+        return false;
     }
 
     private static double progress(Train train, Route route) {

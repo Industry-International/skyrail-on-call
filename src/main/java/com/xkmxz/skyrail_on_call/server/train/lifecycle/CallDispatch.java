@@ -501,7 +501,8 @@ final class CallDispatch {
                 candidates.add(firstSlowCandidate);
                 return false;
             }
-            call.signalWait.waiting = signalBlocked;
+            // 仅在完整检查后确认本轮受信号限制，分批探测、装载和车身冲突不计入等灯。
+            call.signalWait.waiting = signalBlocked && !traffic;
             if (traffic || signalBlocked) retry = true;
             else if (invalidSignal) notifyCaller("invalid_signal_route");
             else notifyCaller(obstructed ? "obstructed" : "no_approach");
@@ -524,7 +525,6 @@ final class CallDispatch {
                 if (passage != SignalControl.Passage.CLEAR) {
                     if (passage == SignalControl.Passage.WAIT) {
                         signalBlocked = true;
-                        call.signalWait.waiting = !preparing;
                     }
                     invalidSignal |= passage == SignalControl.Passage.INVALID;
                     return false;
