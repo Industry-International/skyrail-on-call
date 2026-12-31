@@ -14,6 +14,7 @@ import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.SignTrainRemoval;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.Comparator;
@@ -41,7 +42,7 @@ import net.minecraft.world.phys.Vec3;
 
 public final class NavigationMenu extends AbstractContainerMenu {
     public enum Mode { SIGN, PERSONAL, ADMIN, ONBOARD }
-    public enum Action { CALL, PREVIEW_STATION, PREVIEW_COORDINATES, START, CANCEL, RENAME, BACK, PICKUP, SOURCE, CYCLE_TRAIN, CLEAR_DESTINATION, FILTER_TRAINS, TRAIN_PAGE, SELECT_TRAIN, APPLY_MAP, VIEW_TRIP, CLOSE_TRIP, CHECK_MAP, DELETE_NEAREST }
+    public enum Action { CALL, PREVIEW_STATION, PREVIEW_COORDINATES, START, CANCEL, RENAME, BACK, PICKUP, SOURCE, CYCLE_TRAIN, CLEAR_DESTINATION, FILTER_TRAINS, TRAIN_PAGE, SELECT_TRAIN, APPLY_MAP, VIEW_TRIP, CLOSE_TRIP, CHECK_MAP, DELETE_NEAREST, CONFIRM_DELETE, CANCEL_DELETE }
     private enum Source { CLAIMED, EXISTING, NEW }
 
     public final Mode mode;
@@ -67,6 +68,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private NavigationTrips.Plan preview;
     private Component feedback;
     private String deleteResult;
+    private SignTrainRemoval deletion;
     private boolean previewSuccess;
     private NavigationTrips.Trip displayedTrip;
     private NavigationTrips.Trip inspectedTrip;
@@ -154,6 +156,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         };
         if (!browsing && (inspectedTrip != null || trip != null && trip.active())) return;
         deleteResult = null;
+        if (request.action() != Action.CONFIRM_DELETE) deletion = null;
         switch (request.action()) {
             case VIEW_TRIP -> {
                 if (!registry() || !request.data().hasUUID("Train")) return;
@@ -228,16 +231,34 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 trainId = candidates.get(index < 0 ? (step < 0 ? candidates.size() - 1 : 0) : Math.floorMod(index + step, candidates.size())).id;
                 refreshRegistryPreview(player, Create.RAILWAYS.trains.get(trainId));
             }
-            case DELETE_NEAREST -> {
+            case CANCEL_DELETE -> { }
+            case DELETE_NEAREST, CONFIRM_DELETE -> {
                 var level = player.serverLevel();
                 if (mode != Mode.SIGN || origin == null || player.isSpectator()
                     || !(level.getBlockEntity(origin.pos()) instanceof CallSignEntity sign)) return;
                 long now = level.getGameTime();
-                if (now >= sign.deleteReadyAt()) {
-                    deleteResult = TemporaryTrains.deleteNearest(level, origin.pos());
-                    if (deleteResult.equals("deleted")) {
-                        sign.startDeleteCooldown(now + Config.deleteCooldownSeconds() * 20L);
+                var pending = deletion;
+                deletion = null;
+                if (now < stations.deleteReadyAt(origin)) {
+                    deleteResult = "delete_cooling";
+                } else if (request.action() == Action.CONFIRM_DELETE) {
+                    if (pending == null || !request.data().hasUUID("Token")
+                        || !pending.token().equals(request.data().getUUID("Token"))) {
+                        deleteResult = "delete_changed";
+                    } else {
+                        deleteResult = pending.confirm(player, sign, origin);
+                        if (deleteResult.equals("deleted")) {
+                            stations.rememberDeletion(origin, now, now + Config.deleteCooldownSeconds() * 20L);
+                        }
                     }
+                } else if (sign.tryCheckDeletion(now)) {
+                    var check = SignTrainRemoval.inspect(player, sign, origin);
+                    deletion = check.preview();
+                    deleteResult = check.error();
+                } else {
+                    deleteResult = "delete_retry";
+                }
+                if (deleteResult != null) {
                     displayedTrip = null;
                     feedback = NavigationTrips.text(deleteResult);
                 }
@@ -627,7 +648,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         var source = origin == null ? null : data.get(player, origin);
         if (mode == Mode.SIGN && stillValid(player)
             && player.serverLevel().getBlockEntity(origin.pos()) instanceof CallSignEntity sign) {
-            next.putLong("DeleteReadyAt", sign.deleteReadyAt());
+            next.putLong("DeleteReadyAt", data.deleteReadyAt(origin));
             if (source == null && sign.track() != null) source = data.discover(player, sign);
         }
         var trip = trip(player);
@@ -765,6 +786,20 @@ public final class NavigationMenu extends AbstractContainerMenu {
             if (showTrip && train != null && !train.carriages.isEmpty() && train.id.equals(trainId)) {
                 var info = next.getCompound("SelectedInfo");
                 if (info.contains("Location")) next.putString("TripLocation", info.getString("Location"));
+            }
+        }
+        if (deletion != null) {
+            long now = player.serverLevel().getGameTime();
+            if (trip != null && trip.active() || player.isSpectator()) {
+                deletion = null;
+            } else if (now >= deletion.expiresAt() || now < data.deleteReadyAt(origin)) {
+                deletion = null;
+                deleteResult = "delete_changed";
+                feedback = NavigationTrips.text(deleteResult);
+            } else {
+                next.putUUID("DeleteToken", deletion.token());
+                next.putString("DeleteName", encode(deletion.name(), player));
+                next.putDouble("DeleteDistance", deletion.distance());
             }
         }
         if (deleteResult != null) next.putBoolean("Deleted", deleteResult.equals("deleted"));

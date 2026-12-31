@@ -2,6 +2,8 @@ package com.xkmxz.skyrail_on_call.block.entity;
 
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.server.callsign.BoundCallStops;
+import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations;
+import net.minecraft.core.GlobalPos;
 import com.xkmxz.skyrail_on_call.train.template.StationNameGroup.StationName;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import java.util.UUID;
@@ -19,15 +21,13 @@ public final class CallSignEntity extends BlockEntity {
     private BlockPos track;
     private StationName localName;
     private UUID nameOwner;
-    private long deleteReadyAt;
+    private long legacyDeleteReadyAt;
+    private long nextDeleteCheck;
 
-    public long deleteReadyAt() {
-        return deleteReadyAt;
-    }
-
-    public void startDeleteCooldown(long readyAt) {
-        deleteReadyAt = readyAt;
-        setChanged();
+    public boolean tryCheckDeletion(long now) {
+        if (now < nextDeleteCheck) return false;
+        nextDeleteCheck = now + 20;
+        return true;
     }
 
     public CallSignEntity(BlockPos pos, BlockState state) {
@@ -84,6 +84,12 @@ public final class CallSignEntity extends BlockEntity {
     public void onLoad() {
         super.onLoad();
         if (level instanceof ServerLevel server) {
+            if (legacyDeleteReadyAt > server.getGameTime()) {
+                var stations = NavigationStations.get(server);
+                var key = GlobalPos.of(server.dimension(), worldPosition);
+                stations.rememberDeletion(key, server.getGameTime(), Math.max(legacyDeleteReadyAt, stations.deleteReadyAt(key)));
+            }
+            legacyDeleteReadyAt = 0;
             BoundCallStops.add(server, this);
         }
     }
@@ -107,7 +113,7 @@ public final class CallSignEntity extends BlockEntity {
     @Override
     protected void saveAdditional(@Nonnull CompoundTag tag, @Nonnull HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
-        if (deleteReadyAt > 0) tag.putLong("DeleteReadyAt", deleteReadyAt);
+        if (legacyDeleteReadyAt > 0) tag.putLong("DeleteReadyAt", legacyDeleteReadyAt);
         if (track != null) {
             tag.putLong("Track", track.asLong());
         }
@@ -118,7 +124,7 @@ public final class CallSignEntity extends BlockEntity {
     @Override
     protected void loadAdditional(@Nonnull CompoundTag tag, @Nonnull HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        deleteReadyAt = tag.getLong("DeleteReadyAt");
+        legacyDeleteReadyAt = tag.getLong("DeleteReadyAt");
         track = tag.contains("Track", Tag.TAG_LONG) ? BlockPos.of(tag.getLong("Track")) : null;
         nameOwner = tag.hasUUID("NameOwner") ? tag.getUUID("NameOwner") : null;
         localName = null;

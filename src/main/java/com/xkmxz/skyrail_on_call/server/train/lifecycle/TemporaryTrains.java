@@ -462,32 +462,6 @@ public final class TemporaryTrains {
         return nearest;
     }
 
-    public static String deleteNearest(ServerLevel level, BlockPos sign) {
-        Vec3 center = sign.getCenter();
-        LocatedTrain nearest = null;
-        boolean tied = false;
-        // 先比较所有列车，再判断最近的一列是否允许删除。
-        for (Train train : Create.RAILWAYS.trains.values()) {
-            if (train.invalid) continue;
-            LocatedTrain candidate = locateCarriage(train, level, center, 16 * 16);
-            if (candidate == null) continue;
-            if (nearest == null || candidate.distanceSquared() < nearest.distanceSquared()) {
-                nearest = candidate;
-                tied = false;
-            } else if (candidate.distanceSquared() == nearest.distanceSquared()) {
-                tied = true;
-            }
-        }
-        if (nearest == null) return "delete_none";
-        if (tied) return "delete_tie";
-        Train train = nearest.train();
-        if (!isTemporary(data(train))) return "delete_protected";
-        if (hasPassengers(train)) return "delete_occupied";
-        if (CallDispatch.hasTickets(train.id) || !NavigationTrips.canRemoveAtSign(train)) return "delete_busy";
-        remove(train);
-        return "deleted";
-    }
-
     public static Vec3 position(Train train, com.simibubi.create.content.trains.entity.Carriage carriage, ServerLevel level) {
         var dimensional = carriage.getDimensionalIfPresent(level.dimension());
         if (dimensional != null && dimensional.positionAnchor != null) {

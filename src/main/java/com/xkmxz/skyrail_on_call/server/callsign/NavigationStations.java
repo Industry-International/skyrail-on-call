@@ -27,6 +27,17 @@ public final class NavigationStations extends SavedData {
     private static final Factory<NavigationStations> FACTORY =
         new Factory<>(NavigationStations::new, NavigationStations::load, null);
     private final Map<GlobalPos, Station> stations = new HashMap<>();
+    private final Map<GlobalPos, Long> deleteCooldowns = new HashMap<>();
+
+    public long deleteReadyAt(GlobalPos sign) {
+        return deleteCooldowns.getOrDefault(sign, 0L);
+    }
+
+    public void rememberDeletion(GlobalPos sign, long now, long readyAt) {
+        deleteCooldowns.values().removeIf(expiry -> expiry <= now);
+        deleteCooldowns.put(sign, readyAt);
+        setDirty();
+    }
     private final Map<UUID, Set<GlobalPos>> discoveries = new HashMap<>();
 
     public record Station(GlobalPos sign, BlockPos track, UUID owner) {
@@ -47,11 +58,15 @@ public final class NavigationStations extends SavedData {
     }
 
     public static NavigationStations get(ServerPlayer player) {
-        return player.getServer().overworld().getDataStorage().computeIfAbsent(FACTORY, "skyrail_on_call_navigation");
+        return get(player.serverLevel());
+    }
+
+    public static NavigationStations get(ServerLevel level) {
+        return level.getServer().overworld().getDataStorage().computeIfAbsent(FACTORY, "skyrail_on_call_navigation");
     }
 
     static void updateTrack(ServerLevel level, BlockPos pos, BlockPos track) {
-        var data = level.getServer().overworld().getDataStorage().computeIfAbsent(FACTORY, "skyrail_on_call_navigation");
+        var data = get(level);
         var key = GlobalPos.of(level.dimension(), pos);
         var old = data.stations.get(key);
         if (old == null) return;
@@ -115,6 +130,11 @@ public final class NavigationStations extends SavedData {
 
     private static NavigationStations load(CompoundTag root, HolderLookup.Provider registries) {
         var data = new NavigationStations();
+        for (Tag entry : root.getList("DeleteCooldowns", Tag.TAG_COMPOUND)) {
+            var tag = (CompoundTag) entry;
+            var pos = position(tag);
+            if (pos != null) data.deleteCooldowns.put(pos, tag.getLong("ReadyAt"));
+        }
         for (Tag entry : root.getList("Stations", Tag.TAG_COMPOUND)) {
             var tag = (CompoundTag) entry;
             var pos = position(tag);
@@ -145,6 +165,13 @@ public final class NavigationStations extends SavedData {
             saved.add(tag);
         });
         root.put("Stations", saved);
+        var cooldowns = new ListTag();
+        deleteCooldowns.forEach((pos, expiry) -> {
+            var tag = position(pos);
+            tag.putLong("ReadyAt", expiry);
+            cooldowns.add(tag);
+        });
+        root.put("DeleteCooldowns", cooldowns);
         var players = new ListTag();
         discoveries.forEach((id, known) -> {
             var tag = new CompoundTag();

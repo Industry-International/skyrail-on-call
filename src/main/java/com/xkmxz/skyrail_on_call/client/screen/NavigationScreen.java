@@ -52,6 +52,9 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private NavigationButton primary;
     private Button call;
     private Button deleteTrain;
+    private Button confirmDelete;
+    private java.util.UUID deleteToken;
+    private boolean deletionSubmitted;
     private int lastDeleteSeconds;
     private Button coordinateTab;
     private Button renameStation;
@@ -248,8 +251,9 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     @Override
     protected void init() {
         boolean dispatch = dispatchLayout();
-        imageWidth = renamePage ? 460 : overview() ? 824 : 864;
-        imageHeight = renamePage ? 272 : overview() ? 548 : mapDetail() ? 708 : dispatch ? 664 : 546;
+        boolean dialog = renamePage || deleteToken != null;
+        imageWidth = dialog ? 460 : overview() ? 824 : 864;
+        imageHeight = dialog ? 272 : overview() ? 548 : mapDetail() ? 708 : dispatch ? 664 : 546;
         NavigationMapCache.get().update(minecraft);
         super.init();
         guiScale = Math.min(Math.max(1, width - 12f) / imageWidth, Math.max(1, height - 12f) / imageHeight);
@@ -295,6 +299,12 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             dispatchTrain = button(610, 478, 195, 38, "personal_dispatch", AMBER, this::dispatchAppliedRoute);
             button(734, 10, 72, 27, "back", METAL, () -> send(Action.BACK));
             updateControls();
+            return;
+        }
+        if (deleteToken != null) {
+            button(20, 221, 76, 30, "rename_cancel", METAL, () -> finishDeletion(false));
+            confirmDelete = button(324, 221, 116, 30, "delete_confirm", RED, () -> finishDeletion(true));
+            confirmDelete.active = !deletionSubmitted;
             return;
         }
         if (renamePage) {
@@ -423,6 +433,15 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         }
     }
 
+    private void finishDeletion(boolean confirm) {
+        if (deletionSubmitted) return;
+        deletionSubmitted = true;
+        confirmDelete.active = false;
+        var data = new CompoundTag();
+        data.putUUID("Token", deleteToken);
+        send(confirm ? Action.CONFIRM_DELETE : Action.CANCEL_DELETE, data);
+    }
+
     private void initRenamePage() {
         String draft = rename == null ? "" : rename.getValue();
         rename = edit(36, 160, 388, 30, "rename_hint", 128);
@@ -450,7 +469,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     @Override
     public void onClose() {
-        if (renamePage) showRenamePage(false);
+        if (deleteToken != null) finishDeletion(false);
+        else if (renamePage) showRenamePage(false);
         else if (registry() && !overview()) returnToOverview();
         else if (overview()) send(Action.BACK);
         else super.onClose();
@@ -532,7 +552,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                 return;
             }
             int face = !active ? 0xFF38352E : gold ? (highlighted ? 0xFFF1C879 : 0xFFE7BA67)
-                : this == deleteTrain ? (highlighted ? RED : 0xFF683B32)
+                : this == deleteTrain || this == confirmDelete ? (highlighted ? RED : 0xFF683B32)
                 : (highlighted ? 0xFF555044 : 0xFF444138);
             bevel(g, getX(), getY(), getWidth(), getHeight(), gold ? 0xFF775934 : 0xFF14130F,
                 face, gold && active ? 0xFFF3D491 : 0xFF676156, 2);
@@ -572,6 +592,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     }
 
     private void updateControls() {
+        if (deleteToken != null) return;
         var state = menu.snapshot();
         boolean active = state.getBoolean("Active");
         boolean sign = menu.mode == NavigationMenu.Mode.SIGN;
@@ -718,6 +739,13 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     @Override
     protected void containerTick() {
         var state = menu.snapshot();
+        var token = state.hasUUID("DeleteToken") ? state.getUUID("DeleteToken") : null;
+        if (!java.util.Objects.equals(token, deleteToken)) {
+            deleteToken = token;
+            deletionSubmitted = false;
+            rebuildWidgets();
+        }
+        if (deleteToken != null) return;
         if (view == View.JOURNEY && !inspecting && state.contains("Dimension") && !state.contains("Phase")
             && (previous == null || !previous.contains("Dimension") || previous.contains("Phase"))) {
             returnToOverview();
@@ -823,6 +851,10 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         var state = visibleState();
         if (overview()) {
             renderOverview(g, state);
+            return;
+        }
+        if (deleteToken != null) {
+            renderDeletePage(g, menu.snapshot());
             return;
         }
         if (renamePage) {
@@ -1120,6 +1152,21 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         g.fill(10, bottom, imageWidth - 10, bottom + 2, 0xFF77746A);
         g.fill(20, 20, imageWidth - 20, 63, 0xFFD0A25D);
         g.fill(20, 20, imageWidth - 20, 22, 0xFFF0CC8A);
+    }
+
+    private void renderDeletePage(GuiGraphics g, CompoundTag state) {
+        renderFrame(g, 260);
+        label(g, caption("delete_title"), 34, 29, 19, 350, 0xFF171511);
+        label(g, Component.literal("Esc"), 396, 32, 15, 42, 0xFF171511);
+        panel(g, 20, 78, 420, 123);
+        label(g, caption("delete_name"), 36, 93, 14, 84, MUTED);
+        label(g, component(state, "DeleteName"), 124, 91, 16, 300, TEXT);
+        label(g, caption("delete_distance"), 36, 124, 14, 84, MUTED);
+        String distance = String.format(Locale.ROOT, "%.1f", state.getDouble("DeleteDistance"));
+        label(g, caption("delete_blocks", distance), 124, 122, 16, 300, GOLD);
+        g.fill(36, 151, 424, 152, 0xFF5C5548);
+        label(g, caption("delete_warning"), 36, 166, 14, 388, 0xFFE49F90);
+        g.fill(20, 211, 440, 212, 0xFF5C5548);
     }
 
     private void renderRenamePage(GuiGraphics g, CompoundTag state) {
@@ -1479,7 +1526,8 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     }
 
     private boolean inMap(double x, double y) {
-        return !renamePage && !overview() && x >= mapX() && x < mapX() + mapWidth() && y >= mapY() && y < mapY() + MAP_HEIGHT;
+        return deleteToken == null && !renamePage && !overview() && x >= mapX() && x < mapX() + mapWidth()
+            && y >= mapY() && y < mapY() + MAP_HEIGHT;
     }
 
     @Override
