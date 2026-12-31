@@ -177,7 +177,7 @@ public final class RemoteTrackDestination extends GlobalStation {
     boolean validatePickup(Train train) {
         if (link == null) return true;
         var platform = link.station(graph);
-        if (isOn(train.graph, platform) && StationStops.parked(train, platform)) return true;
+        if (isOn(train.graph, platform) && StationStops.ensureDocked(train, platform)) return true;
         StationStops.releasePlatform(train, link.id());
         return false;
     }

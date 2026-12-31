@@ -55,7 +55,7 @@ public final class CallJourney {
         if (link == null && journey.platform() == null) return true;
         if (link != null && journey.direction() == 1 && link.track().equals(journey.stop())
             && (journey.platform() == null || link.id().equals(journey.platform()))
-            && train.graph != null && StationStops.parked(train, link.station(train.graph))) return true;
+            && train.graph != null && StationStops.ensureDocked(train, link.station(train.graph))) return true;
         failApproach(server, train, journey, now);
         return false;
     }
@@ -415,11 +415,18 @@ public final class CallJourney {
                             linked ? Math.abs(offset) : from.distanceTo(at), linked ? station : null);
                         if (stops.accepts(at)) {
                             found[0] = candidate;
-                            if (stops.willStop()) signals.confirmDestination();
+                            if (stops.willStop()) {
+                                signals.confirmDestination();
+                                // 在绑定站台截断探测，避免同一步内继续探测站后的道岔或轨道尽头。
+                                return linked;
+                            }
                         }
                     }
                     return false;
                 }, true, signals, clear);
+            // 过点监听器主动截停也会令 advance 报告行程不足。
+            boolean stoppedAtPlatform = found[0] != null && found[0].platform() != null && signals.atDestination();
+            if (stoppedAtPlatform && reason == StopReason.TRACK_END) reason = StopReason.NONE;
             if (reason != StopReason.NONE) {
                 break;
             }
@@ -462,7 +469,7 @@ public final class CallJourney {
                     }
                 }
             }
-            clear += step;
+            clear = stoppedAtPlatform && stop != null ? stop.distance() : clear + step;
             if (clear >= remaining || stop != null && stops.willStop()) {
                 signals.confirmDestination();
                 break;

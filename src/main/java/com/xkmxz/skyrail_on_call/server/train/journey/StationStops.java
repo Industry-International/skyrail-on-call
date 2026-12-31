@@ -164,7 +164,7 @@ public final class StationStops {
             return false;
         }
         if (holding.platform() != null && (!StationBindings.get(level).bound(holding.platform())
-            || !parked(train, holding.platform()))) {
+            || !ensureDocked(train, holding.platform()))) {
             releasePlatform(train, holding.platform().id);
             dockFailures = DOCK_RETRY_TICKS;
             return false;
@@ -205,6 +205,20 @@ public final class StationStops {
 
     public static boolean parked(Train train, GlobalStation platform) {
         return train.speed == 0 && headAligned(train, platform);
+    }
+
+    static boolean ensureDocked(Train train, GlobalStation platform) {
+        if (!parked(train, platform) || train.navigation.destination != null) return false;
+        if (platform.getPresentTrain() == train) return true;
+        var nearest = platform.getNearestTrain();
+        if (nearest != null && nearest != train) return false;
+        if (train.currentStation != null && !platform.id.equals(train.currentStation)) return false;
+
+        // 只补回双方的停靠记录，避免重复推进时刻表或触发邮件转运。
+        platform.reserveFor(train);
+        train.setCurrentStation(platform);
+        Create.RAILWAYS.markTracksDirty();
+        return platform.getPresentTrain() == train;
     }
 
     static void releasePlatform(Train train, UUID platformId) {
