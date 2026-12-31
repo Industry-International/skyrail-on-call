@@ -64,9 +64,9 @@ public final class RailDisplayData {
                     && StationStops.parked(present, station);
                 return new Service(present, arrived ? "arrived" : "occupied");
             }
-            var imminent = station.getImminentTrain();
-            if (imminent != null) return approaching(imminent);
         }
+        var imminent = station == null ? null : station.getImminentTrain();
+        if (link == null && imminent != null) return approaching(imminent);
         if (link == null && !(source instanceof CallSignEntity)) {
             return new Service(null, station == null ? "unavailable" : "idle");
         }
@@ -74,21 +74,20 @@ public final class RailDisplayData {
         var sign = link == null ? source.getBlockPos() : link.sign();
         var pos = GlobalPos.of(level.dimension(), sign);
         var called = TemporaryTrains.find(level, sign);
-        if (called != null) {
-            var journey = TemporaryTrains.data(called).skyrail$journey();
-            if (NavigationTrips.collecting(called) || journey != null && journey.phase() == Phase.APPROACH) {
-                return approaching(called);
-            }
-            // 绑定站台的停靠记录已在上方核验，缺失时仅显示占用，等待服务端恢复。
-            if (link == null && journey != null && (journey.phase() == Phase.WAITING || journey.phase() == Phase.BOARDING)) {
-                return new Service(called, "boarding");
-            }
-            return new Service(called, "occupied");
+        var journey = called == null ? null : TemporaryTrains.data(called).skyrail$journey();
+        boolean collecting = called != null && NavigationTrips.collecting(called);
+        // 停靠记录恢复前，候车列车的占用优先于另一辆正在接近的列车。
+        if (!collecting && journey != null && (journey.phase() == Phase.WAITING || journey.phase() == Phase.BOARDING)) {
+            return new Service(called, link == null ? "boarding" : "occupied");
         }
         if (link != null) {
-            // 已认领列车的接客任务由登记表维护，停靠记录恢复前仅显示占用。
             var boarding = NavigationTrips.boardingClaimedTrain(pos, link.track());
             if (boarding != null) return new Service(boarding, "occupied");
+            if (imminent != null) return approaching(imminent);
+        }
+        if (called != null) {
+            if (collecting || journey != null && journey.phase() == Phase.APPROACH) return approaching(called);
+            return new Service(called, "occupied");
         }
         var inbound = NavigationTrips.inboundTrain(pos);
         if (inbound != null) return approaching(inbound);
