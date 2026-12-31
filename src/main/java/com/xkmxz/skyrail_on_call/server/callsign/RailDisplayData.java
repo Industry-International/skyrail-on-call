@@ -158,7 +158,14 @@ public final class RailDisplayData {
 
     public static Component reservedTrain(ServerLevel level, BlockEntity source) {
         var section = section(source);
-        return section == null ? text("unavailable") : names(section.group.trains, section::reserved);
+        if (section == null) return text("unavailable");
+        var names = Component.empty();
+        for (var train : section.group.trains) {
+            if (!section.reserved(train)) continue;
+            if (!names.getSiblings().isEmpty()) names.append(", ");
+            names.append(SignalControl.reservationName(train, section.group));
+        }
+        return names.getSiblings().isEmpty() ? text("none") : names;
     }
 
     public static Component waitingTrain(ServerLevel level, BlockEntity source) {
@@ -181,14 +188,16 @@ public final class RailDisplayData {
     public static Component signalReason(ServerLevel level, BlockEntity source) {
         var section = section(source);
         if (section == null) return text("unavailable");
-        if (section.boundary.isForcedRed(section.side)) return text("signal.forced");
-        if (section.chain()) {
-            for (var train : Create.RAILWAYS.trains.values()) {
-                if (!SignalControl.waitingAt(train, section.boundary.id, section.side)) continue;
-                var detail = SignalControl.waitReason(train);
-                if (detail != null) return detail;
-            }
+        var details = Component.empty();
+        for (var train : Create.RAILWAYS.trains.values()) {
+            if (!SignalControl.waitingAt(train, section.boundary.id, section.side)) continue;
+            var detail = SignalControl.waitReason(train);
+            if (detail == null) continue;
+            if (!details.getSiblings().isEmpty()) details.append(", ");
+            details.append(train.name).append(" · ").append(detail);
         }
+        if (!details.getSiblings().isEmpty()) return details;
+        if (section.boundary.isForcedRed(section.side)) return text("signal.forced");
         var state = section.state();
         if (!state.equals("section.clear")) return text(state);
         if (section.chain() && source instanceof SignalBlockEntity signal) {

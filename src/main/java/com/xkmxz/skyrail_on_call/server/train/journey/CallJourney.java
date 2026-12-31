@@ -301,6 +301,7 @@ public final class CallJourney {
             Vec3 from = previous;
             StationStops.Stop[] found = {null};
             double step = Math.min(SCOUT_STEP, remaining - clear);
+            signals.noteCrossing(scout, clear, step);
             reason = advance(train.graph, scout, direction * step, train,
                 stops == null || stop != null ? null : (offset, edgePoint) -> {
                     if (edgePoint.getFirst() instanceof GlobalStation station && !station.assembling
@@ -430,7 +431,7 @@ public final class CallJourney {
                 var selected = scan.select(scout, !signals, clear, options);
                 if (selected != null) return selected;
             }
-            reason[0] = StopReason.JUNCTION;
+            reason[0] = scan != null && signals && scan.unknownJunction() ? StopReason.SIGNAL : StopReason.JUNCTION;
             return options.getSecond().getFirst();
         }, (offset, edgePoint) -> {
             if (!signals || !(edgePoint.getFirst() instanceof SignalBoundary signal)) {

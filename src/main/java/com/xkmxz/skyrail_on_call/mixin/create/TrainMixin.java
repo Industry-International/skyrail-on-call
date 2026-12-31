@@ -155,7 +155,10 @@ abstract class TrainMixin implements TemporaryTrain {
     @Inject(method = "tick", at = @At(value = "INVOKE",
         target = "Lcom/simibubi/create/content/trains/entity/Train;tickPassiveSlowdown()V", shift = At.Shift.AFTER))
     private void skyrail$beforeMovement(Level level, CallbackInfo callback) {
-        if (!level.isClientSide) RailTraffic.limitNavigation((Train) (Object) this);
+        if (level.isClientSide) return;
+        Train train = (Train) (Object) this;
+        RailTraffic.limitNavigation(train);
+        SignalControl.beforeMovement(train);
     }
 
     @Inject(method = "updateNavigationTarget", at = @At("HEAD"))
