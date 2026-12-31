@@ -15,6 +15,7 @@ import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import javax.annotation.Nullable;
 import net.minecraft.network.chat.Component;
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainPlacement;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
@@ -33,7 +34,7 @@ public final class CallJourney {
     private static final double MIN_ACCELERATION = 0.001;
     private static final int APPROACH_TIMEOUT = 20 * 120;
 
-    enum StopReason { NONE, SIGNAL, TRAIN, JUNCTION, TRACK_END, UNLOADED, BORDER, PORTAL, NO_TRACK, REVERSING }
+    enum StopReason { NONE, SIGNAL, TRAIN, JUNCTION, TRACK_END, UNLOADED, BORDER, PORTAL, NO_TRACK, REVERSING, DOCK_FAILED }
 
     private record TrackAhead(double clearDistance, double distanceToCurve, StopReason reason,
                               StationStops.Stop stop) {}
@@ -44,6 +45,20 @@ public final class CallJourney {
 
     public static boolean followTrack(TrackGraph graph, TravellingPoint point, double distance) {
         return advance(graph, point, distance, null, null, false) == StopReason.NONE;
+    }
+
+    public static boolean validateBoarding(MinecraftServer server, Train train, TemporaryTrain data, JourneyState journey, long now) {
+        if (journey.phase() != Phase.WAITING && journey.phase() != Phase.BOARDING) return true;
+        var sign = data.skyrail$station();
+        var level = sign == null ? null : server.getLevel(sign.dimension());
+        var link = level == null ? null : StationBindings.get(level).at(sign.pos());
+        if (link == null && journey.platform() == null) return true;
+        if (link != null && journey.direction() == 1 && link.track().equals(journey.stop())
+            && (journey.platform() == null || link.id().equals(journey.platform()))
+            && train.graph != null && StationStops.parked(train, link.station(train.graph))) return true;
+        failApproach(server, train, journey, now);
+        if (TemporaryTrains.hasPassengers(train)) change(journey, Phase.MANUAL, now);
+        return false;
     }
 
     public static boolean tick(MinecraftServer server, Train train, TemporaryTrain data, JourneyState journey,
@@ -73,13 +88,23 @@ public final class CallJourney {
                 if (level == null || train.graph == null || train.derailed || now - journey.phaseSince() >= APPROACH_TIMEOUT) {
                     failApproach(server, train, journey, now);
                 } else {
-                    var stop = journey.graphApproach()
+                    // 旧存档缺少进站侧和区块票据，绑定站台只允许已经对位的车头完成停靠。
+                    boolean legacyPlatform = !journey.graphApproach() && (journey.platform() != null
+                        || StationBindings.get(level).at(data.skyrail$station().pos()) != null);
+                    var stop = journey.graphApproach() || legacyPlatform
                         ? TrainPlacement.stopAnchor(level, data.skyrail$station(), journey.stop()) : null;
+                    if (legacyPlatform && (stop == null || stop.platform() == null || journey.direction() != 1
+                        || journey.platform() != null && !journey.platform().equals(stop.platform().id)
+                        || !StationStops.parked(train, stop.platform()))) {
+                        failApproach(server, train, journey, now);
+                        break;
+                    }
                     double remaining = journey.graphApproach() ? distanceAlongTrack(stop, train, journey)
-                        : distanceToStop(train, journey);
+                        : legacyPlatform ? 0 : distanceToStop(train, journey);
                     if (!Double.isFinite(remaining)) {
                         failApproach(server, train, journey, now);
-                    } else if (remaining <= EPSILON) {
+                    } else if (remaining <= EPSILON && (remaining <= 0 || stop == null || stop.platform() == null
+                        || StationStops.headAligned(train, stop.platform()))) {
                         SignalControl.release(train);
                         drive(train, 0);
                         if (stop != null && stop.platform() != null && !StationStops.arrive(train, stop.platform())) {
@@ -119,7 +144,9 @@ public final class CallJourney {
                 var front = front(train, train.speed * direction < 0 ? -direction : direction);
                 ServerLevel level = front.node1 == null ? null : server.getLevel(front.node1.getLocation().getDimension());
                 if (level != null) {
-                    driveFromCab(train, level, direction, Config.maxCruiseSpeed());
+                    if (driveFromCab(train, level, direction, Config.maxCruiseSpeed()) == StopReason.DOCK_FAILED) {
+                        change(journey, Phase.MANUAL, now);
+                    }
                 } else {
                     drive(train, 0);
                 }
@@ -184,6 +211,7 @@ public final class CallJourney {
         // 站台只接受指定的有向边。普通叫车牌仍允许从任一侧接近。
         var platform = stop.platform();
         TravellingPoint scout = copy(head);
+        var platformProbe = platform == null ? null : new PlatformProbe(platform);
         for (double distance = 0; distance <= MAX_APPROACH_DISTANCE + 2; distance += SCOUT_STEP) {
             double delta = distanceOnEdge(scout, target, direction);
             if (platform != null && Double.isFinite(delta) && !platform.canApproachFrom(scout.node2)) {
@@ -197,9 +225,14 @@ public final class CallJourney {
             }
 
             TravellingPoint before = copy(scout);
-            if (!followTrack(graph, scout, direction * SCOUT_STEP)) {
-                break;
+            var reason = advance(graph, scout, direction * SCOUT_STEP, null,
+                platformProbe == null ? null : platformProbe.listener, false);
+            if (platformProbe != null && platformProbe.crossed) {
+                if (reason == StopReason.JUNCTION || reason == StopReason.PORTAL
+                    || !platform.canApproachFrom(scout.node2)) return Double.POSITIVE_INFINITY;
+                return distance + platformProbe.distance(graph, before, SCOUT_STEP);
             }
+            if (reason != StopReason.NONE) break;
             if (delta > 0 && distanceOnEdge(scout, target, direction) <= 0) {
                 if (platform != null && !platform.canApproachFrom(scout.node2)) return Double.POSITIVE_INFINITY;
                 // Create uses a scaled Bezier parameter for position on a curve.
@@ -220,6 +253,33 @@ public final class CallJourney {
             }
         }
         return Double.POSITIVE_INFINITY;
+    }
+
+    // 跨边时起点和终点可能都不在站台边上。用 Create 的过点事件二分实际行驶距离。
+    private static final class PlatformProbe {
+        private boolean crossed;
+        private final TravellingPoint.IEdgePointListener listener;
+
+        PlatformProbe(GlobalStation platform) {
+            listener = (offset, point) -> {
+                if (point.getFirst() != platform) return false;
+                crossed = true;
+                return true;
+            };
+        }
+
+        double distance(TrackGraph graph, TravellingPoint from, double step) {
+            double low = 0;
+            double high = step;
+            while (high - low > EPSILON / 4) {
+                double mid = (low + high) / 2;
+                crossed = false;
+                advance(graph, copy(from), mid, null, listener, false);
+                if (crossed) high = mid;
+                else low = mid;
+            }
+            return high;
+        }
     }
 
     private static double distanceOnEdge(TravellingPoint scout, TravellingPoint target, int direction) {
@@ -263,6 +323,7 @@ public final class CallJourney {
             drive(train, 0);
             return StopReason.NONE;
         }
+        if (stops != null && stops.consumeDockFailure(train)) return StopReason.DOCK_FAILED;
         double acceleration = acceleration(train);
         double nextSpeed = Math.min(speedLimit, Math.abs(train.speed) + acceleration);
         double lookAhead = Math.clamp(nextSpeed * nextSpeed / (2 * acceleration) + nextSpeed + SCOUT_STEP,
@@ -274,6 +335,7 @@ public final class CallJourney {
         double available = Math.min(remaining, ahead.clearDistance());
         if (stops != null) {
             available = Math.min(available, stops.limit(train, level, ahead.stop(), available));
+            if (stops.consumeDockFailure(train)) return StopReason.DOCK_FAILED;
         }
         double target = Math.min(speedLimit, Math.min(available, brakingLimit(acceleration, available, 0)));
         if (ahead.distanceToCurve() < Double.POSITIVE_INFINITY) {
@@ -367,6 +429,9 @@ public final class CallJourney {
                         CallStopNames.assignedName(level, sign.track()), clear + sign.distance());
                 } else if (found[0] != null) {
                     stop = found[0].atDistance(clear + found[0].distance());
+                    if (clear == 0 && stop.platform() != null && (front.edge.isTurn() || front.edge != scout.edge)) {
+                        stop = stop.atDistance(new PlatformProbe(stop.platform()).distance(train.graph, front, step));
+                    }
                 }
             }
             clear += step;

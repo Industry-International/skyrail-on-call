@@ -5,6 +5,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.EdgePointType;
 import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
 import com.xkmxz.skyrail_on_call.train.template.StationNameGroup.StationName;
@@ -21,6 +22,7 @@ import net.minecraft.world.phys.Vec3;
 
 public final class StationStops {
     private static final double SAME_PLATFORM = 2.0;
+    private static final int DOCK_RETRY_TICKS = 40;
     private static final String TEXT = "skyrail_on_call.station.";
     private static final Map<Train, StationStops> STATES = new HashMap<>();
 
@@ -53,6 +55,7 @@ public final class StationStops {
     private int bypassDirection;
     private Stop upcoming;
     private Stop holding;
+    private int dockFailures;
     private long departure;
     private int direction;
 
@@ -160,6 +163,12 @@ public final class StationStops {
         if (holding == null) {
             return false;
         }
+        if (holding.platform() != null && (!StationBindings.get(level).bound(holding.platform())
+            || !parked(train, holding.platform()))) {
+            cancelStop();
+            dockFailures = DOCK_RETRY_TICKS;
+            return false;
+        }
         if (skips(train) || level.getGameTime() >= departure) {
             depart();
             return false;
@@ -191,8 +200,12 @@ public final class StationStops {
                 .distanceToSqr(edge.getPosition(train.graph, target / edge.getLength())) <= 0.25 * 0.25;
     }
 
+    public static boolean parked(Train train, GlobalStation platform) {
+        return train.speed == 0 && headAligned(train, platform);
+    }
+
     static boolean arrive(Train train, GlobalStation platform) {
-        if (train.speed != 0 || !headAligned(train, platform)) return false;
+        if (!parked(train, platform)) return false;
         var present = platform.getPresentTrain();
         if (present != null) return present == train;
         if (train.navigation.destination != null) return false;
@@ -216,6 +229,14 @@ public final class StationStops {
     }
 
     double limit(Train train, ServerLevel level, Stop stop, double clearDistance) {
+        // 最后一小步可能刚好越过站点事件，仍须在同一有向边复核车头。
+        if (upcoming != null && upcoming.platform() != null && upcoming.distance() <= 0.02
+            && !skips(train) && StationBindings.get(level).bound(upcoming.platform())
+            && headAligned(train, upcoming.platform())) {
+            stop = upcoming.atDistance(0);
+        }
+        if (stop == null || upcoming == null || stop.platform() != upcoming.platform()
+            || stop.distance() > clearDistance || stop.distance() > 0.02 || skipNext) dockFailures = 0;
         upcoming = stop;
         if (stop == null || stop.distance() > clearDistance) {
             return Double.POSITIVE_INFINITY;
@@ -224,6 +245,7 @@ public final class StationStops {
             if (stop.distance() <= Math.max(0.12, Math.abs(train.speed) + 0.05)) {
                 skipNext = false;
                 bypass(stop);
+                if (stop.platform() != null) upcoming = null;
             }
             return Double.POSITIVE_INFINITY;
         }
@@ -231,13 +253,27 @@ public final class StationStops {
             return stop.platform() == null ? stop.distance() : stop.distance() - 0.005;
         }
         if (stop.platform() != null) {
+            // 站点紧邻轨道边界时，先走完进入目标边所需的最后一小段。
+            if (stop.distance() > 0 && !headAligned(train, stop.platform())) return stop.distance();
             CallJourney.drive(train, 0);
-            if (!arrive(train, stop.platform())) return 0;
+            if (!arrive(train, stop.platform())) {
+                dockFailures++;
+                return 0;
+            }
+            dockFailures = 0;
         }
         SignalControl.release(train);
         holding = stop;
         departure = level.getGameTime() + 20L * seconds(train);
         return 0;
+    }
+
+    boolean consumeDockFailure(Train train) {
+        if (dockFailures < DOCK_RETRY_TICKS) return false;
+        cancelStop();
+        SignalControl.release(train);
+        CallJourney.drive(train, 0);
+        return true;
     }
 
     void leaveOrigin(Vec3 position, int direction) {
@@ -257,6 +293,7 @@ public final class StationStops {
     }
 
     private void cancelStop() {
+        dockFailures = 0;
         holding = null;
         upcoming = null;
         skipNext = false;

@@ -147,7 +147,8 @@ public final class NavigationTrips {
         //noinspection resource
         long now = level.getServer().overworld().getGameTime();
         var approach = match.approach;
-        var waiting = new JourneyState(stop, anchor.forward(), approach.arrivalEnd, now);
+        var waiting = new JourneyState(stop, anchor.forward(), approach.arrivalEnd, now, 0,
+            anchor.platform() == null ? null : anchor.platform().id);
         var trip = new Trip(sign, GlobalPos.of(level.dimension(), stop), train.name, train.id, "pickup", now + 3600);
         trip.signalWaitTicks = signalWaitTicks;
         trip.plan = approach;
@@ -804,7 +805,8 @@ public final class NavigationTrips {
         if (!authorized || pickup == null || !pickup.track().equals(trip.pickup.track()) || now > trip.deadline
             || train.invalid || train.derailed || CallJourney.hasDriver(train)
             || (trip.phase.equals("pickup") ? !trip.followingPlan(train)
-                : train.navigation.destination != null || Math.abs(train.speed) > 0.05)) {
+                : train.navigation.destination != null || Math.abs(train.speed) > 0.05
+                    || !trip.plan.station.validPickup(train))) {
             release(train, trip);
             finish(player, trip, "interrupted");
             return;

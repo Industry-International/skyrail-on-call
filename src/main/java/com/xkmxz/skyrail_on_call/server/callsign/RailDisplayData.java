@@ -10,6 +10,7 @@ import com.simibubi.create.content.trains.station.GlobalStation;
 import com.simibubi.create.content.trains.station.StationBlockEntity;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
 import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
@@ -58,7 +59,11 @@ public final class RailDisplayData {
         var station = station(source, bindings, link);
         if (station != null) {
             var present = station.getPresentTrain();
-            if (present != null) return new Service(present, "arrived");
+            if (present != null) {
+                boolean arrived = link == null || present.graph != null && link.station(present.graph) == station
+                    && StationStops.parked(present, station);
+                return new Service(present, arrived ? "arrived" : "occupied");
+            }
             var imminent = station.getImminentTrain();
             if (imminent != null) return approaching(imminent);
         }
@@ -75,7 +80,9 @@ public final class RailDisplayData {
                 return approaching(called);
             }
             if (journey != null && (journey.phase() == Phase.WAITING || journey.phase() == Phase.BOARDING)) {
-                return new Service(called, "boarding");
+                boolean ready = link == null || called.graph != null && link.station(called.graph) == station
+                    && StationStops.parked(called, station);
+                return new Service(called, ready ? "boarding" : "occupied");
             }
             return new Service(called, "occupied");
         }

@@ -163,6 +163,10 @@ public final class DriverCruise {
                 CallJourney.drive(train, 0);
                 reason = StopReason.NO_TRACK;
             }
+            if (reason == StopReason.DOCK_FAILED) {
+                iterator.remove();
+                releaseSpeed(train);
+            }
             if (session != null) {
                 session.reason = reason;
             }

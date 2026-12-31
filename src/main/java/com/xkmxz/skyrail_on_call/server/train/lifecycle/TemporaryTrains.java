@@ -519,8 +519,10 @@ public final class TemporaryTrains {
             TemporaryTrain data = data(train);
             if (!isTemporary(data) || train.invalid) continue;
             if (NavigationTrips.collecting(train)) continue;
+            JourneyState journey = data.skyrail$journey();
+            if (journey != null && !CallJourney.validateBoarding(event.getServer(), train, data, journey, now)) continue;
             if (data.skyrail$station() != null && (data.skyrail$occupancy() == null || !data.skyrail$occupancy().released())
-                && (data.skyrail$journey() == null || data.skyrail$journey().phase() != JourneyState.Phase.APPROACH)) {
+                && (journey == null || journey.phase() != JourneyState.Phase.APPROACH)) {
                 if (ridden == null) {
                     ridden = new HashSet<>();
                     for (var player : event.getServer().getPlayerList().getPlayers()) {
@@ -530,10 +532,9 @@ public final class TemporaryTrains {
                 }
                 if (ridden.contains(train)) boarded(train);
             }
-            if (data.skyrail$journey() == null && NavigationTrips.reserves(train)) {
+            if (journey == null && NavigationTrips.reserves(train)) {
                 continue;
             }
-            JourneyState journey = data.skyrail$journey();
             if (journey != null) {
                 if (journey.graphApproach() && journey.phase() == JourneyState.Phase.APPROACH
                     && !CallDispatch.hasTickets(train.id)) {

@@ -171,6 +171,10 @@ public final class RemoteTrackDestination extends GlobalStation {
             && point.edge.getPosition(graph, fraction).distanceToSqr(location) <= 0.25 * 0.25;
     }
 
+    boolean validPickup(Train train) {
+        return link == null || isOn(train.graph) && StationStops.parked(train, link.station(graph));
+    }
+
     boolean dock(Train train) {
         return link == null || StationStops.arrive(train, link.station(graph));
     }
