@@ -79,10 +79,9 @@ public final class RailDisplayData {
             if (NavigationTrips.collecting(called) || journey != null && journey.phase() == Phase.APPROACH) {
                 return approaching(called);
             }
-            if (journey != null && (journey.phase() == Phase.WAITING || journey.phase() == Phase.BOARDING)) {
-                boolean ready = link == null || called.graph != null && link.station(called.graph) == station
-                    && StationStops.parked(called, station);
-                return new Service(called, ready ? "boarding" : "occupied");
+            // 绑定站台的停靠记录已在上方核验，缺失时仅显示占用，等待服务端恢复。
+            if (link == null && journey != null && (journey.phase() == Phase.WAITING || journey.phase() == Phase.BOARDING)) {
+                return new Service(called, "boarding");
             }
             return new Service(called, "occupied");
         }
