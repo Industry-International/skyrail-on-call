@@ -164,15 +164,31 @@ public final class CallJourney {
             || !java.util.Objects.equals(journey.platform(), stop.platform() == null ? null : stop.platform().id)) {
             return Double.POSITIVE_INFINITY;
         }
+        int direction = journey.direction();
+        if (stop.platform() != null && direction != 1) return Double.POSITIVE_INFINITY;
+        return approachDistance(stop, front(train, direction), direction, journey.arrivalSide());
+    }
+
+    public static boolean canApproachPlatform(TrainPlacement.TrackAnchor stop, TravellingPoint head, int side) {
+        return stop.platform() != null && stop.allows(side)
+            && Double.isFinite(approachDistance(stop, head, 1, side));
+    }
+
+    private static double approachDistance(TrainPlacement.TrackAnchor stop, TravellingPoint head, int direction, int side) {
+        var graph = stop.graph();
         TravellingPoint target = stop.point();
         double wheelOffset = AllBlocks.SMALL_BOGEY.get().getWheelPointSpacing() / 2;
-        if (stop.platform() == null && !followTrack(train.graph, target, wheelOffset * journey.arrivalSide())) {
+        if (stop.platform() == null && !followTrack(graph, target, wheelOffset * side)) {
             return Double.POSITIVE_INFINITY;
         }
-        int direction = journey.direction();
-        TravellingPoint scout = copy(front(train, direction));
+        // 站台只接受指定的有向边。普通叫车牌仍允许从任一侧接近。
+        var platform = stop.platform();
+        TravellingPoint scout = copy(head);
         for (double distance = 0; distance <= MAX_APPROACH_DISTANCE + 2; distance += SCOUT_STEP) {
             double delta = distanceOnEdge(scout, target, direction);
+            if (platform != null && Double.isFinite(delta) && !platform.canApproachFrom(scout.node2)) {
+                return Double.POSITIVE_INFINITY;
+            }
             if (Math.abs(delta) <= EPSILON) {
                 return distance;
             }
@@ -181,10 +197,11 @@ public final class CallJourney {
             }
 
             TravellingPoint before = copy(scout);
-            if (!followTrack(train.graph, scout, direction * SCOUT_STEP)) {
+            if (!followTrack(graph, scout, direction * SCOUT_STEP)) {
                 break;
             }
             if (delta > 0 && distanceOnEdge(scout, target, direction) <= 0) {
+                if (platform != null && !platform.canApproachFrom(scout.node2)) return Double.POSITIVE_INFINITY;
                 // Create uses a scaled Bezier parameter for position on a curve.
                 // Search the last step in movement units so braking uses the distance the train can actually travel.
                 double low = 0;
@@ -192,7 +209,7 @@ public final class CallJourney {
                 while (high - low > EPSILON / 4) {
                     double mid = (low + high) / 2;
                     var probe = copy(before);
-                    if (followTrack(train.graph, probe, direction * mid)
+                    if (followTrack(graph, probe, direction * mid)
                         && distanceOnEdge(probe, target, direction) > 0) {
                         low = mid;
                     } else {
@@ -310,6 +327,7 @@ public final class CallJourney {
                         var edge = scout.edge;
                         Vec3 at = edge.getPosition(train.graph, station.getLocationOn(edge) / edge.getLength());
                         boolean linked = StationBindings.get(level).bound(station);
+                        if (linked && direction < 0) return false;
                         var candidate = new StationStops.Stop(at, Component.literal(station.name), null,
                             linked ? Math.abs(offset) : from.distanceTo(at), linked ? station : null);
                         if (stops.accepts(at)) {
@@ -359,7 +377,7 @@ public final class CallJourney {
         }
         if (signals.pending() && reason == StopReason.NONE) {
             // 制动视距外仅查询轨道图。无需访问远处区块、站台或实体。
-            signals.findExit(scout, remaining - clear, stops, clear);
+            signals.findExit(level, scout, remaining - clear, stops, clear);
         }
         if (signals.pending()) {
             if (Double.isInfinite(remaining) && reason != StopReason.NONE && reason != StopReason.SIGNAL) {

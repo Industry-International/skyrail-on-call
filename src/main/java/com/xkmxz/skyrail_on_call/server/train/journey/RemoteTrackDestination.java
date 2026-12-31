@@ -112,6 +112,7 @@ public final class RemoteTrackDestination extends GlobalStation {
 
     DiscoveredPath findPath(Train train, boolean forward) {
         if (link == null) return withEdgePoint(() -> search(train, forward, this));
+        if (!forward || !isOn(train.graph)) return null;
         var target = link.station(graph);
         return target == null ? null : search(train, forward, target);
     }
@@ -125,7 +126,7 @@ public final class RemoteTrackDestination extends GlobalStation {
         stations.add(target);
         train.navigation.search(Double.MAX_VALUE, Double.MAX_VALUE, forward, stations,
             (distance, cost, reachedVia, entry, station) -> {
-                if (station != target) return false;
+                if (station != target || link != null && entry.getSecond() != edge) return false;
                 // Create probes a new edge before recording its predecessor. Accept the
                 // target now and reconstruct the path when the edge leaves the queue.
                 if (entry.getSecond() != initialEdge && !reachedVia.containsKey(entry.getSecond())) return true;
@@ -158,6 +159,7 @@ public final class RemoteTrackDestination extends GlobalStation {
 
     boolean aligns(Train train, int end) {
         if (!isOn(train.graph) || train.carriages.isEmpty()) return false;
+        if (link != null) return end == 1 && StationStops.headAligned(train, link.station(graph));
         var point = CallJourney.front(train, end);
         double locationOnTrack;
         if (point.edge == edge) locationOnTrack = getLocationOn(edge);

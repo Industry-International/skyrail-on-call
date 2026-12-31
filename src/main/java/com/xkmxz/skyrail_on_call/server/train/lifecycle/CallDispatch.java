@@ -476,13 +476,15 @@ final class CallDispatch {
                 alternatives = null;
                 String status = TemporaryTrains.checkPlacement(level, placement, TemporaryTrains.probe(player, placement));
                 if ("obstructed".equals(status) && !RailTraffic.canSpawn(level, placement.route())) traffic = true;
-                if ("called".equals(status) && clearApproach(candidate)) {
+                if ("called".equals(status) && clearApproach(candidate, placement)) {
                     call.signalWait.waiting = false;
                     signalBlocked = false;
                     preparing = TrainPreparation.queue(level, player,
                         () -> PENDING.get(station) == this && active(player),
-                        formation, () -> clearApproach(candidate)
-                            ? TrainPlacement.resolve(level, graph, candidate.start(), formation, layout) : null,
+                        formation, () -> {
+                            var current = TrainPlacement.resolve(level, graph, candidate.start(), formation, layout);
+                            return current != null && clearApproach(candidate, current) ? current : null;
+                        },
                         station, () -> new JourneyState(stop, axis, 1, level.getServer().overworld().getGameTime(),
                             candidate.arrivalSide(), call.link == null ? null : call.link.id(),
                             call.signalWait.ticks), series, this::complete);
@@ -512,7 +514,14 @@ final class CallDispatch {
             return true;
         }
 
-        private boolean clearApproach(Candidate candidate) {
+        private boolean clearApproach(Candidate candidate, TrainPlacement placement) {
+            if (call.link != null) {
+                // 异步准备期间站台方向或轨道可能变化，按实际首轮重新探测到站路径。
+                var anchor = TrainPlacement.stopAnchor(level, station, stop);
+                var head = placement.units().getFirst().wheels().getFirst();
+                if (anchor == null || anchor.graph() != graph || anchor.forward() != axis
+                    || !CallJourney.canApproachPlatform(anchor, head, candidate.arrivalSide())) return false;
+            }
             boolean checkSignals = Signal.SPAWN.enabled() && !graph.getPoints(EdgePointType.SIGNAL).isEmpty();
             if (checkSignals) {
                 var tail = formation.getLast();
@@ -560,7 +569,7 @@ final class CallDispatch {
 
                 String status = TemporaryTrains.checkPlacement(level, placement, TemporaryTrains.probe(player, placement));
                 if ("obstructed".equals(status) && !RailTraffic.canSpawn(level, placement.route())) traffic = true;
-                if ("called".equals(status) && clearApproach(candidate)) {
+                if ("called".equals(status) && clearApproach(candidate, placement)) {
                     alternatives.remove();
                     alternatives = null;
                     candidates.addFirst(candidate);

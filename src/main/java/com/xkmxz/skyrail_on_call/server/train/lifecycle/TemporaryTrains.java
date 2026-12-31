@@ -24,6 +24,7 @@ import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
 import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
 import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
 import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
+import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
@@ -152,6 +153,7 @@ public final class TemporaryTrains {
             var placement = TrainPlacement.resolve(level, anchor.graph(), start, formation, layout);
             if (placement == null) continue;
             var train = probe(player, placement);
+            if (anchor.platform() != null && !StationStops.headAligned(train, anchor.platform())) continue;
             var rear = formation.getLast();
             var controls = AllBlocks.TRAIN_CONTROLS.get();
             var settings = new StructurePlaceSettings();

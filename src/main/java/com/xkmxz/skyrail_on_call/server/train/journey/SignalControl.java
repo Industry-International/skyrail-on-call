@@ -14,6 +14,7 @@ import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.config.Config.Signal;
 import com.xkmxz.skyrail_on_call.mixin.create.NavigationAccess;
+import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -28,6 +29,7 @@ import javax.annotation.Nullable;
 import net.createmod.catnip.data.Couple;
 import net.createmod.catnip.data.Pair;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.Vec3;
 
 public final class SignalControl {
@@ -582,7 +584,7 @@ public final class SignalControl {
         }
 
         // 巡航沿实车的默认转向查找出口，不能用旁路的绿灯放行。
-        void findExit(TravellingPoint scout, double remaining, StationStops stops, double travelled) {
+        void findExit(ServerLevel level, TravellingPoint scout, double remaining, StationStops stops, double travelled) {
             var previous = ACTIVE.get(train);
             if (!cruise && previous != null && previous != this && chainStart != null
                 && chainStart.equals(previous.chainStart) && previous.validReservations()
@@ -617,6 +619,7 @@ public final class SignalControl {
                     if (offset > remaining) break;
                     if (point instanceof GlobalStation station && stops != null && stops.willStop()
                         && !station.assembling && station.canApproachFrom(edge.node2)
+                        && (direction > 0 || !StationBindings.get(level).bound(station))
                         && stops.accepts(edge.getPosition(graph, point.getLocationOn(edge) / edge.getLength()))) {
                         confirmDestination();
                         return;

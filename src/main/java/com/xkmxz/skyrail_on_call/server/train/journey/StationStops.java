@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.train.journey;
 
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
+import com.simibubi.create.content.trains.graph.EdgePointType;
 import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
@@ -174,8 +175,24 @@ public final class StationStops {
         return bypassed == null || bypassed.position().distanceToSqr(position) > SAME_PLATFORM * SAME_PLATFORM;
     }
 
+    public static boolean headAligned(Train train, GlobalStation platform) {
+        if (platform == null || platform.edgeLocation == null || train.graph == null || train.derailed
+            || train.carriages.isEmpty() || train.graph.getPoint(EdgePointType.STATION, platform.id) != platform) return false;
+        var head = train.carriages.getFirst().getLeadingPoint();
+        var edge = head.edge;
+        if (edge == null || edge.isInterDimensional() || edge.getLength() <= 0
+            || !platform.edgeLocation.getFirst().equals(edge.node1.getLocation())
+            || !platform.canApproachFrom(edge.node2)
+            || train.graph.getConnectionsFrom(edge.node1).get(edge.node2) != edge) return false;
+        double target = platform.getLocationOn(edge);
+        // 曲线的轨道参数与实际距离不同，两者都必须落在停车容差内。
+        return Math.abs(head.position - target) <= 0.25
+            && edge.getPosition(train.graph, head.position / edge.getLength())
+                .distanceToSqr(edge.getPosition(train.graph, target / edge.getLength())) <= 0.25 * 0.25;
+    }
+
     static boolean arrive(Train train, GlobalStation platform) {
-        if (platform == null || platform.assembling || train.graph == null || train.derailed) return false;
+        if (train.speed != 0 || !headAligned(train, platform)) return false;
         var present = platform.getPresentTrain();
         if (present != null) return present == train;
         if (train.navigation.destination != null) return false;

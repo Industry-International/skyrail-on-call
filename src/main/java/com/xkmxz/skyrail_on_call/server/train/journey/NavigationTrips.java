@@ -432,14 +432,12 @@ public final class NavigationTrips {
             var reverse = positive ? opposite : pointOnTrack.edge;
             var station = new RemoteTrackDestination(train.graph, edge, reverse,
                 platform.getLocationOn(edge) / edge.getLength(), bindings, link);
-            if (Math.abs(train.speed) <= 0.01) {
-                int end = station.aligns(train, 1) && front.edge == edge ? 1
-                    : rearCab && station.aligns(train, -1) && rear.edge == reverse ? -1 : 0;
-                if (end != 0) return new Plan(station, new DiscoveredPath(0, 0, new ArrayList<>(), station),
-                    new long[0], station, end);
+            // 绑定站台固定使用编组首轮，双驾驶室也不能用尾端代替。
+            if (train.speed == 0 && station.aligns(train, 1)) {
+                return new Plan(station, new DiscoveredPath(0, 0, new ArrayList<>(), station),
+                    new long[0], station, 1);
             }
-            var forward = planFromEnd(train, station, station, true, 1);
-            return rearCab ? shorter(forward, planFromEnd(train, station, station, false, -1)) : forward;
+            return planFromEnd(train, station, station, true, 1);
         }
         boolean bound = exact && hasLoadedChunk(level, target.pos());
         List<RemoteTrackDestination> candidates;
