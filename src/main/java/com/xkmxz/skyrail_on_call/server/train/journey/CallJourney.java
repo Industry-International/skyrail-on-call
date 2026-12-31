@@ -250,7 +250,7 @@ public final class CallJourney {
         double lookAhead = Math.clamp(nextSpeed * nextSpeed / (2 * acceleration) + nextSpeed + SCOUT_STEP,
             MIN_LOOK_AHEAD, MAX_LOOK_AHEAD);
         var obstacles = RailTraffic.bodies(train, level.dimension());
-        var signals = new SignalControl.Scan(train, train.graph, direction);
+        var signals = new SignalControl.Scan(train, train.graph, direction, Double.isInfinite(remaining));
         TrackAhead ahead = scanTrack(train, level, direction, lookAhead, remaining, obstacles, signals,
             stops != null && !StationStops.skips(train) ? stops : null);
         double available = Math.min(remaining, ahead.clearDistance());
@@ -262,7 +262,7 @@ public final class CallJourney {
             double turnSpeed = Math.min(speedLimit, train.maxTurnSpeed());
             target = Math.min(target, brakingLimit(acceleration, ahead.distanceToCurve(), turnSpeed));
         }
-        double speed = RailTraffic.limit(train, direction, Math.min(nextSpeed, target), remaining, obstacles);
+        double speed = RailTraffic.limit(train, direction, Math.min(nextSpeed, target), remaining, obstacles, signals);
         drive(train, direction * speed);
         signals.finish(speed == 0 && ahead.reason() == StopReason.SIGNAL && ahead.clearDistance() == 0
             && signals.passage() == SignalControl.Passage.WAIT, available);
@@ -403,7 +403,7 @@ public final class CallJourney {
     public static SignalControl.Passage checkApproach(TrackGraph graph, TravellingPoint rear, double distance) {
         var section = SignalControl.spawnSection(graph, rear);
         if (section != SignalControl.Passage.CLEAR) return section;
-        var scan = new SignalControl.Scan(null, graph, 1);
+        var scan = new SignalControl.Scan(null, graph, 1, false);
         var reason = advance(graph, rear, distance, null, null, true, scan, 0);
         if (reason == StopReason.SIGNAL) return scan.passage();
         if (reason != StopReason.NONE) return SignalControl.Passage.INVALID;
@@ -417,12 +417,14 @@ public final class CallJourney {
         return advance(graph, scout, distance, train, stations, signals, null, 0);
     }
 
-    private static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, @Nullable Train train,
+    static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, @Nullable Train train,
                                       @Nullable TravellingPoint.IEdgePointListener stations, boolean signals,
                                       @Nullable SignalControl.Scan scan, double clear) {
         StopReason[] reason = {StopReason.NONE};
         double travelled = scout.travel(graph, distance, (trackGraph, options) -> {
-            // Create 仅在存在多个分支时调用选择器，自动驾驶在此停车。
+            if (scan != null && scan.followJunction(scout, !signals, clear)) {
+                return scan.cruiseSelector(scout).apply(trackGraph, options);
+            }
             reason[0] = StopReason.JUNCTION;
             return options.getSecond().getFirst();
         }, (offset, edgePoint) -> {

@@ -614,13 +614,14 @@ public final class RailTraffic {
         }
         int direction = train.navigation.destinationBehindTrain ? -1 : 1;
         if (train.speed != 0) direction = train.speed < 0 ? -1 : 1;
-        double speed = limit(train, direction, Math.abs(train.speed), Math.abs(train.navigation.distanceToDestination), null);
+        double speed = limit(train, direction, Math.abs(train.speed), Math.abs(train.navigation.distanceToDestination), null, null);
         var trip = NavigationTrips.activeTrip(train);
         if (trip != null && trip.passing != null) speed = Math.min(speed, 0.25);
         train.speed = direction * speed;
     }
 
-    static double limit(Train train, int direction, double speed, double remaining, Obstacles obstacles) {
+    static double limit(Train train, int direction, double speed, double remaining, Obstacles obstacles,
+                        SignalControl.Scan signals) {
         var front = CallJourney.front(train, direction);
         if (front.edge == null || front.node1 == null || front.edge.isInterDimensional()) return 0;
         boolean navigation = train.navigation.destination instanceof RemoteTrackDestination;
@@ -630,12 +631,13 @@ public final class RailTraffic {
         double acceleration = Math.max(0.001, train.acceleration());
         double horizon = Math.max(MIN_LOOKAHEAD, speed * speed / (2 * acceleration) + speed + RESUME_GAP);
         if (!navigation && train.navigation.destination == null) {
-            // Unscheduled cruising stops at ambiguous junctions, just like CallJourney.
+            // 交通预判只越过巡航已确认出口的道岔。
             var approach = new Route(dimension, null);
             var probe = new TravellingPoint(front.node1, front.node2, front.edge, front.position, front.upsideDown);
             for (double at = 0; at < Math.min(remaining, horizon); at += 2) {
                 var from = probe.getPosition(train.graph);
-                if (!CallJourney.followTrack(train.graph, probe, direction * Math.min(2, remaining - at))) break;
+                if (CallJourney.advance(train.graph, probe, direction * Math.min(2, remaining - at),
+                    train, null, false, signals, at) != CallJourney.StopReason.NONE) break;
                 approach.add(from, probe.getPosition(train.graph));
             }
             routes.put(train, approach);
@@ -646,7 +648,8 @@ public final class RailTraffic {
         double clear = route != null && valid(train, route) ? conflictDistance(train, route, horizon) : horizon;
         if (!obstacles.all.isEmpty()) {
             var scout = new TravellingPoint(front.node1, front.node2, front.edge, front.position, front.upsideDown);
-            var selector = train.navigation.controlSignalScout();
+            var selector = signals != null && train.navigation.destination == null
+                ? signals.cruiseSelector(scout) : train.navigation.controlSignalScout();
             double end = Math.min(clear, remaining + RESUME_GAP);
             for (double at = 0; at <= end; at += 1) {
                 var point = scout.getPosition(train.graph);

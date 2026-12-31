@@ -8,6 +8,8 @@ import com.simibubi.create.content.trains.graph.TrackEdge;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.graph.TrackNode;
 import net.createmod.catnip.data.Couple;
+import net.createmod.catnip.data.Pair;
+import net.minecraft.world.phys.Vec3;
 import com.simibubi.create.content.trains.signal.SignalBlock.SignalType;
 import com.simibubi.create.content.trains.signal.SignalBoundary;
 import com.simibubi.create.content.trains.signal.SignalEdgeGroup;
@@ -169,6 +171,11 @@ public final class SignalControl {
     }
 
     static final class Scan {
+        private static final Vec3 UP = new Vec3(0, 1, 0);
+        private final boolean cruise;
+        private boolean insideChain;
+        private final List<TrackEdge> junctions = new ArrayList<>();
+        private int confirmedJunctions;
         private final Train train;
         private final TrackGraph graph;
         private final int graphChecksum;
@@ -191,14 +198,57 @@ public final class SignalControl {
         private UUID chainStart;
         private double chainEntry = Double.POSITIVE_INFINITY;
 
-        Scan(Train train, TrackGraph graph, int direction) {
+        Scan(Train train, TrackGraph graph, int direction, boolean cruise) {
             this.train = train;
             this.graph = graph;
+            this.cruise = cruise && chain && train != null && train.navigation.destination == null;
             graphChecksum = graph.getChecksum();
             this.direction = direction;
             reserve = train != null && Signal.RESERVE.enabled();
             var previous = ACTIVE.get(train);
-            if (reserve && chain && (previous == null || previous.groups.isEmpty())) recoverEnteredChain();
+            boolean recover = reserve && chain && (previous == null || previous.groups.isEmpty());
+            if (this.cruise) recoverCruiseEntry(recover);
+            else if (recover) recoverEnteredChain();
+        }
+
+        // 车头通过道岔后，反向搜索可能遇到多个入口。以 Create 记录的车头区段和入口为准。
+        private void recoverCruiseEntry(boolean recover) {
+            if (train.occupiedSignalBlocks.isEmpty()) return;
+            var front = CallJourney.front(train, direction);
+            if (front.edge == null || front.edge.isInterDimensional()) return;
+            var current = front.edge.getEdgeData().getGroupAtPosition(graph, front.position);
+            if (current == null) return;
+            var id = train.occupiedSignalBlocks.get(current);
+            if (id == null) return;
+            var signal = graph.getPoint(EdgePointType.SIGNAL, id);
+            var group = Create.RAILWAYS.signalEdgeGroups.get(current);
+            if (signal == null || group == null) return;
+            boolean primary = current.equals(signal.groups.get(true));
+            var entry = new Reservation(group, signal, primary, true, 0);
+            if (!valid(entry)) return;
+            insideChain = true;
+            blocked = id;
+            side = primary;
+            if (recover) {
+                entered = entry;
+                chainEntry = 0;
+            }
+        }
+
+        private boolean canSteer() {
+            return cruise && (pending() || insideChain) && !atDestination;
+        }
+
+        TravellingPoint.ITrackSelector cruiseSelector(TravellingPoint point) {
+            return point.steer(TravellingPoint.SteerDirection.NONE, UP);
+        }
+
+        boolean followJunction(TravellingPoint point, boolean preview, double distance) {
+            if (preview) return junctions.subList(0, confirmedJunctions).contains(point.edge);
+            if (!canSteer()) return false;
+            if (!pending()) chainEntry = distance;
+            junctions.add(point.edge);
+            return true;
         }
 
         private void recoverEnteredChain() {
@@ -225,6 +275,8 @@ public final class SignalControl {
                     var group = Create.RAILWAYS.signalEdgeGroups.get(groupId);
                     if (group == null || !valid(new Reservation(group, signal, side, true, 0))) continue;
                     entered = new Reservation(group, signal, side, true, 0);
+                    blocked = signal.id;
+                    this.side = side;
                     chainStart = signal.id;
                     chainEntry = 0;
                     return;
@@ -263,13 +315,15 @@ public final class SignalControl {
 
         private void confirmSection() {
             confirmed = groups.size();
+            confirmedJunctions = junctions.size();
+            insideChain = false;
             chainEntry = Double.POSITIVE_INFINITY;
         }
 
-        // 只沿唯一可行的有向边查找出口。分岔、传送门和环路都不能证明进路畅通。
+        // 巡航沿实车的默认转向查找出口，不能用旁路的绿灯放行。
         void findExit(TravellingPoint scout, double remaining, StationStops stops) {
             var previous = ACTIVE.get(train);
-            if (previous != null && previous != this && chainStart != null
+            if (!cruise && previous != null && previous != this && chainStart != null
                 && chainStart.equals(previous.chainStart) && previous.validReservations()
                 && previous.groups.stream().anyMatch(Reservation::cross)) {
                 var known = new HashSet<UUID>();
@@ -313,15 +367,39 @@ public final class SignalControl {
                     confirmDestination();
                     return;
                 }
-                TrackEdge next = null;
-                for (var candidate : graph.getConnectionsFrom(edge.node2).values()) {
-                    if (candidate.node2 == edge.node1 || !edge.canTravelTo(candidate)) continue;
-                    if (next != null) return;
-                    next = candidate;
-                }
                 start = 0;
-                edge = next;
+                edge = nextEdge(edge);
             }
+        }
+
+        private TrackEdge nextEdge(TrackEdge edge) {
+            // 倒车时 Create 用反向边检查可行性，但传给 steer 的仍是从道岔向外的边。
+            boolean reverse = cruise && direction < 0;
+            var incoming = reverse ? graph.getConnectionsFrom(edge.node2).get(edge.node1) : edge;
+            if (incoming == null) return null;
+            Map.Entry<TrackNode, TrackEdge> first = null;
+            List<Map.Entry<TrackNode, TrackEdge>> options = null;
+            for (var option : graph.getConnectionsFrom(edge.node2).entrySet()) {
+                if (option.getKey() == edge.node1) continue;
+                if (reverse) {
+                    var back = graph.getConnectionsFrom(option.getKey()).get(edge.node2);
+                    if (back == null || !back.canTravelTo(incoming)) continue;
+                } else if (!edge.canTravelTo(option.getValue())) continue;
+                if (first == null) {
+                    first = option;
+                    continue;
+                }
+                if (!canSteer()) return null;
+                if (options == null) {
+                    options = new ArrayList<>();
+                    options.add(first);
+                }
+                options.add(option);
+            }
+            if (options == null) return first == null ? null : first.getValue();
+            var point = new TravellingPoint(incoming.node1, incoming.node2, incoming,
+                reverse ? 0 : incoming.getLength(), false);
+            return cruiseSelector(point).apply(graph, Pair.of(!reverse, options)).getValue();
         }
 
         boolean check(SignalBoundary signal, TrackNode toward, double distance) {
