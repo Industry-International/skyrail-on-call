@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.mixin.create;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.simibubi.create.content.trains.entity.Train;
@@ -11,6 +12,9 @@ import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
 import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
 import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
+import com.xkmxz.skyrail_on_call.server.train.journey.TrainSafety;
+import net.createmod.catnip.data.Pair;
+import net.minecraft.world.phys.Vec3;
 import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
 import com.xkmxz.skyrail_on_call.train.state.CarriageClaimAccess;
 import com.xkmxz.skyrail_on_call.train.state.CarriageDrivingAccess;
@@ -159,6 +163,19 @@ abstract class TrainMixin implements TemporaryTrain {
         Train train = (Train) (Object) this;
         RailTraffic.limitNavigation(train);
         SignalControl.beforeMovement(train);
+        TrainSafety.beforeMovement(train, level);
+    }
+
+    // 只拦截实际碰撞，保留导航、生成及前方探测对 findCollidingTrain 的调用。
+    @ModifyExpressionValue(method = "collideWithOtherTrains", at = @At(value = "INVOKE",
+        target = "Lcom/simibubi/create/content/trains/entity/Train;findCollidingTrain("
+            + "Lnet/minecraft/world/level/Level;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;"
+            + "Lnet/minecraft/resources/ResourceKey;)Lnet/createmod/catnip/data/Pair;"))
+    private Pair<Train, Vec3> skyrail$interceptCollision(Pair<Train, Vec3> hit, Level level) {
+        if (hit != null && !level.isClientSide && TrainSafety.intercept((Train) (Object) this, hit.getFirst())) {
+            return null;
+        }
+        return hit;
     }
 
     @Inject(method = "updateNavigationTarget", at = @At("HEAD"))

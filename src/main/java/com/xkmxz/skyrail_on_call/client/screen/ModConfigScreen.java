@@ -35,13 +35,15 @@ public final class ModConfigScreen extends ConfigScreen {
     enum Page {
         OVERVIEW("overview"), RUN("run"), GENERATION("generation"), CLAIM("claim"),
         NAMES("names"), STATIONS("station_names"), ASSETS("assets"), TEMPLATES("template_editor"), KEYS("keys"), COMPATIBILITY("compatibility"),
-        PERFORMANCE("performance");
+        PERFORMANCE("performance"), SAFETY("safety");
 
         final String key;
         Page(String key) { this.key = key; }
 
-        int top() {
-            return 31 + Math.round(ordinal() * 19.5f);
+        static final int VISIBLE = 10;
+
+        int top(int offset) {
+            return 31 + Math.round((ordinal() - offset) * 21.5f);
         }
     }
 
@@ -66,6 +68,9 @@ public final class ModConfigScreen extends ConfigScreen {
     private ConfigStationNames stationNames;
     private ConfigTemplateEditor templates;
     private final ConfigPerformance performance = new ConfigPerformance(this);
+    private final ConfigSafety safety = new ConfigSafety(this);
+    private final List<ConfigButton> categories = new ArrayList<>();
+    private int categoryOffset;
     private int overviewOffset;
     private boolean compatibilityScrolled;
     private boolean signalSettings;
@@ -141,7 +146,7 @@ public final class ModConfigScreen extends ConfigScreen {
             select(Page.COMPATIBILITY);
             return;
         }
-        if (page == Page.COMPATIBILITY || page == Page.PERFORMANCE) {
+        if (page == Page.COMPATIBILITY || page == Page.PERFORMANCE || page == Page.SAFETY) {
             select(Page.OVERVIEW);
             return;
         }
@@ -153,16 +158,18 @@ public final class ModConfigScreen extends ConfigScreen {
         captions.clear();
         panels.clear();
         visibleChances.clear();
+        categories.clear();
         for (Page entry : Page.values()) {
-            int top = entry.top();
-            addRenderableWidget(new ConfigButton(12, top, 66, 17, label(entry.key),
-                entry == page ? AMBER : BRONZE, () -> select(entry)));
+            categories.add(addRenderableWidget(new ConfigButton(10, entry.top(categoryOffset), 66, 17,
+                label(entry.key), entry == page ? AMBER : BRONZE, () -> select(entry))));
         }
+        positionCategories();
         caption(title, 10, 7, 250, INK);
         caption(label(page == Page.KEYS ? "local" : editable() ? "local_config" : "readonly"),
             366, 7, 34, INK);
         caption(Component.literal("Esc"), 412, 7, 16, INK);
-        if (!feedback.getString().isEmpty()) caption(feedback, 9, 257, page == Page.TEMPLATES || page == Page.PERFORMANCE || signalSettings ? 224 : 300, INK);
+        boolean threeButtons = page == Page.TEMPLATES || page == Page.PERFORMANCE || page == Page.SAFETY || signalSettings;
+        if (!feedback.getString().isEmpty()) caption(feedback, 9, 257, threeButtons ? 224 : 300, INK);
         switch (page) {
             case OVERVIEW -> overview();
             case RUN -> run();
@@ -178,10 +185,22 @@ public final class ModConfigScreen extends ConfigScreen {
             case KEYS -> keys();
             case COMPATIBILITY -> compatibility();
             case PERFORMANCE -> performance.render();
+            case SAFETY -> safety.render();
+        }
+    }
+
+    private void positionCategories() {
+        for (Page entry : Page.values()) {
+            var button = categories.get(entry.ordinal());
+            button.setY(entry.top(categoryOffset));
+            button.visible = entry.ordinal() >= categoryOffset && entry.ordinal() < categoryOffset + Page.VISIBLE;
+            if (!button.visible && getFocused() == button) setFocused(null);
         }
     }
 
     private void select(Page entry) {
+        categoryOffset = Math.clamp(categoryOffset, entry.ordinal() - Page.VISIBLE + 1, entry.ordinal());
+        if (entry == Page.SAFETY && page != entry) safety.open();
         paletteOpen = false;
         if (entry == Page.PERFORMANCE && page != entry) performance.open();
         signalSettings = false;
@@ -774,6 +793,11 @@ public final class ModConfigScreen extends ConfigScreen {
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
         mx = designX(mx);
         my = designY(my);
+        if (vertical != 0 && mx >= 7 && mx < 83 && my >= 27 && my < 246) {
+            categoryOffset = Math.clamp(categoryOffset + (vertical > 0 ? -1 : 1), 0, categories.size() - Page.VISIBLE);
+            positionCategories();
+            return true;
+        }
         if (vertical != 0 && page == Page.PERFORMANCE && mx >= left && mx < right && my >= 91 && my < 240) {
             performance.scroll(vertical > 0 ? -1 : 1);
             return true;
@@ -831,6 +855,7 @@ public final class ModConfigScreen extends ConfigScreen {
     @Override
     public void renderBackground(@Nonnull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         configFrame(graphics);
+        drawCategoryScroll(graphics, categoryOffset);
         for (var box : panels) graphics.fill(box.x, box.y, box.x + box.width, box.y + box.height, box.color);
         for (var line : captions) text(graphics, font, line.text, line.x, line.y, line.width, line.color);
         if (page == Page.GENERATION && !enableTab && editable()) {
@@ -896,7 +921,7 @@ public final class ModConfigScreen extends ConfigScreen {
                 configPanel(g, x, y, width, height, fill, light ? 0xFFFFE1A4 : 0xFF675F4D,
                     light ? 0xFF96713B : 0xFF292720);
                 var font = net.minecraft.client.Minecraft.getInstance().font;
-                boolean navigation = x == 12 && width == 66;
+                boolean navigation = x == 10 && width == 66;
                 int prefix = icon.isEmpty() ? 0 : 15;
                 int space = width - 6 - prefix;
                 int start = x + (width - Math.min((int) (font.width(styled(getMessage(), true)) * 0.88f), space) - prefix) / 2;

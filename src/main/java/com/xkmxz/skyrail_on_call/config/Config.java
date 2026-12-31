@@ -64,6 +64,31 @@ public final class Config {
         SPEC.save();
     }
 
+    public static final int DEFAULT_SLOW = 32, MIN_SLOW = 8, MAX_SLOW = 64;
+    public static final int DEFAULT_STOP = 16, MIN_STOP = 4, MAX_STOP = 32;
+    private static final ModConfigSpec.BooleanValue PREVENT_COLLISIONS, INTERCEPT_COLLISIONS;
+    private static final ModConfigSpec.IntValue SLOW_DISTANCE, STOP_DISTANCE;
+
+    public static boolean preventCollisions() { return PREVENT_COLLISIONS.get(); }
+    public static boolean interceptCollisions() { return INTERCEPT_COLLISIONS.get(); }
+    public static int stopDistance() { return STOP_DISTANCE.get(); }
+
+    public static int slowDistance() {
+        // 手动编辑 TOML 可能导致距离顺序颠倒，优先保留停车距离。
+        return Math.max(SLOW_DISTANCE.get(), stopDistance() + 1);
+    }
+
+    public static void saveSafety(boolean prevent, boolean intercept, int slow, int stop) {
+        if (slow < MIN_SLOW || slow > MAX_SLOW || stop < MIN_STOP || stop > MAX_STOP || stop >= slow) {
+            throw new IllegalArgumentException("Invalid safety distances");
+        }
+        PREVENT_COLLISIONS.set(prevent);
+        INTERCEPT_COLLISIONS.set(intercept);
+        SLOW_DISTANCE.set(slow);
+        STOP_DISTANCE.set(stop);
+        SPEC.save();
+    }
+
     public enum Performance {
         DISPATCH_LIMIT("dispatchLimit", 8, 1, 16),
         CHUNKS("candidateChunks", 64, 16, 128),
@@ -163,6 +188,21 @@ public final class Config {
         }
         MAX_WAIT_SECONDS = builder.translation(WAIT_KEY).comment(BundledLanguages.comments(WAIT_KEY + ".comment"))
             .defineInRange("maxWaitSeconds", DEFAULT_WAIT, MIN_WAIT, MAX_WAIT);
+        builder.pop();
+        String safety = "skyrail_on_call.configuration.safety";
+        builder.translation(safety).push("safety");
+        PREVENT_COLLISIONS = builder.translation(safety + ".preventCollisions")
+            .comment(BundledLanguages.comments(safety + ".preventCollisions.tooltip"))
+            .define("preventCollisions", true);
+        SLOW_DISTANCE = builder.translation(safety + ".slowDistance")
+            .comment(BundledLanguages.comments(safety + ".slowDistance.tooltip"))
+            .defineInRange("slowDistance", DEFAULT_SLOW, MIN_SLOW, MAX_SLOW);
+        STOP_DISTANCE = builder.translation(safety + ".stopDistance")
+            .comment(BundledLanguages.comments(safety + ".stopDistance.tooltip"))
+            .defineInRange("stopDistance", DEFAULT_STOP, MIN_STOP, MAX_STOP);
+        INTERCEPT_COLLISIONS = builder.translation(safety + ".interceptCollisions")
+            .comment(BundledLanguages.comments(safety + ".interceptCollisions.tooltip"))
+            .define("interceptCollisions", true);
         builder.pop();
         SPEC = builder.build();
     }

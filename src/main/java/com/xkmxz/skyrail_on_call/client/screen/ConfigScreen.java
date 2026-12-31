@@ -70,11 +70,27 @@ abstract class ConfigScreen extends Screen {
         g.pose().popPose();
     }
 
+    void drawCategoryScroll(GuiGraphics g, int offset) {
+        int count = ModConfigScreen.Page.values().length;
+        int visible = ModConfigScreen.Page.VISIBLE;
+        if (count <= visible) return;
+        int height = 211 * visible / count;
+        int top = 31 + (211 - height) * offset / (count - visible);
+        g.fill(77, 31, 80, 242, INK);
+        g.fill(78, top, 80, top + height, METAL);
+    }
+
     void drawNavigation(GuiGraphics g, String section) {
-        for (var entry : ModConfigScreen.Page.values()) {
-            int y = entry.top();
+        var pages = ModConfigScreen.Page.values();
+        int offset = 0;
+        for (var entry : pages) {
+            if (section.equals(entry.key)) offset = Math.max(0, entry.ordinal() + 1 - ModConfigScreen.Page.VISIBLE);
+        }
+        drawCategoryScroll(g, offset);
+        for (int i = offset; i < offset + ModConfigScreen.Page.VISIBLE; i++) {
+            var entry = pages[i];
             int color = section.equals(entry.key) ? AMBER : BRONZE;
-            new ModConfigScreen.ConfigButton(12, y, 66, 17, label(entry.key), color, () -> {})
+            new ModConfigScreen.ConfigButton(10, entry.top(offset), 66, 17, label(entry.key), color, () -> {})
                 .render(g, -1, -1, 0);
         }
     }

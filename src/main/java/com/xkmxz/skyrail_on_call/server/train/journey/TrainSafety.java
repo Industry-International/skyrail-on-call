@@ -1,0 +1,151 @@
+package com.xkmxz.skyrail_on_call.server.train.journey;
+
+import com.simibubi.create.content.trains.entity.Train;
+import com.simibubi.create.content.trains.entity.TravellingPoint;
+import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.Level;
+
+/** 仅在服务端运行。预判使用车头副本，碰撞兜底使用 Create 实际检测到的列车。 */
+public final class TrainSafety {
+    private static final int WARNING_DISTANCE = 64;
+    private static final Map<Train, Contact> contacts = new HashMap<>();
+    private static final Set<Train> brakes = new HashSet<>();
+    private static final Map<Train, Warning> warnings = new HashMap<>();
+    private static long tick;
+
+    private record Contact(Train other, int direction, long lastTick) {}
+    private record Warning(boolean stopped, long expires) {}
+
+    private TrainSafety() {}
+
+    static boolean protectedTrain(Train train) {
+        if (train.invalid || train.derailed || train.graph == null) return false;
+        if (train.navigation.destination instanceof RemoteTrackDestination || NavigationTrips.reserves(train)) return true;
+        var journey = TemporaryTrains.data(train).skyrail$journey();
+        return journey != null && journey.phase() == Phase.APPROACH;
+    }
+
+    static boolean held(Train train) {
+        return contacts.containsKey(train) && Config.interceptCollisions() && protectedTrain(train);
+    }
+
+    public static void beforeMovement(Train train, Level level) {
+        if (train.invalid || train.derailed || train.graph == null || train.carriages.isEmpty()) return;
+        var contact = contacts.get(train);
+        if (contact != null && Config.interceptCollisions()
+            && (protectedTrain(train) || train.speed * contact.direction > 0)) {
+            stop(train);
+            return;
+        }
+        if (train.speed == 0 || !Config.preventCollisions() || train.navigation.destination != null
+            || protectedTrain(train)) return;
+
+        int direction = train.speed > 0 ? 1 : -1;
+        var front = CallJourney.front(train, direction);
+        if (front.edge == null || front.node1 == null || front.edge.isInterDimensional()) return;
+        var obstacles = RailTraffic.bodies(train, front.node1.getLocation().getDimension(), true);
+
+        double speed = Math.abs(train.speed);
+        double acceleration = Math.max(0.001, train.acceleration());
+        double braking = speed * speed / (2 * acceleration) + speed;
+        int stop = Config.stopDistance();
+        int slow = Config.slowDistance();
+        double horizon = Math.clamp(braking + stop, WARNING_DISTANCE, 512);
+        if (!obstacles.withinReach(front.getPosition(train.graph), horizon + 1)) return;
+        double distance = scan(train, front, direction, obstacles, horizon);
+        if (distance > horizon) return;
+        double room = distance - stop;
+        if (distance <= WARNING_DISTANCE) warn(train, level, room <= 0);
+        if (room <= 0) {
+            stop(train);
+            return;
+        }
+        double limit = Math.sqrt(acceleration * acceleration + 2 * acceleration * room) - acceleration;
+        if (distance <= slow) limit = Math.min(limit, 0.5 * room / (slow - stop));
+        if (speed > limit) train.speed = direction * limit;
+        if (train.targetSpeed * direction > limit) train.targetSpeed = direction * limit;
+    }
+
+    private static double scan(Train train, TravellingPoint front, int direction,
+                               RailTraffic.Obstacles obstacles, double horizon) {
+        var probe = new TravellingPoint(front.node1, front.node2, front.edge, front.position, front.upsideDown);
+        // 仅无导航目的地时使用 control，沿驾驶员当前转向探测，不消费导航路径。
+        var selector = train.navigation.control(probe);
+        for (double at = 0; at <= horizon; at += 0.5) {
+            if (obstacles.onTrack(probe.getPosition(train.graph))) return at;
+            if (Math.abs(probe.travel(train.graph, direction * 0.5, selector)) < 0.499
+                || probe.edge == null || probe.edge.isInterDimensional()
+                || probe.node1.getLocation().getDimension() != front.node1.getLocation().getDimension()) break;
+        }
+        return Double.POSITIVE_INFINITY;
+    }
+
+    private static void warn(Train train, Level level, boolean stopped) {
+        var previous = warnings.get(train);
+        if (previous != null && previous.stopped == stopped) return;
+        for (var carriage : train.carriages) {
+            var entity = carriage.anyAvailableEntity();
+            if (entity == null) continue;
+            var driver = entity.getControllingPlayer();
+            if (driver.isEmpty()) continue;
+            var player = level.getServer().getPlayerList().getPlayer(driver.get());
+            if (player != null) {
+                player.displayClientMessage(Component.translatable(stopped
+                    ? "skyrail_on_call.safety.stop" : "skyrail_on_call.safety.warn"), true);
+                warnings.put(train, new Warning(stopped, tick + 20));
+            }
+            return;
+        }
+    }
+
+    public static boolean intercept(Train train, Train other) {
+        if (!Config.interceptCollisions() || !(protectedTrain(train) || protectedTrain(other))) return false;
+        contact(train, other);
+        contact(other, train);
+        return true;
+    }
+
+    private static void contact(Train train, Train other) {
+        var previous = contacts.get(train);
+        int direction = Double.compare(train.speed, 0);
+        if (previous != null && previous.other == other) direction = previous.direction;
+        contacts.put(train, new Contact(other, direction, tick));
+        // 持续接触时允许驾驶员反向退出，避免每刻重复刹停导致无法脱离。
+        if (protectedTrain(train) || previous == null || train.speed * direction > 0) {
+            // Create 已经移动了首节车厢，其余车厢仍需跟随它完成本刻位移。
+            train.speed = 0;
+            train.targetSpeed = 0;
+        }
+    }
+
+    private static void stop(Train train) {
+        train.speed = 0;
+        train.targetSpeed = 0;
+        brakes.add(train);
+    }
+
+    public static boolean braking(Train train) {
+        return brakes.contains(train);
+    }
+
+    static void finishTick() {
+        contacts.values().removeIf(contact -> contact.lastTick < tick);
+        brakes.clear();
+        tick++;
+        warnings.values().removeIf(warning -> warning.expires <= tick);
+    }
+
+    static void reset() {
+        contacts.clear();
+        brakes.clear();
+        warnings.clear();
+        tick = 0;
+    }
+}

@@ -203,6 +203,7 @@ public final class RailTraffic {
     }
 
     public static void cleanup() {
+        TrainSafety.finishTick();
         routes.entrySet().removeIf(entry -> !valid(entry.getKey(), entry.getValue())
             || entry.getValue().destination == null && !cruising.contains(entry.getKey()));
         cruising.clear();
@@ -287,6 +288,7 @@ public final class RailTraffic {
 
     public static void reset() {
         SignalControl.reset();
+        TrainSafety.reset();
         routes.clear();
         dispatches.clear();
         cruising.clear();
@@ -295,7 +297,7 @@ public final class RailTraffic {
 
     public static boolean waiting(Train train) {
         var state = dispatches.get(train);
-        return state != null && state.blocker != null;
+        return (state != null && state.blocker != null) || TrainSafety.held(train);
     }
 
     private record Visit(Train train, java.util.Iterator<Train> peers) {}
@@ -455,9 +457,13 @@ public final class RailTraffic {
     }
 
     private record Body(Train owner, Vec3 from, Vec3 delta, double lengthSq) {
-        boolean near(Vec3 point) {
+        double distanceSquared(Vec3 point) {
             double t = lengthSq == 0 ? 0 : Math.clamp(point.subtract(from).dot(delta) / lengthSq, 0, 1);
-            return point.distanceToSqr(from.add(delta.scale(t))) <= 6.25;
+            return point.distanceToSqr(from.add(delta.scale(t)));
+        }
+
+        boolean near(Vec3 point) {
+            return distanceSquared(point) <= 6.25;
         }
     }
 
@@ -506,6 +512,17 @@ public final class RailTraffic {
             return checkCreate || from.distanceToSqr(to) > 1 || !candidates(from).isEmpty();
         }
 
+        boolean withinReach(Vec3 origin, double distance) {
+            for (var body : all) if (body.distanceSquared(origin) <= distance * distance) return true;
+            return false;
+        }
+
+        boolean onTrack(Vec3 point) {
+            // 半格采样，仅匹配轨道中心线附近的车体，排除相邻平行线。
+            for (var body : candidates(point)) if (body.distanceSquared(point) <= 0.25) return true;
+            return false;
+        }
+
         private Body firstBlocker(Vec3 point) {
             for (var body : candidates(point)) if (body.near(point)) return body;
             return null;
@@ -513,9 +530,14 @@ public final class RailTraffic {
     }
 
     static Obstacles bodies(Train self, ResourceKey<Level> dimension) {
+        return bodies(self, dimension, false);
+    }
+
+    static Obstacles bodies(Train self, ResourceKey<Level> dimension, boolean navigatingOnly) {
         var result = new Obstacles(dimension);
         for (var train : Create.RAILWAYS.trains.values()) {
             if (train == self) continue;
+            if (navigatingOnly && !TrainSafety.protectedTrain(train)) continue;
             if (train.invalid || train.graph == null) {
                 result.checkCreate = true;
                 continue;
