@@ -20,6 +20,11 @@ public final class CallStopNames extends SavedData {
     private final Map<BlockPos, StationName> names = new HashMap<>();
 
     @Nullable
+    static StationName lookup(ServerLevel level, BlockPos key) {
+        return get(level).names.get(key);
+    }
+
+    @Nullable
     public static StationName assignedName(ServerLevel level, BlockPos track) {
         return assignedName(level, track, null);
     }

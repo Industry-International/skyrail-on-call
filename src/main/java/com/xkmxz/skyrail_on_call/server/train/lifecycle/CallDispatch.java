@@ -8,14 +8,17 @@ import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations.Station;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
+import com.simibubi.create.content.trains.graph.EdgePointType;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
+import com.xkmxz.skyrail_on_call.config.Config.Signal;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
 import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
+import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import java.util.ArrayDeque;
@@ -481,12 +484,36 @@ final class CallDispatch {
         }
 
         private boolean clearApproach(Candidate candidate) {
+            boolean checkSignals = Signal.SPAWN.enabled() && !graph.getPoints(EdgePointType.SIGNAL).isEmpty();
+            if (checkSignals) {
+                var tail = formation.getLast();
+                double rear = Math.min(layout.min(), layout.offsets().getLast() - tail.bogeySpacing()
+                    - tail.trailing().halfSpacing());
+                var start = TrainPlacement.copy(candidate.start());
+                if (!TrainPlacement.walk(graph, start, rear, null) || !SignalControl.canSpawn(graph, start)
+                    || !CallJourney.clearSignals(graph, start, -rear)) {
+                    traffic = true;
+                    return false;
+                }
+            }
             var point = TrainPlacement.copy(candidate.start());
             var path = new ArrayList<Vec3>();
             path.add(point.getPosition(graph));
             for (int i = 0; i < candidate.distance(); i++) {
-                if (!CallJourney.followTrack(graph, point, 1)) return false;
+                if (checkSignals) {
+                    if (!CallJourney.clearSignals(graph, point, 1)) {
+                        traffic = true;
+                        return false;
+                    }
+                } else if (!CallJourney.followTrack(graph, point, 1)) return false;
                 path.add(point.getPosition(graph));
+            }
+            // 绑定站台以首轮为到站点，普通叫车牌以首转向架中心为到站点。
+            double wheel = formation.getFirst().leading().halfSpacing();
+            double extra = Math.max(Math.max(layout.max(), wheel) - candidate.distance(), call.link == null ? wheel : 0);
+            if (checkSignals && extra > 0 && !CallJourney.clearSignals(graph, point, extra)) {
+                traffic = true;
+                return false;
             }
             boolean clear = RailTraffic.canSpawn(level, path);
             traffic |= !clear;

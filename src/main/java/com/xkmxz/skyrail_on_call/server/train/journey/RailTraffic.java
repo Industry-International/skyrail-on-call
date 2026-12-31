@@ -203,6 +203,7 @@ public final class RailTraffic {
             var other = routes.get(peer);
             if (other == null || route.destination == null || other.destination == null
                 || train.graph != peer.graph || NavigationTrips.passingPair(NavigationTrips.activeTrip(train), peer)
+                || SignalControl.deferPassing(train) || SignalControl.deferPassing(peer)
                 || !state.checkedDetours.add(peer)) continue;
             dispatches.get(peer).checkedDetours.add(train);
             var blocked = meetingPoint(route, progress(train, route), other, progress(peer, other));
@@ -241,6 +242,7 @@ public final class RailTraffic {
     }
 
     public static void reset() {
+        SignalControl.reset();
         routes.clear();
         dispatches.clear();
         cruising.clear();
@@ -259,7 +261,8 @@ public final class RailTraffic {
             Train train = start;
             while (waiting(train) && seen.add(train)) {
                 var state = dispatches.get(train);
-                if (tick - state.since < 100 || tick < state.retryAt || Math.abs(train.speed) > 0.01) {
+                if (SignalControl.deferPassing(train) || tick - state.since < 100
+                    || tick < state.retryAt || Math.abs(train.speed) > 0.01) {
                     train = null;
                     break;
                 }

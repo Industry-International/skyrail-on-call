@@ -165,6 +165,7 @@ public final class DriverCruise {
                 session.reason = reason;
             }
         }
+        SignalControl.finishTick();
         StationStops.tick(SESSIONS.keySet());
         if (now % Config.Performance.PASSENGER_STATUS.get() == 0) {
             for (var player : server.getPlayerList().getPlayers()) {
@@ -260,6 +261,7 @@ public final class DriverCruise {
     }
 
     private static void releaseSpeed(Train train) {
+        SignalControl.release(train);
         train.targetSpeed = 0;
         train.manualTick = false;
     }

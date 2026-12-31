@@ -10,6 +10,7 @@ import com.xkmxz.skyrail_on_call.server.train.journey.RemoteTrackDestination;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
 import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
+import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
 import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
 import com.xkmxz.skyrail_on_call.train.state.CarriageClaimAccess;
 import com.xkmxz.skyrail_on_call.train.state.CarriageDrivingAccess;
@@ -144,6 +145,11 @@ abstract class TrainMixin implements TemporaryTrain {
     @Inject(method = {"hasForwardConductor", "hasBackwardConductor"}, at = @At("HEAD"), cancellable = true)
     private void skyrail$automaticNavigationConductor(CallbackInfoReturnable<Boolean> callback) {
         if (RemoteTrackDestination.hasAutomaticConductor((Train) (Object) this)) callback.setReturnValue(true);
+    }
+
+    @Inject(method = "earlyTick", at = @At("TAIL"))
+    private void skyrail$restoreCruiseReservations(Level level, CallbackInfo callback) {
+        if (!level.isClientSide) SignalControl.earlyTick((Train) (Object) this);
     }
 
     @Inject(method = "tick", at = @At(value = "INVOKE",

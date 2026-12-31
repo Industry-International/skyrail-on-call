@@ -258,7 +258,7 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
         return new long[0];
     }
 
-    private static boolean walk(TrackGraph graph, TravellingPoint scout, double distance, List<Vec3> route) {
+    static boolean walk(TrackGraph graph, TravellingPoint scout, double distance, List<Vec3> route) {
         double remaining = Math.abs(distance);
         while (remaining > 1e-6) {
             double step = Math.min(TRACK_STEP, remaining);

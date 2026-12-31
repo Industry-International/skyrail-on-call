@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.block;
 
 import com.mojang.serialization.MapCodec;
+import com.simibubi.create.AllBlocks;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
@@ -79,6 +80,7 @@ final class CallSignBlock extends Block implements EntityBlock {
     @Nonnull
     protected InteractionResult useWithoutItem(@Nonnull BlockState state, @Nonnull Level level, @Nonnull BlockPos pos,
                                                 @Nonnull Player player, @Nonnull BlockHitResult hit) {
+        if (player.getMainHandItem().is(AllBlocks.DISPLAY_LINK.asItem())) return InteractionResult.PASS;
         if (level instanceof ServerLevel server && player instanceof ServerPlayer caller) {
             CallSignActions.open(server, caller, pos);
         }

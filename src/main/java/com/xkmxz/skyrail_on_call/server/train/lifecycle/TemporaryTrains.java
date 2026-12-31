@@ -23,6 +23,7 @@ import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
 import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
 import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
+import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
@@ -81,7 +82,11 @@ public final class TemporaryTrains {
     }
 
     public static boolean hasTrain(ServerLevel level, BlockPos signPos) {
-        return find(level, signPos) != null || CallDispatch.pending(GlobalPos.of(level.dimension(), signPos));
+        return find(level, signPos) != null || pending(GlobalPos.of(level.dimension(), signPos));
+    }
+
+    public static boolean pending(GlobalPos station) {
+        return CallDispatch.pending(station);
     }
 
     public static boolean isCallStop(ServerLevel level, BlockPos track) {
@@ -409,6 +414,10 @@ public final class TemporaryTrains {
             data(train).skyrail$emptySince(journey == null ? level.getServer().overworld().getGameTime() : -1);
             train.collectInitiallyOccupiedSignalBlocks();
             Create.RAILWAYS.addTrain(train);
+            for (var id : train.occupiedSignalBlocks.keySet()) {
+                var group = Create.RAILWAYS.signalEdgeGroups.get(id);
+                if (group != null) group.trains.add(train);
+            }
             Create.RAILWAYS.markTracksDirty();
             CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
             return new SpawnResult("called", train);
@@ -583,6 +592,7 @@ public final class TemporaryTrains {
     public static void remove(Train train) {
         CallDispatch.release(train.id);
         train.leaveStation();
+        SignalControl.release(train);
         Create.RAILWAYS.removeTrain(train.id);
         for (var carriage : train.carriages) {
             carriage.forEachPresentEntity(CarriageContraptionEntity::discard);

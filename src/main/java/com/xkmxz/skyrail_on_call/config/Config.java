@@ -27,6 +27,29 @@ public final class Config {
 
     public enum StationMode { AUTO, OFFICIAL, SKYEXPLORER, DISABLED }
 
+    public enum Signal {
+        SPAWN("spawnCheck"), CHAIN("chainCheck"), RESERVE("cruiseReservation"),
+        WAIT("pauseTimeout"), PASSING("passingCheck");
+
+        private final String key;
+        public final String translation;
+        private ModConfigSpec.BooleanValue value;
+
+        Signal(String key) {
+            this.key = key;
+            translation = "skyrail_on_call.configuration.signals." + key;
+        }
+
+        public boolean enabled() {
+            return value.get();
+        }
+    }
+
+    public static void saveSignals(java.util.Set<Signal> enabled) {
+        for (Signal option : Signal.values()) option.value.set(enabled.contains(option));
+        SPEC.save();
+    }
+
     public enum Performance {
         DISPATCH_LIMIT("dispatchLimit", 8, 1, 16),
         CHUNKS("candidateChunks", 64, 16, 128),
@@ -115,6 +138,13 @@ public final class Config {
             option.value = builder.translation(key)
                 .comment(BundledLanguages.comments(key + ".tooltip"))
                 .defineInRange(option.key, option.initial, option.min, option.max);
+        }
+        builder.pop();
+        builder.translation("skyrail_on_call.configuration.signals").push("signals");
+        for (var option : Signal.values()) {
+            option.value = builder.translation(option.translation)
+                .comment(BundledLanguages.comments(option.translation + ".tooltip"))
+                .define(option.key, true);
         }
         builder.pop();
         SPEC = builder.build();

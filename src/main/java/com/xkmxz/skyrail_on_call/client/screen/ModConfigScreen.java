@@ -67,6 +67,9 @@ public final class ModConfigScreen extends ConfigScreen {
     private ConfigTemplateEditor templates;
     private final ConfigPerformance performance = new ConfigPerformance(this);
     private int overviewOffset;
+    private boolean compatibilityScrolled;
+    private boolean signalSettings;
+    private final java.util.EnumSet<Config.Signal> signals = java.util.EnumSet.noneOf(Config.Signal.class);
     private boolean enableTab;
     private int treeOffset;
     private final int left = 96, right = 417, body = 73;
@@ -132,6 +135,10 @@ public final class ModConfigScreen extends ConfigScreen {
 
     @Override
     public void onClose() {
+        if (signalSettings) {
+            select(Page.COMPATIBILITY);
+            return;
+        }
         if (page == Page.COMPATIBILITY || page == Page.PERFORMANCE) {
             select(Page.OVERVIEW);
             return;
@@ -153,7 +160,7 @@ public final class ModConfigScreen extends ConfigScreen {
         caption(label(page == Page.KEYS ? "local" : editable() ? "local_config" : "readonly"),
             366, 7, 34, INK);
         caption(Component.literal("Esc"), 412, 7, 16, INK);
-        if (!feedback.getString().isEmpty()) caption(feedback, 9, 257, page == Page.TEMPLATES || page == Page.PERFORMANCE ? 224 : 300, INK);
+        if (!feedback.getString().isEmpty()) caption(feedback, 9, 257, page == Page.TEMPLATES || page == Page.PERFORMANCE || signalSettings ? 224 : 300, INK);
         switch (page) {
             case OVERVIEW -> overview();
             case RUN -> run();
@@ -175,6 +182,8 @@ public final class ModConfigScreen extends ConfigScreen {
     private void select(Page entry) {
         paletteOpen = false;
         if (entry == Page.PERFORMANCE && page != entry) performance.open();
+        signalSettings = false;
+        if (entry != Page.COMPATIBILITY) compatibilityScrolled = false;
         page = entry;
         feedback = Component.empty();
         treeOffset = 0;
@@ -321,50 +330,55 @@ public final class ModConfigScreen extends ConfigScreen {
     }
 
     private void compatibility() {
+        if (signalSettings) {
+            renderSignals();
+            return;
+        }
         heading(label("compatibility"), label("compatibility_hint"));
         caption(label("compatibility_client"), left + 1, 72, 160, AMBER);
-        row(left, 86, right - left, 34, CARD);
-        caption(label("modern_ui_navigation"), left + 7, 90, 220, TEXT);
-        boolean modernAvailable = ModernNavigationText.available();
-        caption(label(modernAvailable ? "modern_ui_navigation_hint"
-            : ModernNavigationText.installed() ? "modern_ui_text_disabled" : "modern_ui_missing"),
-            left + 7, 104, 220, modernAvailable ? MUTED : 0xFFD9A090);
-        compatibilitySwitch(95, "toggle_off", "toggle_on", ClientConfig.modernUiNavigationText(), modernAvailable,
-            ClientConfig::setModernUiNavigationText);
-
-        row(left, 124, right - left, 32, CARD);
-        caption(label("ldlib2_navigation"), left + 7, 128, 220, TEXT);
+        if (!compatibilityScrolled) {
+            boolean available = ModernNavigationText.available();
+            compatibilityRow(85, "modern_ui_navigation", available ? "modern_ui_navigation_hint"
+                : ModernNavigationText.installed() ? "modern_ui_text_disabled" : "modern_ui_missing", available);
+            compatibilitySwitch(92, "toggle_off", "toggle_on", ClientConfig.modernUiNavigationText(), available,
+                ClientConfig::setModernUiNavigationText);
+        }
+        int y = compatibilityScrolled ? 85 : 120;
         var availability = NavigationSearch.availability();
-        boolean ldlibAvailable = availability == NavigationSearch.Availability.AVAILABLE;
         boolean auto = ClientConfig.ldlib2NavigationControls();
-        caption(label(switch (availability) {
+        boolean available = availability == NavigationSearch.Availability.AVAILABLE;
+        compatibilityRow(y, "ldlib2_navigation", switch (availability) {
             case MISSING -> "ldlib2_missing";
             case UNSUPPORTED -> "ldlib2_unsupported";
             case AVAILABLE -> auto ? "ldlib2_enhanced" : "ldlib2_manual";
-        }), left + 7, 142, 220, ldlibAvailable ? MUTED : 0xFFD9A090);
-        compatibilitySwitch(132, "ldlib2_vanilla", "ldlib2_auto", auto, ldlibAvailable,
-            ClientConfig::setLdlib2NavigationControls, true);
+        }, available);
+        compatibilitySwitch(y + 7, "ldlib2_vanilla", "ldlib2_auto", auto, available,
+            ClientConfig::setLdlib2NavigationControls);
 
-        caption(label("compatibility_server"), left + 1, 164, 160, AMBER);
+        caption(label("compatibility_server"), left + 1, y + 35, 160, AMBER);
         caption(editable() ? Component.literal("common.toml") : label("compatibility_server_managed"),
-            365, 164, 51, MUTED);
-        row(left, 177, right - left, 31, CARD);
-        caption(label("block_disassembly"), left + 7, 182, 185, TEXT);
-        caption(label("block_disassembly_hint"), left + 7, 195, 185, MUTED);
-        button(293, 185, 91, label(editable() ? blockSummonedTrainDisassembly ? "toggle_on" : "toggle_off"
+            350, y + 35, 56, MUTED);
+        y += 48;
+        compatibilityRow(y, "block_disassembly", "block_disassembly_hint", true);
+        button(318, y + 7, 81, label(editable() ? blockSummonedTrainDisassembly ? "toggle_on" : "toggle_off"
             : "compatibility_unreadable"), editable() && blockSummonedTrainDisassembly ? AMBER : METAL, () -> {
                 blockSummonedTrainDisassembly = !blockSummonedTrainDisassembly;
                 redraw();
             }).active = editable();
-
-        row(left, 212, right - left, 29, CARD);
-        caption(label("station_mode"), left + 7, 222, 150, TEXT);
-        button(260, 219, 150, label(editable() ? "station_mode_" + stationMode.name()
+        y += 35;
+        compatibilityRow(y, "station_mode", "station_mode_hint", true);
+        button(318, y + 7, 81, label(editable() ? "station_mode_" + stationMode.name()
             : "compatibility_unreadable"), METAL, () -> {
                 var modes = Config.StationMode.values();
                 stationMode = modes[(stationMode.ordinal() + 1) % modes.length];
                 redraw();
             }).active = editable();
+        if (compatibilityScrolled) {
+            compatibilityRow(y + 35, "signals", "signals_summary", true);
+            button(318, y + 42, 81, label("signals_open"), AMBER, this::openSignals);
+        }
+        row(412, 72, 4, 168, INK);
+        row(413, compatibilityScrolled ? 96 : 72, 3, 144, METAL);
         footerNote(label("compatibility_immediate"));
         if (editable()) {
             button(325, footer(), 47, label("back"), METAL, () -> select(Page.OVERVIEW));
@@ -372,21 +386,63 @@ public final class ModConfigScreen extends ConfigScreen {
         } else back(() -> select(Page.OVERVIEW));
     }
 
-    private void compatibilitySwitch(int y, String off, String on, boolean enabled, boolean available,
-                                     Consumer<Boolean> change) {
-        compatibilitySwitch(y, off, on, enabled, available, change, false);
+    private void compatibilityRow(int y, String title, String hint, boolean available) {
+        row(left, y, 311, 31, CARD);
+        caption(label(title), left + 7, y + 4, 210, TEXT);
+        caption(label(hint), left + 7, y + 17, 210, available ? MUTED : 0xFFD9A090);
     }
 
     private void compatibilitySwitch(int y, String off, String on, boolean enabled, boolean available,
-                                     Consumer<Boolean> change, boolean autoFirst) {
+                                     Consumer<Boolean> change) {
         for (int index = 0; index < 2; index++) {
-            boolean target = autoFirst ? index == 0 : index == 1;
-            button(326 + index * 41, y, 40, label(target ? on : off),
+            boolean target = index == 1;
+            button(318 + index * 41, y, 40, label(target ? on : off),
                 available && enabled == target ? AMBER : METAL, () -> {
                     change.accept(target);
                     redraw();
                 }).active = available;
         }
+    }
+
+    private void openSignals() {
+        signals.clear();
+        if (editable()) {
+            for (var option : Config.Signal.values()) if (option.enabled()) signals.add(option);
+        }
+        signalSettings = true;
+        message(Component.empty());
+    }
+
+    private void renderSignals() {
+        boolean local = editable();
+        heading(label("signals_title"), label(local ? "signals_hint" : "readonly_hint"));
+        int y = 73;
+        for (var option : Config.Signal.values()) {
+            boolean enabled = signals.contains(option);
+            row(left, y, 320, 31, CARD);
+            caption(Component.translatable(option.translation), left + 7, y + 4, 218, TEXT);
+            caption(Component.translatable(option.translation + ".tooltip"), left + 7, y + 17, 218, MUTED);
+            button(327, y + 7, 81, label(local ? enabled ? "toggle_on" : "toggle_off" : "compatibility_unreadable"),
+                enabled ? AMBER : METAL, () -> {
+                    if (!signals.remove(option)) signals.add(option);
+                    message(Component.empty());
+                }).active = local;
+            y += 34;
+        }
+        footerNote(label("run_source"));
+        if (!local) {
+            back(this::onClose);
+            return;
+        }
+        button(241, footer(), 78, label("performance.reset"), METAL, () -> {
+            signals.addAll(java.util.EnumSet.allOf(Config.Signal.class));
+            message(Component.empty());
+        });
+        button(324, footer(), 47, label("back"), METAL, this::onClose);
+        button(375, footer(), 47, label("apply"), AMBER, () -> {
+            var draft = signals.clone();
+            saveCommon(() -> Config.saveSignals(draft));
+        });
     }
 
     private void saveCompatibility() {
@@ -687,6 +743,12 @@ public final class ModConfigScreen extends ConfigScreen {
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
         mx = designX(mx);
         my = designY(my);
+        if (vertical != 0 && page == Page.COMPATIBILITY && !signalSettings
+            && mx >= left && mx < right && my >= 72 && my < 240) {
+            compatibilityScrolled = vertical < 0;
+            redraw();
+            return true;
+        }
         if (vertical != 0 && page == Page.OVERVIEW && mx >= left && mx < right && my >= body && my < body + 168) {
             overviewOffset = Math.clamp(overviewOffset + (vertical > 0 ? -1 : 1), 0, overviewMaxOffset());
             redraw();

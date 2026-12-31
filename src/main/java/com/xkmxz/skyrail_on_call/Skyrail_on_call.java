@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call;
 
 import com.xkmxz.skyrail_on_call.block.CallSigns;
+import com.xkmxz.skyrail_on_call.block.RailDisplaySource;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.TrainNames;
 import com.xkmxz.skyrail_on_call.server.callsign.BindingActions;
@@ -37,6 +38,7 @@ public final class Skyrail_on_call {
         Config.register(container);
         bus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(TrainTemplates::installDefault));
         CallSigns.register(bus);
+        RailDisplaySource.register(bus);
         ClaimMenuTypes.register(bus);
         bus.addListener(BindingSelection::register);
         bus.addListener(ClaimSearchPayload::register);

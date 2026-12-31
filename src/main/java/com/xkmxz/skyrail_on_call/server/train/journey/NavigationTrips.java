@@ -206,7 +206,8 @@ public final class NavigationTrips {
                 continue;
             }
             var player = server.getPlayerList().getPlayer(run.caller);
-            if (trip.passing != null || heldForPassing(train) || RailTraffic.waiting(train)) trip.deadline++;
+            if (trip.passing != null || heldForPassing(train) || RailTraffic.waiting(train)
+                || SignalControl.pauseTimeout(train)) trip.deadline++;
             if (player == null || train.invalid || train.derailed || !TemporaryTrains.isTemporary(TemporaryTrains.data(train))
                 || now > trip.deadline || !trip.followingPlan(train) || CallJourney.hasDriver(train)) {
                 cancelCollection(train);
@@ -225,6 +226,17 @@ public final class NavigationTrips {
         Trip trip = TRIPS.get(player.getUUID());
         return trip != null && (origin != null ? origin.equals(trip.origin) : train != null && train.equals(trip.train))
             ? trip : null;
+    }
+
+    public static Train inboundTrain(GlobalPos sign) {
+        for (var trip : TRIPS.values()) {
+            if (trip.train != null && (trip.phase.equals("travel") && sign.equals(trip.destinationSign)
+                || trip.phase.equals("pickup") && trip.pickup != null && sign.equals(trip.pickup.sign()))) {
+                var train = Create.RAILWAYS.trains.get(trip.train);
+                if (train != null) return train;
+            }
+        }
+        return null;
     }
 
     public static boolean usesSign(GlobalPos sign) {
@@ -664,7 +676,8 @@ public final class NavigationTrips {
             var player = server.getPlayerList().getPlayer(entry.getKey());
             var train = trip.train == null ? null : Create.RAILWAYS.trains.get(trip.train);
             if (train != null && trip.deadline != Long.MAX_VALUE
-                && (trip.passing != null || heldForPassing(train) || RailTraffic.waiting(train))) trip.deadline++;
+                && (trip.passing != null || heldForPassing(train) || RailTraffic.waiting(train)
+                    || SignalControl.pauseTimeout(train))) trip.deadline++;
             if (trip.approachingPickup()) {
                 tickPickup(server, player, trip, now);
                 if (trip.passing != null) trip.passing.tick(train, trip, now);

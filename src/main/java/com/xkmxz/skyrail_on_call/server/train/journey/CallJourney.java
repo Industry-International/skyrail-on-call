@@ -43,7 +43,7 @@ public final class CallJourney {
     public static final int MAX_APPROACH_DISTANCE = 256;
 
     public static boolean followTrack(TrackGraph graph, TravellingPoint point, double distance) {
-        return advance(graph, point, distance, null) == StopReason.NONE;
+        return advance(graph, point, distance, null, null, false) == StopReason.NONE;
     }
 
     public static boolean tick(MinecraftServer server, Train train, TemporaryTrain data, JourneyState journey,
@@ -62,7 +62,7 @@ public final class CallJourney {
         boolean mayExpire = false;
         switch (journey.phase()) {
             case APPROACH -> {
-                if (RailTraffic.waiting(train)) journey.pauseApproach();
+                if (RailTraffic.waiting(train) || SignalControl.pauseTimeout(train)) journey.pauseApproach();
                 ServerLevel level = server.getLevel(data.skyrail$station().dimension());
                 if (level == null || train.graph == null || train.derailed || now - journey.phaseSince() >= APPROACH_TIMEOUT) {
                     failApproach(server, train, journey, now);
@@ -242,7 +242,8 @@ public final class CallJourney {
         double lookAhead = Math.clamp(nextSpeed * nextSpeed / (2 * acceleration) + nextSpeed + SCOUT_STEP,
             MIN_LOOK_AHEAD, MAX_LOOK_AHEAD);
         var obstacles = RailTraffic.bodies(train, level.dimension());
-        TrackAhead ahead = scanTrack(train, level, direction, lookAhead, obstacles,
+        var signals = new SignalControl.Scan(train);
+        TrackAhead ahead = scanTrack(train, level, direction, lookAhead, obstacles, signals,
             stops != null && !StationStops.skips(train) ? stops : null);
         double available = Math.min(remaining, ahead.clearDistance());
         if (stops != null) {
@@ -255,6 +256,7 @@ public final class CallJourney {
         }
         double speed = RailTraffic.limit(train, direction, Math.min(nextSpeed, target), remaining, obstacles);
         drive(train, direction * speed);
+        signals.finish(speed == 0 && ahead.reason() == StopReason.SIGNAL && ahead.clearDistance() == 0, available);
         if (RailTraffic.waiting(train)) return StopReason.TRAIN;
         return speed == 0 ? ahead.reason() : StopReason.NONE;
     }
@@ -270,7 +272,8 @@ public final class CallJourney {
     }
 
     private static TrackAhead scanTrack(Train train, ServerLevel level, int direction, double lookAhead,
-                                        RailTraffic.Obstacles obstacles, @Nullable StationStops stops) {
+                                        RailTraffic.Obstacles obstacles, SignalControl.Scan signals,
+                                        @Nullable StationStops stops) {
         TravellingPoint front = front(train, direction);
         if (front.edge == null || front.edge.isInterDimensional()) {
             return new TrackAhead(0, Double.POSITIVE_INFINITY,
@@ -302,7 +305,7 @@ public final class CallJourney {
                         }
                     }
                     return false;
-                });
+                }, true, signals, clear);
             if (reason != StopReason.NONE) {
                 break;
             }
@@ -336,6 +339,15 @@ public final class CallJourney {
                 }
             }
             clear += SCOUT_STEP;
+        }
+        if (signals.pending() && reason == StopReason.NONE) {
+            // 制动视距外仅查询轨道图。无需访问远处区块、站台或实体。
+            signals.findExit(scout, direction * (MAX_LOOK_AHEAD - clear + signals.entry()));
+        }
+        if (signals.pending()) {
+            clear = signals.entry();
+            reason = StopReason.SIGNAL;
+            if (stop != null && stop.distance() > clear) stop = null;
         }
         return new TrackAhead(clear, curve, reason, stop);
     }
@@ -373,17 +385,18 @@ public final class CallJourney {
         return new TravellingPoint(point.node1, point.node2, point.edge, point.position, point.upsideDown);
     }
 
-    private static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, Train train) {
-        return advance(graph, scout, distance, train, null);
-    }
-
-    private static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, Train train,
-                                      @Nullable TravellingPoint.IEdgePointListener stations) {
-        return advance(graph, scout, distance, train, stations, train != null);
+    public static boolean clearSignals(TrackGraph graph, TravellingPoint scout, double distance) {
+        return advance(graph, scout, distance, null, null, true) == StopReason.NONE;
     }
 
     static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, @Nullable Train train,
                               @Nullable TravellingPoint.IEdgePointListener stations, boolean signals) {
+        return advance(graph, scout, distance, train, stations, signals, null, 0);
+    }
+
+    private static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, @Nullable Train train,
+                                      @Nullable TravellingPoint.IEdgePointListener stations, boolean signals,
+                                      @Nullable SignalControl.Scan scan, double clear) {
         StopReason[] reason = {StopReason.NONE};
         double travelled = scout.travel(graph, distance, (trackGraph, options) -> {
             // Create 仅在存在多个分支时调用选择器，自动驾驶在此停车。
@@ -394,12 +407,10 @@ public final class CallJourney {
                 return stations != null && stations.test(offset, edgePoint);
             }
             var toward = edgePoint.getSecond().getSecond();
-            var group = Create.RAILWAYS.signalEdgeGroups.get(signal.getGroup(toward));
-            boolean blocked = !signal.canNavigateVia(toward) || signal.isForcedRed(toward)
-                || group == null || group.isOccupiedUnless(train);
-            if (blocked && reason[0] == StopReason.NONE) {
-                reason[0] = StopReason.SIGNAL;
-            }
+            if (scan != null && reason[0] != StopReason.NONE) return true;
+            boolean blocked = scan == null ? SignalControl.blocked(signal, toward, train)
+                : scan.check(signal, toward, clear);
+            if (blocked && reason[0] == StopReason.NONE) reason[0] = StopReason.SIGNAL;
             return blocked;
         }, scout.ignoreTurns(), portal -> {
             if (reason[0] == StopReason.NONE) {
