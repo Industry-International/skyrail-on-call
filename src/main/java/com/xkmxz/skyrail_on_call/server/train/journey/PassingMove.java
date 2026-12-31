@@ -28,7 +28,9 @@ final class PassingMove {
     private static boolean eligible(Train train, Trip trip) {
         return trip != null && trip.plan != null && trip.passing == null && !NavigationTrips.heldForPassing(train)
             && !train.invalid && !train.derailed && !train.carriages.isEmpty() && !CallJourney.hasDriver(train)
-            && train.navigation.destination == trip.plan.destination() && train.navigation.waitingForSignal == null
+            && train.navigation.destination == trip.plan.destination()
+            && (train.navigation.waitingForSignal == null || SignalControl.signalBlocker(train) != null
+                && SignalControl.deferPassing(train))
             && trip.plan.destination().isOn(train.graph) && Math.abs(train.speed) <= 0.01;
     }
 

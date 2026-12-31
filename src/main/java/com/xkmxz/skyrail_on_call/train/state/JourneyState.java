@@ -16,6 +16,7 @@ public final class JourneyState {
     private Phase phase = Phase.APPROACH;
     private long phaseSince;
     private boolean carriedPassenger;
+    private int signalWaitTicks;
 
     public JourneyState(BlockPos stop, Direction axis, int direction, long now) {
         this(stop, axis, direction, now, 0);
@@ -26,6 +27,12 @@ public final class JourneyState {
     }
 
     public JourneyState(BlockPos stop, Direction axis, int direction, long now, int arrivalSide, UUID platform) {
+        this(stop, axis, direction, now, arrivalSide, platform, 0);
+    }
+
+    public JourneyState(BlockPos stop, Direction axis, int direction, long now, int arrivalSide, UUID platform,
+                        int signalWaitTicks) {
+        this.signalWaitTicks = signalWaitTicks;
         this.platform = platform;
         this.stop = stop;
         this.axis = axis;
@@ -62,6 +69,10 @@ public final class JourneyState {
         return phase;
     }
 
+    public int countSignalWait() {
+        return ++signalWaitTicks;
+    }
+
     public void pauseApproach() {
         phaseSince++;
     }
@@ -92,6 +103,7 @@ public final class JourneyState {
         tag.putLong("PhaseSince", phaseSince);
         tag.putBoolean("CarriedPassenger", carriedPassenger);
         tag.putInt("ArrivalSide", arrivalSide);
+        if (phase == Phase.APPROACH && signalWaitTicks > 0) tag.putInt("SignalWaitTicks", signalWaitTicks);
         if (platform != null) tag.putUUID("Platform", platform);
         return tag;
     }
@@ -104,7 +116,7 @@ public final class JourneyState {
         }
         JourneyState journey = new JourneyState(BlockPos.of(tag.getLong("Stop")), axis, direction,
             tag.getLong("PhaseSince"), Integer.signum(tag.getInt("ArrivalSide")),
-            tag.hasUUID("Platform") ? tag.getUUID("Platform") : null);
+            tag.hasUUID("Platform") ? tag.getUUID("Platform") : null, Math.max(0, tag.getInt("SignalWaitTicks")));
         try {
             journey.phase = Phase.valueOf(tag.getString("Phase"));
         } catch (IllegalArgumentException ignored) {

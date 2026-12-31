@@ -166,6 +166,10 @@ public final class StationStops {
         return true;
     }
 
+    boolean willStop() {
+        return !skipNext;
+    }
+
     boolean accepts(Vec3 position) {
         return bypassed == null || bypassed.position().distanceToSqr(position) > SAME_PLATFORM * SAME_PLATFORM;
     }
@@ -213,6 +217,7 @@ public final class StationStops {
             CallJourney.drive(train, 0);
             if (!arrive(train, stop.platform())) return 0;
         }
+        SignalControl.release(train);
         holding = stop;
         departure = level.getGameTime() + 20L * seconds(train);
         return 0;

@@ -69,6 +69,8 @@ public final class ModConfigScreen extends ConfigScreen {
     private int overviewOffset;
     private boolean compatibilityScrolled;
     private boolean signalSettings;
+    private boolean signalsScrolled;
+    private String waitSeconds;
     private final java.util.EnumSet<Config.Signal> signals = java.util.EnumSet.noneOf(Config.Signal.class);
     private boolean enableTab;
     private int treeOffset;
@@ -409,6 +411,8 @@ public final class ModConfigScreen extends ConfigScreen {
         if (editable()) {
             for (var option : Config.Signal.values()) if (option.enabled()) signals.add(option);
         }
+        waitSeconds = editable() ? Integer.toString(Config.maxWaitSeconds()) : "";
+        signalsScrolled = false;
         signalSettings = true;
         message(Component.empty());
     }
@@ -416,19 +420,39 @@ public final class ModConfigScreen extends ConfigScreen {
     private void renderSignals() {
         boolean local = editable();
         heading(label("signals_title"), label(local ? "signals_hint" : "readonly_hint"));
-        int y = 73;
+        int y = 72;
+        var waitTitle = Component.translatable(Config.WAIT_KEY);
         for (var option : Config.Signal.values()) {
+            if (option == Config.Signal.SPAWN && signalsScrolled) continue;
+            if (option == Config.Signal.PASSING) {
+                row(left, y, 311, 35, CARD);
+                caption(waitTitle, left + 7, y + 3, 210, TEXT);
+                caption(Component.translatable(Config.WAIT_KEY + ".tooltip"), left + 7, y + 14, 210, MUTED);
+                caption(Component.translatable("skyrail_on_call.config_screen.wait_range",
+                    Config.DEFAULT_WAIT, Config.MIN_WAIT, Config.MAX_WAIT), left + 7, y + 25, 210, AMBER);
+                if (local) {
+                    field(318, y + 9, 63, waitTitle, waitSeconds, 6, value -> waitSeconds = value)
+                        .setFilter(value -> value.chars().allMatch(Character::isDigit));
+                    caption(label("seconds"), 391, y + 13, 15, TEXT);
+                } else {
+                    caption(label("compatibility_unreadable"), 318, y + 13, 81, MUTED);
+                }
+                if (!signalsScrolled) break;
+                y += 38;
+            }
             boolean enabled = signals.contains(option);
-            row(left, y, 320, 31, CARD);
-            caption(Component.translatable(option.translation), left + 7, y + 4, 218, TEXT);
-            caption(Component.translatable(option.translation + ".tooltip"), left + 7, y + 17, 218, MUTED);
-            button(327, y + 7, 81, label(local ? enabled ? "toggle_on" : "toggle_off" : "compatibility_unreadable"),
+            row(left, y, 311, 30, CARD);
+            caption(Component.translatable(option.translation), left + 7, y + 4, 210, TEXT);
+            caption(Component.translatable(option.translation + ".tooltip"), left + 7, y + 17, 210, MUTED);
+            button(318, y + 7, 81, label(local ? enabled ? "toggle_on" : "toggle_off" : "compatibility_unreadable"),
                 enabled ? AMBER : METAL, () -> {
                     if (!signals.remove(option)) signals.add(option);
                     message(Component.empty());
                 }).active = local;
-            y += 34;
+            y += 33;
         }
+        row(412, 72, 4, 167, INK);
+        row(413, signalsScrolled ? 100 : 72, 3, 138, METAL);
         footerNote(label("run_source"));
         if (!local) {
             back(this::onClose);
@@ -436,12 +460,19 @@ public final class ModConfigScreen extends ConfigScreen {
         }
         button(241, footer(), 78, label("performance.reset"), METAL, () -> {
             signals.addAll(java.util.EnumSet.allOf(Config.Signal.class));
+            waitSeconds = Integer.toString(Config.DEFAULT_WAIT);
             message(Component.empty());
         });
         button(324, footer(), 47, label("back"), METAL, this::onClose);
         button(375, footer(), 47, label("apply"), AMBER, () -> {
+            int seconds = waitSeconds.isEmpty() ? 0 : Integer.parseInt(waitSeconds);
+            if (seconds < Config.MIN_WAIT || seconds > Config.MAX_WAIT) {
+                message(Component.translatable("skyrail_on_call.config_screen.performance.invalid",
+                    waitTitle, Config.MIN_WAIT, Config.MAX_WAIT));
+                return;
+            }
             var draft = signals.clone();
-            saveCommon(() -> Config.saveSignals(draft));
+            saveCommon(() -> Config.saveSignals(draft, seconds));
         });
     }
 
@@ -743,9 +774,10 @@ public final class ModConfigScreen extends ConfigScreen {
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
         mx = designX(mx);
         my = designY(my);
-        if (vertical != 0 && page == Page.COMPATIBILITY && !signalSettings
+        if (vertical != 0 && page == Page.COMPATIBILITY
             && mx >= left && mx < right && my >= 72 && my < 240) {
-            compatibilityScrolled = vertical < 0;
+            if (signalSettings) signalsScrolled = vertical < 0;
+            else compatibilityScrolled = vertical < 0;
             redraw();
             return true;
         }

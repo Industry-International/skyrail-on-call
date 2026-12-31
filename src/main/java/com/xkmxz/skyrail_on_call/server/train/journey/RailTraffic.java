@@ -38,7 +38,12 @@ public final class RailTraffic {
         final Set<Train> singleTrack = new HashSet<>();
         Train candidate;
         Train oncoming;
+        Train deferredPeer;
+        long nextDetour;
         Train blocker;
+        Train cycleBlocker;
+        long blockedSince;
+        boolean signalDependency;
         Vec3 obstruction;
         long since;
         long lastCheck;
@@ -55,11 +60,21 @@ public final class RailTraffic {
             lastCheck = tick;
             if (blocker != other) {
                 since = tick;
-                attempts = 0;
-                retryAt = 0;
             }
             blocker = other;
             obstruction = point;
+        }
+
+        void updateDependency(Train train) {
+            boolean signal = SignalControl.deferPassing(train);
+            Train next = signal ? SignalControl.signalBlocker(train) : blocker;
+            if (next != cycleBlocker || signalDependency != signal) {
+                blockedSince = tick;
+                retryAt = 0;
+                attempts = 0;
+            }
+            cycleBlocker = next;
+            signalDependency = signal;
         }
     }
 
@@ -82,6 +97,7 @@ public final class RailTraffic {
             state.checkedDetours.remove(train);
             state.singleTrack.remove(train);
             if (state.oncoming == train) state.oncoming = null;
+            if (state.deferredPeer == train) state.deferredPeer = null;
         }
     }
 
@@ -186,6 +202,7 @@ public final class RailTraffic {
             }
             var state = dispatches.get(train);
             if (tick - state.lastCheck > 1) state.update(null, null);
+            state.updateDependency(train);
             if (tick % 20 == 0) state.loaded = TemporaryTrains.hasPassengers(train);
         }
         tick++;
@@ -203,18 +220,34 @@ public final class RailTraffic {
             var other = routes.get(peer);
             if (other == null || route.destination == null || other.destination == null
                 || train.graph != peer.graph || NavigationTrips.passingPair(NavigationTrips.activeTrip(train), peer)
-                || SignalControl.deferPassing(train) || SignalControl.deferPassing(peer)
-                || !state.checkedDetours.add(peer)) continue;
-            dispatches.get(peer).checkedDetours.add(train);
+                || state.checkedDetours.contains(peer)) continue;
+            boolean trainWaiting = SignalControl.deferPassing(train);
+            boolean peerWaiting = SignalControl.deferPassing(peer);
+            if (trainWaiting && peerWaiting) continue;
+            boolean waiting = trainWaiting || peerWaiting;
+            if (waiting) {
+                var moving = trainWaiting ? dispatches.get(peer) : state;
+                var stopped = trainWaiting ? train : peer;
+                if (moving.deferredPeer == stopped && tick < moving.nextDetour) continue;
+                moving.deferredPeer = stopped;
+                moving.nextDetour = tick + 100;
+            } else {
+                state.checkedDetours.add(peer);
+                dispatches.get(peer).checkedDetours.add(train);
+            }
             var blocked = meetingPoint(route, progress(train, route), other, progress(peer, other));
             if (blocked == null) continue;
             boolean yield = PRIORITY.compare(train, peer) > 0;
-            if (NavigationTrips.reroute(yield ? train : peer, blocked)
-                || NavigationTrips.reroute(yield ? peer : train, blocked)) return;
+            if (tryDetour(yield ? train : peer, blocked) || tryDetour(yield ? peer : train, blocked)) return;
+            if (waiting) continue;
             // Both approaches belong to the same uninterrupted single-track section.
             state.singleTrack.add(peer);
             dispatches.get(peer).singleTrack.add(train);
         }
+    }
+
+    private static boolean tryDetour(Train train, Vec3 blocked) {
+        return !SignalControl.deferPassing(train) && NavigationTrips.reroute(train, blocked, false);
     }
 
     private static Vec3 meetingPoint(Route route, double start, Route other, double peerStart) {
@@ -259,15 +292,15 @@ public final class RailTraffic {
         for (var start : List.copyOf(dispatches.keySet())) {
             var chain = new ArrayList<Train>();
             Train train = start;
-            while (waiting(train) && seen.add(train)) {
+            while (dispatches.containsKey(train) && seen.add(train)) {
                 var state = dispatches.get(train);
-                if (SignalControl.deferPassing(train) || tick - state.since < 100
+                if (state.cycleBlocker == null || tick - state.blockedSince < 100
                     || tick < state.retryAt || Math.abs(train.speed) > 0.01) {
                     train = null;
                     break;
                 }
                 chain.add(train);
-                train = state.blocker;
+                train = state.cycleBlocker;
             }
             int begin = chain.indexOf(train);
             if (begin < 0) continue;
@@ -280,14 +313,22 @@ public final class RailTraffic {
             boolean changed = false;
             for (var member : cycle) {
                 var state = dispatches.get(member);
-                if (state.obstruction != null && NavigationTrips.reroute(member, state.obstruction)) {
+                Vec3 obstruction = state.obstruction;
+                if (state.signalDependency) {
+                    var peer = state.cycleBlocker;
+                    if (peer.graph == null || peer.carriages.isEmpty()) continue;
+                    var front = CallJourney.front(peer, peer.navigation.destinationBehindTrain ? -1 : 1);
+                    if (front.edge == null) continue;
+                    obstruction = front.getPosition(peer.graph);
+                }
+                if (obstruction != null && NavigationTrips.reroute(member, obstruction, state.signalDependency)) {
                     changed = true;
                     break;
                 }
             }
             if (!changed && cycle.size() == 2) {
                 for (var member : cycle) {
-                    if (PassingMove.begin(member, dispatches.get(member).blocker)) break;
+                    if (PassingMove.begin(member, dispatches.get(member).cycleBlocker)) break;
                 }
             }
         }

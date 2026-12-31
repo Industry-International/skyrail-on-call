@@ -45,7 +45,21 @@ public final class Config {
         }
     }
 
-    public static void saveSignals(java.util.Set<Signal> enabled) {
+    public static final String WAIT_KEY = "skyrail_on_call.configuration.signals.maxWaitSeconds";
+    public static final int DEFAULT_WAIT = 300, MIN_WAIT = 30, MAX_WAIT = 1800;
+    private static final ModConfigSpec.IntValue MAX_WAIT_SECONDS;
+
+    public static int maxWaitSeconds() {
+        return MAX_WAIT_SECONDS.get();
+    }
+
+    public static int maxWaitTicks() {
+        return maxWaitSeconds() * 20;
+    }
+
+    public static void saveSignals(java.util.Set<Signal> enabled, int seconds) {
+        if (seconds < MIN_WAIT || seconds > MAX_WAIT) throw new IllegalArgumentException(WAIT_KEY);
+        MAX_WAIT_SECONDS.set(seconds);
         for (Signal option : Signal.values()) option.value.set(enabled.contains(option));
         SPEC.save();
     }
@@ -146,6 +160,8 @@ public final class Config {
                 .comment(BundledLanguages.comments(option.translation + ".tooltip"))
                 .define(option.key, true);
         }
+        MAX_WAIT_SECONDS = builder.translation(WAIT_KEY).comment(BundledLanguages.comments(WAIT_KEY + ".comment"))
+            .defineInRange("maxWaitSeconds", DEFAULT_WAIT, MIN_WAIT, MAX_WAIT);
         builder.pop();
         SPEC = builder.build();
     }

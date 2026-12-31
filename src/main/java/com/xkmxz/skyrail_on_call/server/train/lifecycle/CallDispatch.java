@@ -10,6 +10,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.EdgePointType;
 import com.simibubi.create.content.trains.graph.TrackGraph;
+import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.config.Config.Signal;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
@@ -56,8 +57,15 @@ final class CallDispatch {
     private record Candidate(TravellingPoint start, int arrivalSide, int distance, Set<ChunkPos> approach) {}
 
     // Keep the original order even when an approach becomes blocked during preparation.
+    // 同一次叫车的候选重试、进站或空车接客共用累计等待时间。
+    private static final class SignalWait {
+        int ticks;
+        boolean waiting;
+    }
+
     private record Call(ServerLevel level, UUID caller, GlobalPos station, BlockPos stop,
-                        List<TrainTemplate> formation, TrainSeries series, int side, Station reuseTarget, StationBindings.Link link) {
+                        List<TrainTemplate> formation, TrainSeries series, int side, Station reuseTarget, StationBindings.Link link,
+                        SignalWait signalWait) {
         boolean matches(GlobalPos sign, UUID player) {
             return station.equals(sign) && caller.equals(player);
         }
@@ -112,7 +120,7 @@ final class CallDispatch {
             call.caller.equals(id) && call.sharesStop(station, stop))) return "already_called";
         if (QUEUE.size() >= 64) return "call_busy";
         var call = new Call(level, id, station, stop, formation, series, arrivalSide, reuseTarget,
-            StationBindings.get(level).at(station.pos()));
+            StationBindings.get(level).at(station.pos()), new SignalWait());
         String status = promote(call);
         if ("call_queued".equals(status) || "preparing_call".equals(status)) QUEUE.add(call);
         return status;
@@ -139,7 +147,7 @@ final class CallDispatch {
                 if (existing != null && existing != match.train()
                     || stopOccupied(call.level, call.stop, point, match.train())
                     || !RailTraffic.clearStop(call.level, List.of(point), match.train())) return "call_queued";
-                if (NavigationTrips.collect(call.level, call.caller, call.station, call.stop, anchor, match)) {
+                if (NavigationTrips.collect(call.level, call.caller, call.station, call.stop, anchor, match, call.signalWait.ticks)) {
                     return match.approach().alreadyThere() ? "called" : "approaching";
                 }
             }
@@ -248,6 +256,14 @@ final class CallDispatch {
     }
 
     static void tick(long now) {
+        for (var iterator = QUEUE.iterator(); iterator.hasNext();) {
+            var call = iterator.next();
+            if (!call.signalWait.waiting || ++call.signalWait.ticks < Config.maxWaitTicks()) continue;
+            iterator.remove();
+            var request = PENDING.get(call.station);
+            if (request != null && request.call == call) PENDING.remove(call.station).tickets.close();
+            NavigationTrips.signalTimeout(call.level.getServer(), call.caller, call.station);
+        }
         var pending = PENDING.values().iterator();
         while (pending.hasNext()) {
             Request request = pending.next();
@@ -275,6 +291,7 @@ final class CallDispatch {
                 continue;
             }
             String status;
+            call.signalWait.waiting = false;
             try {
                 status = promote(call);
             } catch (RuntimeException error) {
@@ -354,6 +371,8 @@ final class CallDispatch {
         private final Call call;
         private boolean retry;
         private boolean traffic;
+        private boolean signalBlocked;
+        private boolean invalidSignal;
 
         Request(Call call, TrainPlacement.TrackAnchor anchor, List<Candidate> candidates,
                 List<TrainTemplate> formation, TrainSeries series) {
@@ -428,6 +447,7 @@ final class CallDispatch {
                     candidateDeadline = now + CANDIDATE_LOAD_TIMEOUT;
                 }
                 if (!tickets.ready(chunks)) {
+                    call.signalWait.waiting = false;
                     if (now >= nextLoadedCandidateCheck || now >= loadDeadline) {
                         nextLoadedCandidateCheck = now + CANDIDATE_LOAD_TIMEOUT;
                         alternatives = candidates.iterator();
@@ -454,12 +474,15 @@ final class CallDispatch {
                 String status = TemporaryTrains.checkPlacement(level, placement, TemporaryTrains.probe(player, placement));
                 if ("obstructed".equals(status) && !RailTraffic.canSpawn(level, placement.route())) traffic = true;
                 if ("called".equals(status) && clearApproach(candidate)) {
+                    call.signalWait.waiting = false;
+                    signalBlocked = false;
                     preparing = TrainPreparation.queue(level, player,
                         () -> PENDING.get(station) == this && active(player),
                         formation, () -> clearApproach(candidate)
                             ? TrainPlacement.resolve(level, graph, candidate.start(), formation, layout) : null,
                         station, () -> new JourneyState(stop, axis, 1, level.getServer().overworld().getGameTime(),
-                            candidate.arrivalSide(), call.link == null ? null : call.link.id()), series, this::complete);
+                            candidate.arrivalSide(), call.link == null ? null : call.link.id(),
+                            call.signalWait.ticks), series, this::complete);
                     if (!preparing) {
                         retry = true;
                         return true;
@@ -478,7 +501,9 @@ final class CallDispatch {
                 candidates.add(firstSlowCandidate);
                 return false;
             }
-            if (traffic) retry = true;
+            call.signalWait.waiting = signalBlocked;
+            if (traffic || signalBlocked) retry = true;
+            else if (invalidSignal) notifyCaller("invalid_signal_route");
             else notifyCaller(obstructed ? "obstructed" : "no_approach");
             return true;
         }
@@ -490,9 +515,18 @@ final class CallDispatch {
                 double rear = Math.min(layout.min(), layout.offsets().getLast() - tail.bogeySpacing()
                     - tail.trailing().halfSpacing());
                 var start = TrainPlacement.copy(candidate.start());
-                if (!TrainPlacement.walk(graph, start, rear, null) || !SignalControl.canSpawn(graph, start)
-                    || !CallJourney.clearSignals(graph, start, -rear)) {
-                    traffic = true;
+                if (!TrainPlacement.walk(graph, start, rear, null)) return false;
+                // 绑定站台以首轮为到站点，普通叫车牌以首转向架中心为到站点。
+                double wheel = formation.getFirst().leading().halfSpacing();
+                double target = candidate.distance() + (call.link == null ? wheel : 0);
+                double end = Math.max(Math.max(layout.max(), wheel), target);
+                var passage = CallJourney.checkApproach(graph, start, end - rear);
+                if (passage != SignalControl.Passage.CLEAR) {
+                    if (passage == SignalControl.Passage.WAIT) {
+                        signalBlocked = true;
+                        call.signalWait.waiting = !preparing;
+                    }
+                    invalidSignal |= passage == SignalControl.Passage.INVALID;
                     return false;
                 }
             }
@@ -500,20 +534,8 @@ final class CallDispatch {
             var path = new ArrayList<Vec3>();
             path.add(point.getPosition(graph));
             for (int i = 0; i < candidate.distance(); i++) {
-                if (checkSignals) {
-                    if (!CallJourney.clearSignals(graph, point, 1)) {
-                        traffic = true;
-                        return false;
-                    }
-                } else if (!CallJourney.followTrack(graph, point, 1)) return false;
+                if (!CallJourney.followTrack(graph, point, 1)) return false;
                 path.add(point.getPosition(graph));
-            }
-            // 绑定站台以首轮为到站点，普通叫车牌以首转向架中心为到站点。
-            double wheel = formation.getFirst().leading().halfSpacing();
-            double extra = Math.max(Math.max(layout.max(), wheel) - candidate.distance(), call.link == null ? wheel : 0);
-            if (checkSignals && extra > 0 && !CallJourney.clearSignals(graph, point, extra)) {
-                traffic = true;
-                return false;
             }
             boolean clear = RailTraffic.canSpawn(level, path);
             traffic |= !clear;
