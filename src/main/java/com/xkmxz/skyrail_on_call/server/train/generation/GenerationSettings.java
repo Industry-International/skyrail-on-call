@@ -3,11 +3,15 @@ package com.xkmxz.skyrail_on_call.server.train.generation;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.TrainGeneration;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload;
+import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Change;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Entry;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Kind;
+import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Patch;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Request;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Result;
+import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Saved;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.State;
+import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Submission;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries.CarriageRange;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.nio.charset.StandardCharsets;
@@ -17,26 +21,49 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 public final class GenerationSettings {
-    public static State handle(Request request, String locale) {
+    public static CustomPacketPayload handle(Submission request, String locale) {
         var current = Config.generation();
         var entries = catalog(current, locale);
         if (entries.size() > GenerationPayload.MAX_ROWS || tooLarge(entries)) {
             return new State(request.token(), Result.TOO_LARGE);
         }
         UUID revision = revision(current, entries);
-        if (!request.saving()) return new State(request.token(), Result.READY, revision, entries);
-        if (!revision.equals(request.revision()) || request.weights().length != entries.size()) {
-            return new State(request.token(), Result.CONFLICT);
+        if (request instanceof Request full && !full.saving()) {
+            return new State(request.token(), Result.READY, revision, entries);
+        }
+        if (!revision.equals(request.revision())) {
+            return request instanceof Patch ? new State(request.token(), Result.CONFLICT, revision, entries)
+                : new State(request.token(), Result.CONFLICT);
         }
 
-        // 仅按服务端目录顺序接收权重，缺失依赖和暂时移除的模板保留原配置。
+        List<Change> changes;
+        if (request instanceof Request full) {
+            if (full.weights().length != entries.size()) return new State(request.token(), Result.CONFLICT);
+            changes = new ArrayList<>();
+            for (int i = 0; i < entries.size(); i++) {
+                if (full.weights()[i] != entries.get(i).weight()) changes.add(new Change(i, full.weights()[i]));
+            }
+        } else {
+            changes = ((Patch) request).changes();
+        }
+
+        // 所有改动先写入副本，任一行无效时整批放弃。
         var packs = new LinkedHashMap<>(current.packs());
         var groups = new LinkedHashMap<>(current.groups());
-        for (int i = 0; i < entries.size(); i++) {
+        var applied = new ArrayList<Change>();
+        int previous = -1;
+        for (var change : changes) {
+            int i = change.index();
+            if (i <= previous || i >= entries.size()) return new State(request.token(), Result.FAILED);
+            previous = i;
             var entry = entries.get(i);
-            int weight = request.weights()[i];
+            int weight = change.weight();
+            if (entry.kind() == Kind.MISSING || entry.kind() == Kind.GROUP && weight == 0) {
+                return new State(request.token(), Result.FAILED);
+            }
             if (weight == entry.weight()) continue;
             if (entry.kind() == Kind.PACK && weight == 0) {
                 packs.remove(entry.id());
@@ -47,16 +74,25 @@ public final class GenerationSettings {
             } else {
                 return new State(request.token(), Result.FAILED);
             }
-            entries.set(i, new Entry(entry.kind(), entry.id(), entry.name(), weight, entry.carriages(), entry.dependencies()));
+            entries.set(i, entry.withWeight(weight));
+            applied.add(change);
         }
         var updated = new TrainGeneration(packs, groups);
+        UUID next = revision(updated, entries);
         if (!updated.equals(current)) Config.saveGeneration(updated);
-        return new State(request.token(), Result.SAVED, revision(updated, entries), entries);
+        if (request instanceof Patch) return new Saved(new Patch(request.token(), next, applied));
+        return new State(request.token(), Result.SAVED, next, entries);
     }
 
     private static UUID revision(TrainGeneration settings, List<Entry> entries) {
         var version = new StringBuilder(settings.toString());
-        for (var entry : entries) version.append('|').append(entry.kind()).append(':').append(entry.id());
+        // 增量回执复用客户端目录，名称、编组或依赖变化也需要刷新。
+        for (var entry : entries) {
+            version.append('|').append(entry.kind()).append(':').append(entry.id());
+            version.append(':').append(entry.name().length()).append(':').append(entry.name());
+            version.append(':').append(entry.carriages()).append(':').append(entry.dependencies().length())
+                .append(':').append(entry.dependencies());
+        }
         return UUID.nameUUIDFromBytes(version.toString().getBytes(StandardCharsets.UTF_8));
     }
 

@@ -31,7 +31,7 @@ public final class ClientConfig {
     }
 
     public ClientConfig(ModContainer container) {
-        GenerationPayload.setClientHandler(ModConfigScreen::receiveGeneration);
+        GenerationPayload.setClientHandler(ModConfigScreen::receiveGeneration, ModConfigScreen::receiveGenerationSaved);
         MonitorPayload.setClientHandler(PerformanceScreen::receive);
         TrafficPayload.setClientHandler(PerformanceScreen::receiveTraffic);
         container.registerConfig(ModConfig.Type.CLIENT, SPEC, Skyrail_on_call.ID + "/client.toml");

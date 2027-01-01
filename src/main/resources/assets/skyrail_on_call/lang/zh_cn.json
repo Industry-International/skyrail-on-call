@@ -772,6 +772,7 @@
   "skyrail_on_call.config_screen.remote_saving": "正在保存到服务器…",
   "skyrail_on_call.config_screen.remote_saved": "已保存到服务器，后续生成生效。",
   "skyrail_on_call.config_screen.remote_denied": "需要 2 级或以上权限才能查看和修改。",
+  "skyrail_on_call.config_screen.remote_reloaded": "配置冲突，已加载服务器最新值。请重新编辑并确认。",
   "skyrail_on_call.config_screen.remote_conflict": "服务器配置已变更。请刷新后重新编辑。",
   "skyrail_on_call.config_screen.remote_large": "目录过大，请在服务端编辑 common.toml。",
   "skyrail_on_call.config_screen.remote_failed": "操作失败，请刷新或查看服务端日志。",

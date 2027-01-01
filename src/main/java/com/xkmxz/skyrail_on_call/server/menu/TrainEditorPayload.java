@@ -60,12 +60,33 @@ public final class TrainEditorPayload {
         }
     }
 
+    public record Ack(int menu, int sequence) implements CustomPacketPayload {
+        static final Type<Ack> TYPE = new Type<>(
+            ResourceLocation.fromNamespaceAndPath(Skyrail_on_call.ID, "train_editor_ack"));
+        private static final StreamCodec<RegistryFriendlyByteBuf, Ack> CODEC = StreamCodec.of(
+            (buffer, ack) -> {
+                buffer.writeVarInt(ack.menu);
+                buffer.writeVarInt(ack.sequence);
+            },
+            buffer -> new Ack(buffer.readVarInt(), buffer.readVarInt()));
+
+        @Override
+        public @Nonnull Type<Ack> type() {
+            return TYPE;
+        }
+    }
+
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
         registrar.playToServer(Action.TYPE, Channel.EDIT_ACTION.measure(Action.CODEC), (packet, context) -> {
             if (context.player() instanceof ServerPlayer player
                 && player.containerMenu instanceof TrainEditorMenu menu && menu.containerId == packet.menu) {
                 menu.act(player, packet);
+            }
+        });
+        registrar.optional().playToClient(Ack.TYPE, Channel.EDIT_REPLY.measure(Ack.CODEC), (packet, context) -> {
+            if (context.player().containerMenu instanceof TrainEditorMenu menu && menu.containerId == packet.menu) {
+                menu.acknowledge(packet.sequence);
             }
         });
         registrar.playToClient(State.TYPE, Channel.EDIT_STATE.measure(State.CODEC,

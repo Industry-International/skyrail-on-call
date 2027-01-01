@@ -772,6 +772,7 @@
   "skyrail_on_call.config_screen.remote_saving": "Saving to server…",
   "skyrail_on_call.config_screen.remote_saved": "Saved on server for future trains.",
   "skyrail_on_call.config_screen.remote_denied": "Permission level 2 or higher required.",
+  "skyrail_on_call.config_screen.remote_reloaded": "Conflict. Latest settings loaded. Review and reapply your edits.",
   "skyrail_on_call.config_screen.remote_conflict": "Server settings changed. Refresh and edit again.",
   "skyrail_on_call.config_screen.remote_large": "Catalog too large. Edit common.toml on the server.",
   "skyrail_on_call.config_screen.remote_failed": "Request failed. Refresh or check the server log.",

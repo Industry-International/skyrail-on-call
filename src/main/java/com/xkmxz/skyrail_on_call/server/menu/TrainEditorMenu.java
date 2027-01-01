@@ -64,6 +64,10 @@ public final class TrainEditorMenu extends AbstractContainerMenu {
         return replies;
     }
 
+    void acknowledge(int sequence) {
+        if (editor == null && sequence == replies + 1) replies = sequence;
+    }
+
     void receive(CompoundTag data, boolean reply) {
         if (editor != null) return;
         snapshot = data;
@@ -129,10 +133,17 @@ public final class TrainEditorMenu extends AbstractContainerMenu {
             if (feedback.position() != null) next.putLong("Blocked", feedback.position().asLong());
             next.putInt("BlockedCarriage", feedback.carriage());
         }
-        if (reply || !next.equals(snapshot)) {
-            snapshot = next;
-            PacketDistributor.sendToPlayer(player, new TrainEditorPayload.State(containerId, reply, next));
+        // 完整回执和轻量回执共用菜单内的计数，周期同步不占用序号。
+        if (reply) replies++;
+        if (next.equals(snapshot)) {
+            if (!reply) return;
+            if (player.connection.hasChannel(TrainEditorPayload.Ack.TYPE)) {
+                PacketDistributor.sendToPlayer(player, new TrainEditorPayload.Ack(containerId, replies));
+                return;
+            }
         }
+        snapshot = next;
+        PacketDistributor.sendToPlayer(player, new TrainEditorPayload.State(containerId, reply, next));
     }
 
     private static CompoundTag snapshot(ServerPlayer player, TrainEditorEntity editor) {

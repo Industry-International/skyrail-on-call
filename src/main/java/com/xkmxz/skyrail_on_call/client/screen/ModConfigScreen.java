@@ -6,6 +6,7 @@ import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.client.config.ClientConfig;
 import com.xkmxz.skyrail_on_call.config.TrainGeneration;
+import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Patch;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Result;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.State;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries.CarriageRange;
@@ -95,6 +96,11 @@ public final class ModConfigScreen extends ConfigScreen {
         this.parent = parent;
     }
 
+    public static void receiveGenerationSaved(Patch patch) {
+        if (Minecraft.getInstance().screen instanceof ModConfigScreen screen && screen.remote != null
+            && screen.remote.receiveSaved(patch) && screen.page == Page.GENERATION) screen.redraw();
+    }
+
     @SuppressWarnings("resource")
     public static void receiveGeneration(State state) {
         var client = Minecraft.getInstance();
@@ -104,7 +110,9 @@ public final class ModConfigScreen extends ConfigScreen {
             client.setScreen(screen);
         } else if (client.screen instanceof ModConfigScreen screen && screen.remote != null
             && screen.remote.receive(state, screen.packs, screen.groups)) {
-            if (state.result() == Result.READY) screen.inactivePackWeights.clear();
+            if (state.result() == Result.READY || state.refreshedAfterConflict()) {
+                screen.inactivePackWeights.clear();
+            }
             if (screen.page == Page.GENERATION) screen.redraw();
         }
     }
