@@ -96,6 +96,10 @@ public final class NetworkTraffic {
     private final Bucket[] ring = new Bucket[WINDOW + 1];
     // 弱键按实例匹配，避免把同一辆车的其他 Create 同步计入云轨广播。
     private final Map<CustomPacketPayload, Channel> broadcasts = new MapMaker().weakKeys().makeMap();
+    // 所有查看者共享同一秒的只读快照，按需创建，关闭统计时作废全部游标。
+    public record Frame(long cursor, long second, Snapshot snapshot) {}
+    private final Frame[] frames = new Frame[WINDOW];
+    private long cursor;
     private volatile boolean enabled;
 
     void track(CustomPacketPayload packet) {
@@ -126,6 +130,7 @@ public final class NetworkTraffic {
             enabled = active;
             if (!active) {
                 broadcasts.clear();
+                Arrays.fill(frames, null);
                 for (Bucket bucket : ring) bucket.reset(Long.MIN_VALUE);
             }
         }
@@ -155,9 +160,35 @@ public final class NetworkTraffic {
         LOGGER.debug("Create broadcast tick={} event={} train={} players={}", tick, event, train, players);
     }
 
+    @javax.annotation.Nullable
+    public synchronized Frame frame(long requested) {
+        if (!enabled) return null;
+        Frame frame = frames[Math.floorMod(requested, WINDOW)];
+        return frame != null && frame.cursor == requested ? frame : null;
+    }
+
+    @javax.annotation.Nullable
+    public synchronized Frame latest() {
+        if (!enabled) return null;
+        long now = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime());
+        Frame latest = frame(cursor);
+        if (latest == null || latest.second != now) {
+            latest = new Frame(++cursor, now, snapshot(true, now - WINDOW));
+            frames[Math.floorMod(cursor, WINDOW)] = latest;
+        }
+        return latest;
+    }
+
     public synchronized Snapshot snapshot(boolean includeCreate) {
         if (!enabled) return null;
-        long first = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime()) - WINDOW;
+        if (includeCreate) {
+            Frame current = latest();
+            return current == null ? null : current.snapshot();
+        }
+        return snapshot(false, TimeUnit.NANOSECONDS.toSeconds(System.nanoTime()) - WINDOW);
+    }
+
+    private Snapshot snapshot(boolean includeCreate, long first) {
         var result = new Snapshot(0, 0, includeCreate ? CHANNELS.length : LEGACY_CHANNELS);
         long events = 0;
         long recipients = 0;

@@ -9,6 +9,7 @@ import com.xkmxz.skyrail_on_call.config.TrainGeneration;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Patch;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Result;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.State;
+import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Weights;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries.CarriageRange;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import com.mojang.logging.LogUtils;
@@ -94,6 +95,13 @@ public final class ModConfigScreen extends ConfigScreen {
     public ModConfigScreen(Screen parent) {
         super(label("title"));
         this.parent = parent;
+    }
+
+    public static void receiveGenerationWeights(Weights packet) {
+        if (Minecraft.getInstance().screen instanceof ModConfigScreen screen && screen.remote != null) {
+            State state = screen.remote.restore(packet);
+            if (state != null) receiveGeneration(state);
+        }
     }
 
     public static void receiveGenerationSaved(Patch patch) {

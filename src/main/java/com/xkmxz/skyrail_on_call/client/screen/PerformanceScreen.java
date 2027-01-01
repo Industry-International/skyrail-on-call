@@ -7,6 +7,7 @@ import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Resume;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Resumed;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.State;
 import com.xkmxz.skyrail_on_call.server.train.network.TrafficPayload;
+import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Snapshot;
 import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.Sample;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
 import java.time.Instant;
@@ -52,6 +53,9 @@ public final class PerformanceScreen extends ConfigScreen {
     private String networkMessage;
     private boolean network;
     private boolean supportsNetwork;
+    private boolean supportsPoll;
+    private long trafficCursor;
+    private Snapshot trafficSnapshot;
     private NetworkPanel panel;
     private List<Component> networkTooltip = List.of();
     private Sample[] columns;
@@ -80,16 +84,34 @@ public final class PerformanceScreen extends ConfigScreen {
         }
     }
 
+    public static void receiveUpdate(TrafficPayload.Update packet) {
+        if (!(Minecraft.getInstance().screen instanceof PerformanceScreen screen) || !screen.network
+            || packet.token() == 0 || packet.token() != screen.pending) return;
+        if (packet.base() != 0 && (packet.base() != screen.trafficCursor || screen.trafficSnapshot == null)) {
+            screen.trafficCursor = 0;
+            screen.pending = 0;
+            screen.nextRequest = 0;
+            return;
+        }
+        screen.acceptTraffic(new TrafficPayload.State(packet.token(), true, packet.merge(screen.trafficSnapshot)), packet.cursor());
+    }
+
     public static void receiveTraffic(TrafficPayload.State packet) {
         var client = Minecraft.getInstance();
         if (client.screen instanceof PerformanceScreen screen && screen.network
             && packet.token() != 0 && packet.token() == screen.pending) {
-            screen.pending = 0;
-            screen.timedOut = false;
-            screen.panel = packet.snapshot() == null ? null : new NetworkPanel(packet.snapshot(), client.hasSingleplayerServer());
-            screen.networkMessage = packet.allowed() ? "network_disabled" : "denied";
-            screen.nextRequest = packet.allowed() ? Util.getMillis() + 1000 : Long.MAX_VALUE;
+            screen.acceptTraffic(packet, 0);
         }
+    }
+
+    private void acceptTraffic(TrafficPayload.State packet, long cursor) {
+        pending = 0;
+        timedOut = false;
+        trafficCursor = cursor;
+        trafficSnapshot = packet.snapshot();
+        panel = trafficSnapshot == null ? null : new NetworkPanel(trafficSnapshot, Minecraft.getInstance().hasSingleplayerServer());
+        networkMessage = packet.allowed() ? "network_disabled" : "denied";
+        nextRequest = packet.allowed() ? Util.getMillis() + 1000 : Long.MAX_VALUE;
     }
 
     private void toggleNetwork() {
@@ -153,7 +175,8 @@ public final class PerformanceScreen extends ConfigScreen {
         earliestRequest = now + 550;
         nextRequest = now + 6000;
         if (network) {
-            PacketDistributor.sendToServer(new TrafficPayload.Request(pending));
+            if (supportsPoll) PacketDistributor.sendToServer(new TrafficPayload.Poll(pending, trafficCursor));
+            else PacketDistributor.sendToServer(new TrafficPayload.Request(pending));
         } else if (cached != null && supportsResume) {
             PacketDistributor.sendToServer(new Resume(pending, cached.world(), cached.now(), cached.seconds(),
                 cached.mask(), cached.samples().getLast().time()));
@@ -182,6 +205,8 @@ public final class PerformanceScreen extends ConfigScreen {
         supportsResume = connection != null && connection.hasChannel(Resume.TYPE) && connection.hasChannel(Resumed.TYPE);
         supportsNetwork = connection != null && connection.hasChannel(TrafficPayload.Request.TYPE)
             && connection.hasChannel(TrafficPayload.State.TYPE);
+        supportsPoll = connection != null && connection.hasChannel(TrafficPayload.Poll.TYPE)
+            && connection.hasChannel(TrafficPayload.Update.TYPE);
         if (selected == TOTAL && supportsNetwork) {
             control(426, 8, 138, 40, label(network ? "overview" : "network"), this::toggleNetwork);
         }
@@ -278,6 +303,8 @@ public final class PerformanceScreen extends ConfigScreen {
         g.fill(0, 0, 860, 520, 0xff181e23);
         g.fill(0, 0, 860, home ? 58 : 64, 0xff303a40);
         drawText(g, font, network ? label("network") : title, 24, home ? 16 : 19, 392, AMBER, 2.3f, true);
+        supportsPoll = connection != null && connection.hasChannel(TrafficPayload.Poll.TYPE)
+            && connection.hasChannel(TrafficPayload.Update.TYPE);
         if (selected == TOTAL && supportsNetwork) {
             caption(g, label(network ? "overview" : "network"), 440, 20, 120, TEAL);
         }

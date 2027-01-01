@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
 import com.xkmxz.skyrail_on_call.server.train.generation.GenerationSettings;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -29,7 +30,19 @@ public final class GenerationPayload {
 
     public record Change(int index, int weight) {}
 
-    public sealed interface Submission extends CustomPacketPayload permits Request, Patch {
+    // 目录指纹不含权重。行号、语言、编组或依赖变化时必须重新接收目录。
+    public static UUID layout(List<Entry> entries) {
+        var key = new StringBuilder();
+        for (Entry entry : entries) {
+            key.append(entry.kind()).append(':').append(entry.id().length()).append(':').append(entry.id())
+                .append(':').append(entry.name().length()).append(':').append(entry.name())
+                .append(':').append(entry.carriages()).append(':').append(entry.dependencies().length())
+                .append(':').append(entry.dependencies());
+        }
+        return UUID.nameUUIDFromBytes(key.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    public sealed interface Submission extends CustomPacketPayload permits Request, Patch, Conditional {
         long token();
         UUID revision();
     }
@@ -39,6 +52,7 @@ public final class GenerationPayload {
     private static final UUID EMPTY = new UUID(0, 0);
     private static Consumer<State> receiver = state -> {};
     private static Consumer<Patch> savedReceiver = patch -> {};
+    private static Consumer<Weights> weightsReceiver = packet -> {};
 
     public record Request(long token, UUID revision, int[] weights) implements Submission {
         private static final Type<Request> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
@@ -112,6 +126,43 @@ public final class GenerationPayload {
         }
     }
 
+    public record Conditional(UUID layout, boolean saving, Patch patch) implements Submission {
+        public static final Type<Conditional> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+            Skyrail_on_call.ID, "generation_conditional"));
+        private static final StreamCodec<FriendlyByteBuf, Conditional> CODEC = StreamCodec.of(
+            (buf, value) -> {
+                buf.writeUUID(value.layout);
+                buf.writeBoolean(value.saving);
+                value.patch.write(buf);
+            }, buf -> new Conditional(buf.readUUID(), buf.readBoolean(), Patch.read(buf)));
+
+        @Override public long token() { return patch.token(); }
+        @Override public UUID revision() { return patch.revision(); }
+        @Override public @Nonnull Type<Conditional> type() { return TYPE; }
+    }
+
+    public record Weights(long token, boolean conflict, UUID revision, int[] values) implements CustomPacketPayload {
+        public static final Type<Weights> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+            Skyrail_on_call.ID, "generation_weights"));
+        private static final StreamCodec<FriendlyByteBuf, Weights> CODEC = StreamCodec.of(
+            (buf, packet) -> {
+                buf.writeLong(packet.token);
+                buf.writeBoolean(packet.conflict);
+                buf.writeUUID(packet.revision);
+                buf.writeVarInt(packet.values.length);
+                for (int weight : packet.values) buf.writeMedium(weight);
+            }, buf -> {
+                long token = buf.readLong();
+                boolean conflict = buf.readBoolean();
+                UUID revision = buf.readUUID();
+                int[] values = new int[rowCount(buf)];
+                for (int i = 0; i < values.length; i++) values[i] = buf.readMedium();
+                return new Weights(token, conflict, revision, values);
+            });
+
+        @Override public @Nonnull Type<Weights> type() { return TYPE; }
+    }
+
     public record Saved(Patch patch) implements CustomPacketPayload {
         public static final Type<Saved> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
             Skyrail_on_call.ID, "generation_saved"));
@@ -177,7 +228,9 @@ public final class GenerationPayload {
         return count;
     }
 
-    public static void setClientHandler(Consumer<State> handler, Consumer<Patch> savedHandler) {
+    public static void setClientHandler(Consumer<State> handler, Consumer<Patch> savedHandler,
+                                        Consumer<Weights> weightsHandler) {
+        weightsReceiver = weightsHandler;
         receiver = handler;
         savedReceiver = savedHandler;
     }
@@ -192,6 +245,9 @@ public final class GenerationPayload {
         registrar.playToClient(State.TYPE, Channel.GENERATION_STATE.measure(State.CODEC), (state, context) -> receiver.accept(state));
         registrar.playToServer(Request.TYPE, Channel.GENERATION_REQUEST.measure(Request.CODEC), GenerationPayload::handle);
         var optional = registrar.optional();
+        optional.playToServer(Conditional.TYPE, Channel.GENERATION_REQUEST.measure(Conditional.CODEC), GenerationPayload::handle);
+        optional.playToClient(Weights.TYPE, Channel.GENERATION_STATE.measure(Weights.CODEC),
+            (packet, context) -> weightsReceiver.accept(packet));
         optional.playToServer(Patch.TYPE, Channel.GENERATION_REQUEST.measure(Patch.CODEC), GenerationPayload::handle);
         optional.playToClient(Saved.TYPE, Channel.GENERATION_STATE.measure(Saved.CODEC),
             (saved, context) -> savedReceiver.accept(saved.patch));
@@ -203,7 +259,9 @@ public final class GenerationPayload {
             context.reply(new State(request.token(), Result.DENIED));
             return;
         }
-        if (request instanceof Patch && !player.connection.hasChannel(Saved.TYPE)) {
+        if ((request instanceof Patch && !player.connection.hasChannel(Saved.TYPE))
+            || (request instanceof Conditional query && (!player.connection.hasChannel(Weights.TYPE)
+                || query.saving() && !player.connection.hasChannel(Saved.TYPE)))) {
             context.reply(new State(request.token(), Result.FAILED));
             return;
         }

@@ -87,6 +87,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private final List<NavigationButton> sourceTabs = new ArrayList<>();
     private EditBox trainSearch;
     private String trainSearchText = "";
+    private int trainSearchDelay;
     private NavigationButton refreshTrains;
     private NavigationButton spawnPreview;
     private NavigationButton previousTrain;
@@ -111,10 +112,12 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         if (trainSearch != null) {
             trainSearch.setValue("");
         }
+        trainSearchDelay = 0;
         selectSource(source);
     }
 
     private void filterTrains() {
+        trainSearchDelay = 0;
         var data = new CompoundTag();
         data.putString("Query", trainSearch == null ? "" : trainSearch.getValue());
         send(Action.FILTER_TRAINS, data);
@@ -135,6 +138,10 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     }
 
     private void pageTrains(boolean previous) {
+        if (trainSearchDelay > 0) {
+            filterTrains();
+            return;
+        }
         var data = new CompoundTag();
         data.putBoolean("Previous", previous);
         send(Action.TRAIN_PAGE, data);
@@ -279,7 +286,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
                 trainSearch.setValue(trainSearchText);
                 trainSearch.setResponder(value -> {
                     trainSearchText = value;
-                    filterTrains();
+                    trainSearchDelay = 5;
                 });
                 refreshTrains = button(316, 153, 90, 33, "refresh_trains", METAL, this::filterTrains);
                 spawnPreview = button(281, 289, 112, 30, "generation_preview", METAL, () -> {
@@ -480,6 +487,11 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     @Override
     public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (overview() && trainSearch != null && trainSearch.visible && getFocused() == trainSearch
+            && (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER)) {
+            filterTrains();
+            return true;
+        }
         if (renamePage && (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER)
             && getFocused() == rename) {
             submitName();
@@ -755,6 +767,9 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         } else if (inspecting && !state.hasUUID("Inspecting")) {
             inspecting = false;
             show(View.OVERVIEW);
+        }
+        if (overview() && trainSearchDelay > 0 && --trainSearchDelay == 0 && state.getInt("TrainSource") != 2) {
+            filterTrains();
         }
         if (selecting() && checkDelay > 0 && --checkDelay == 0 && pendingMapRequest == 0
             && (!coordinates || captureCoordinates()) && pickupCandidate != null

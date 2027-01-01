@@ -31,9 +31,10 @@ public final class ClientConfig {
     }
 
     public ClientConfig(ModContainer container) {
-        GenerationPayload.setClientHandler(ModConfigScreen::receiveGeneration, ModConfigScreen::receiveGenerationSaved);
+        GenerationPayload.setClientHandler(ModConfigScreen::receiveGeneration, ModConfigScreen::receiveGenerationSaved,
+            ModConfigScreen::receiveGenerationWeights);
         MonitorPayload.setClientHandler(PerformanceScreen::receive);
-        TrafficPayload.setClientHandler(PerformanceScreen::receiveTraffic);
+        TrafficPayload.setClientHandler(PerformanceScreen::receiveTraffic, PerformanceScreen::receiveUpdate);
         container.registerConfig(ModConfig.Type.CLIENT, SPEC, Skyrail_on_call.ID + "/client.toml");
         container.registerExtensionPoint(IConfigScreenFactory.class,
             (mod, parent) -> new ModConfigScreen(parent));

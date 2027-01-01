@@ -4,6 +4,7 @@ import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.TrainGeneration;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Change;
+import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Conditional;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Entry;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Kind;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Patch;
@@ -30,7 +31,19 @@ public final class GenerationSettings {
         if (entries.size() > GenerationPayload.MAX_ROWS || tooLarge(entries)) {
             return new State(request.token(), Result.TOO_LARGE);
         }
-        UUID revision = revision(current, entries);
+        UUID layout = GenerationPayload.layout(entries);
+        UUID revision = revision(current, layout);
+        if (request instanceof Conditional query) {
+            boolean sameVersion = revision.equals(query.revision());
+            if (!query.layout().equals(layout)) {
+                return new State(query.token(), query.saving() ? Result.CONFLICT : Result.READY, revision, entries);
+            }
+            if (!query.saving() || !sameVersion) {
+                int[] values = sameVersion ? new int[0] : entries.stream().mapToInt(Entry::weight).toArray();
+                return new GenerationPayload.Weights(query.token(), query.saving(), revision, values);
+            }
+            request = query.patch();
+        }
         if (request instanceof Request full && !full.saving()) {
             return new State(request.token(), Result.READY, revision, entries);
         }
@@ -78,22 +91,15 @@ public final class GenerationSettings {
             applied.add(change);
         }
         var updated = new TrainGeneration(packs, groups);
-        UUID next = revision(updated, entries);
+        UUID next = revision(updated, layout);
         if (!updated.equals(current)) Config.saveGeneration(updated);
         if (request instanceof Patch) return new Saved(new Patch(request.token(), next, applied));
         return new State(request.token(), Result.SAVED, next, entries);
     }
 
-    private static UUID revision(TrainGeneration settings, List<Entry> entries) {
-        var version = new StringBuilder(settings.toString());
-        // 增量回执复用客户端目录，名称、编组或依赖变化也需要刷新。
-        for (var entry : entries) {
-            version.append('|').append(entry.kind()).append(':').append(entry.id());
-            version.append(':').append(entry.name().length()).append(':').append(entry.name());
-            version.append(':').append(entry.carriages()).append(':').append(entry.dependencies().length())
-                .append(':').append(entry.dependencies());
-        }
-        return UUID.nameUUIDFromBytes(version.toString().getBytes(StandardCharsets.UTF_8));
+    private static UUID revision(TrainGeneration settings, UUID layout) {
+        // 保存只更新权重，沿用本次请求已经计算出的目录版本。
+        return UUID.nameUUIDFromBytes((settings.toString() + "|" + layout).getBytes(StandardCharsets.UTF_8));
     }
 
     private static boolean tooLarge(List<Entry> entries) {
