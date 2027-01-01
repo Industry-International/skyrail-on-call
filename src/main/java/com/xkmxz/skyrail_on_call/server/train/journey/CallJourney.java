@@ -16,6 +16,7 @@ import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainPlacement;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
+import com.xkmxz.skyrail_on_call.server.train.motion.MotionSource;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
@@ -129,7 +130,7 @@ public final class CallJourney {
                                 .translatable("skyrail_on_call.called"), true);
                         }
                     } else {
-                        cruise(train, level, journey.direction(), remaining, APPROACH_SPEED);
+                        cruise(train, level, MotionSource.NAVIGATION, journey.direction(), remaining, APPROACH_SPEED, null);
                     }
                 }
             }
@@ -140,7 +141,7 @@ public final class CallJourney {
                     mayExpire = train.speed == 0;
                 }
                 if (train.speed != 0) {
-                    MotionResolver.drive(train, Math.copySign(Math.max(0, Math.abs(train.speed) - acceleration(train)), train.speed));
+                    MotionResolver.drive(train, MotionSource.IDLE, Math.copySign(Math.max(0, Math.abs(train.speed) - acceleration(train)), train.speed));
                 }
             }
             // 兼容更新前在上车等待阶段保存的列车。
@@ -319,30 +320,28 @@ public final class CallJourney {
     }
 
     public static StopReason driveFromCab(Train train, ServerLevel level, int direction, double speedLimit) {
+        if (!MotionResolver.accepts(train, MotionSource.CRUISE)) return StopReason.NONE;
         if (train.graph == null || train.derailed || front(train, direction).edge == null) {
             MotionResolver.park(train);
             return StopReason.NO_TRACK;
         }
         if (train.speed * direction < 0) {
             double slowing = Math.max(0, Math.abs(train.speed) - acceleration(train));
-            StopReason reason = cruise(train, level, -direction, Double.POSITIVE_INFINITY, slowing);
+            StopReason reason = cruise(train, level, MotionSource.CRUISE, -direction, Double.POSITIVE_INFINITY, slowing, null);
             return reason == StopReason.NONE ? StopReason.REVERSING : reason;
         }
         double slowing = Math.abs(train.speed) - acceleration(train);
-        StopReason reason = cruise(train, level, direction, Double.POSITIVE_INFINITY, Math.max(speedLimit, slowing),
-            StationStops.of(train));
+        StopReason reason = cruise(train, level, MotionSource.CRUISE, direction, Double.POSITIVE_INFINITY,
+            Math.max(speedLimit, slowing), StationStops.of(train));
         if (train.speed != 0 && train.currentStation != null) {
             train.leaveStation();
         }
         return reason;
     }
 
-    private static StopReason cruise(Train train, ServerLevel level, int direction, double remaining, double speedLimit) {
-        return cruise(train, level, direction, remaining, speedLimit, null);
-    }
-
-    private static StopReason cruise(Train train, ServerLevel level, int direction, double remaining, double speedLimit,
-                                     @Nullable StationStops stops) {
+    private static StopReason cruise(Train train, ServerLevel level, MotionSource source, int direction,
+                                     double remaining, double speedLimit, @Nullable StationStops stops) {
+        if (!MotionResolver.accepts(train, source)) return StopReason.NONE;
         if (stops != null && front(train, direction).edge != null
             && stops.waiting(train, level, direction, front(train, direction).getPosition(train.graph))) {
             MotionResolver.park(train);
@@ -370,7 +369,7 @@ public final class CallJourney {
         double traffic = RailTraffic.speedLimit(train, direction, Math.min(nextSpeed, target), remaining, obstacles, signals);
         MotionResolver.limit(train, direction, target, ahead.reason());
         MotionResolver.limit(train, direction, traffic, StopReason.TRAIN);
-        MotionResolver.drive(train, direction * nextSpeed);
+        MotionResolver.drive(train, source, direction * nextSpeed);
         double speed = Math.abs(train.speed);
         signals.finish(speed == 0 && ahead.reason() == StopReason.SIGNAL && ahead.clearDistance() == 0
             && (signals.passage() == SignalControl.Passage.WAIT || Double.isInfinite(remaining)), available);

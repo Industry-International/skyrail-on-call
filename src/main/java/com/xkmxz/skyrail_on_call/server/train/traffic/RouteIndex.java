@@ -5,6 +5,7 @@ import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic.Route;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,8 +21,26 @@ import net.minecraft.world.phys.Vec3;
 public final class RouteIndex {
     private static final int MAX_CELLS = 256;
     private final Map<Train, Route> routes = new LinkedHashMap<>();
-    private final Long2ObjectOpenHashMap<Set<Train>> cells = new Long2ObjectOpenHashMap<>();
-    private final Set<Train> oversized = new HashSet<>();
+    private final Map<ResourceKey<Level>, Region> regions = new HashMap<>();
+
+    private static final class Region {
+        final Long2ObjectOpenHashMap<Set<Train>> cells = new Long2ObjectOpenHashMap<>();
+        final Set<Train> oversized = new HashSet<>();
+
+        boolean collect(Bounds bounds, Set<Train> matches, int threshold) {
+            for (int x = bounds.minX; x <= bounds.maxX; x++) {
+                for (int z = bounds.minZ; z <= bounds.maxZ; z++) {
+                    var bucket = cells.get(BlockPos.asLong(x, 0, z));
+                    if (bucket == null) continue;
+                    if (bucket.size() >= threshold) return false;
+                    matches.addAll(bucket);
+                    if (matches.size() >= threshold) return false;
+                }
+            }
+            return true;
+        }
+    }
+
     private long sequence;
     private long queries;
     private long candidates;
@@ -62,20 +81,28 @@ public final class RouteIndex {
     public void put(Train train, Route route) {
         var old = routes.put(train, route);
         route.order = old == null ? sequence++ : old.order;
+        if (old != null && old.dimension == route.dimension && !old.path.isEmpty() && !route.path.isEmpty()
+            && Bounds.of(old.minX, old.maxX, old.minZ, old.maxZ)
+                .equals(Bounds.of(route.minX, route.maxX, route.minZ, route.maxZ))) return;
         if (old != null) unindex(train, old);
         if (route.path.isEmpty()) return;
         var bounds = Bounds.of(route.minX, route.maxX, route.minZ, route.maxZ);
-        if (bounds.oversized()) oversized.add(train);
-        else bounds.visit(key -> cells.computeIfAbsent(key, ignored -> new HashSet<>()).add(train));
+        var region = regions.computeIfAbsent(route.dimension, ignored -> new Region());
+        if (bounds.oversized()) region.oversized.add(train);
+        else bounds.visit(key -> region.cells.computeIfAbsent(key, ignored -> new HashSet<>()).add(train));
     }
 
     private void unindex(Train train, Route route) {
-        if (route.path.isEmpty() || oversized.remove(train)) return;
-        Bounds.of(route.minX, route.maxX, route.minZ, route.maxZ).visit(key -> {
-            var bucket = cells.get(key);
-            bucket.remove(train);
-            if (bucket.isEmpty()) cells.remove(key);
-        });
+        if (route.path.isEmpty()) return;
+        var region = regions.get(route.dimension);
+        if (!region.oversized.remove(train)) {
+            Bounds.of(route.minX, route.maxX, route.minZ, route.maxZ).visit(key -> {
+                var bucket = region.cells.get(key);
+                bucket.remove(train);
+                if (bucket.isEmpty()) region.cells.remove(key);
+            });
+        }
+        if (region.cells.isEmpty() && region.oversized.isEmpty()) regions.remove(route.dimension);
     }
 
     public void remove(Train train) {
@@ -92,42 +119,50 @@ public final class RouteIndex {
     }
 
     Iterable<Train> nearby(Route route, Set<Train> yielding) {
-        return nearby(route.dimension, Bounds.of(route.minX - 2.5, route.maxX + 2.5,
-            route.minZ - 2.5, route.maxZ + 2.5), yielding);
+        return nearby(route.dimension, route.minX, route.maxX, route.minY, route.maxY, route.minZ, route.maxZ, yielding);
     }
 
     Iterable<Train> nearby(ResourceKey<Level> dimension, List<Vec3> path) {
+        double minY = Double.POSITIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY;
         double minX = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
         double maxX = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
         for (var point : path) {
             minX = Math.min(minX, point.x);
             maxX = Math.max(maxX, point.x);
+            minY = Math.min(minY, point.y);
+            maxY = Math.max(maxY, point.y);
             minZ = Math.min(minZ, point.z);
             maxZ = Math.max(maxZ, point.z);
         }
-        return nearby(dimension, Bounds.of(minX - 2.5, maxX + 2.5, minZ - 2.5, maxZ + 2.5), Set.of());
+        return nearby(dimension, minX, maxX, minY, maxY, minZ, maxZ, Set.of());
     }
 
-    private Iterable<Train> nearby(ResourceKey<Level> dimension, Bounds bounds, Set<Train> yielding) {
+    private Iterable<Train> nearby(ResourceKey<Level> dimension, double minX, double maxX,
+                                   double minY, double maxY, double minZ, double maxZ, Set<Train> yielding) {
         queries++;
         possible += routes.size();
-        if (routes.size() <= 16 || bounds.oversized()) {
-            candidates += routes.size();
-            return routes.keySet();
+        var bounds = Bounds.of(minX - 2.5, maxX + 2.5, minZ - 2.5, maxZ + 2.5);
+        var region = regions.get(dimension);
+        if (region == null && yielding.isEmpty()) return List.of();
+        var registered = routes.keySet();
+        Set<Train> pool = registered;
+        if (routes.size() > 16 && !bounds.oversized() && region != null && region.oversized.size() < routes.size() / 2) {
+            // 候选密集时直接按登记顺序过滤，省去大集合的合并和排序。
+            int threshold = routes.size() / 2;
+            var matches = new HashSet<>(yielding);
+            matches.addAll(region.oversized);
+            if (region.collect(bounds, matches, threshold)) pool = matches;
         }
-        var matches = new HashSet<>(oversized);
-        bounds.visit(key -> {
-            var bucket = cells.get(key);
-            if (bucket != null) matches.addAll(bucket);
-        });
-        // 已让行的远车仍需按登记顺序参与裁决，以便在原来的位置撤销让行。
-        matches.addAll(yielding);
-        var ordered = new ArrayList<Train>(matches.size());
-        for (var train : matches) {
+        var ordered = new ArrayList<Train>();
+        for (var train : pool) {
             var route = routes.get(train);
-            if (route != null && route.dimension == dimension) ordered.add(train);
+            if (route == null || route.dimension != dimension) continue;
+            // 远车仍需参与撤销让行，不能被包围盒过滤。
+            if (yielding.contains(train) || route.minX <= maxX + 2.5 && route.maxX + 2.5 >= minX
+                && route.minY <= maxY + 2.5 && route.maxY + 2.5 >= minY
+                && route.minZ <= maxZ + 2.5 && route.maxZ + 2.5 >= minZ) ordered.add(train);
         }
-        ordered.sort(Comparator.comparingLong(train -> routes.get(train).order));
+        if (pool != registered) ordered.sort(Comparator.comparingLong(train -> routes.get(train).order));
         candidates += ordered.size();
         return ordered;
     }

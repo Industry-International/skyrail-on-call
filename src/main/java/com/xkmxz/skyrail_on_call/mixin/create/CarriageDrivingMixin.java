@@ -4,6 +4,7 @@ import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.xkmxz.skyrail_on_call.server.train.driving.DriverCruise;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.train.state.CarriageClaimAccess;
 import com.xkmxz.skyrail_on_call.train.state.CarriageDrivingAccess;
 import java.util.Collection;
@@ -59,6 +60,16 @@ abstract class CarriageDrivingMixin implements CarriageDrivingAccess {
         if (player instanceof ServerPlayer driver
             && DriverCruise.handleControls((CarriageContraptionEntity) (Object) this, controlsLocalPos, heldControls, driver)) {
             result.setReturnValue(true);
+        }
+    }
+
+    // Create 接受玩家输入并计算完速度后立即套用本刻约束，普通列车也走这里。
+    @Inject(method = "control", at = @At(value = "INVOKE",
+        target = "Lcom/simibubi/create/content/trains/entity/Train;approachTargetSpeed(F)V", shift = At.Shift.AFTER))
+    private void skyrail$playerSpeed(BlockPos controlsLocalPos, Collection<Integer> heldControls, Player player,
+                                    CallbackInfoReturnable<Boolean> result) {
+        if (player instanceof ServerPlayer) {
+            MotionResolver.playerInput(((CarriageContraptionEntity) (Object) this).getCarriage().train);
         }
     }
 

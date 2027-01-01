@@ -17,6 +17,7 @@ import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.config.Config.Signal;
 import com.xkmxz.skyrail_on_call.mixin.create.NavigationAccess;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
+import com.xkmxz.skyrail_on_call.server.train.component.SignalComponents;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
@@ -68,12 +69,12 @@ public final class SignalControl {
     }
 
     public static boolean waiting(Train train) {
-        var scan = components().signals.scans.get(train);
+        var scan = components().signals.get(train);
         return nativeWait(train) || scan != null && scan.passage == Passage.WAIT && scan.waitTicks > 0;
     }
 
     public static boolean hasWaitCandidate(Train train) {
-        var scan = components().signals.scans.get(train);
+        var scan = components().signals.get(train);
         return train.navigation.waitingForSignal != null || scan != null && scan.stopped;
     }
 
@@ -82,13 +83,13 @@ public final class SignalControl {
             var wait = train.navigation.waitingForSignal;
             return boundary.equals(wait.getFirst()) && side == wait.getSecond();
         }
-        var scan = components().signals.scans.get(train);
+        var scan = components().signals.get(train);
         return scan != null && scan.stopped && boundary.equals(scan.blocked) && side == scan.side;
     }
 
     @Nullable
     public static Component waitReason(Train train) {
-        var scan = components().signals.scans.get(train);
+        var scan = components().signals.get(train);
         if (scan == null || !scan.freeCruise || !scan.stopped || nativeWait(train)) return null;
         String reason = switch (scan.passage) {
             case INVALID -> "signal.invalid";
@@ -112,7 +113,7 @@ public final class SignalControl {
 
     public static int waitTicks(Train train) {
         if (nativeWait(train)) return train.navigation.ticksWaitingForSignal;
-        var scan = components().signals.scans.get(train);
+        var scan = components().signals.get(train);
         return scan == null ? 0 : scan.waitTicks;
     }
 
@@ -136,7 +137,7 @@ public final class SignalControl {
         if (!deferPassing(train) || train.graph == null || !stoppedAtSignal(train)) return Map.of();
         var result = new HashMap<Train, Set<UUID>>();
         if (!nativeWait(train)) {
-            var scan = components().signals.scans.get(train);
+            var scan = components().signals.get(train);
             if (scan != null && scan.passage == Passage.WAIT && scan.obstacle != null) {
                 addBlockers(train, scan.obstacle, scan.obstacleSide, result);
             }
@@ -170,12 +171,12 @@ public final class SignalControl {
     }
 
     public static boolean reserved(Train train, SignalEdgeGroup group) {
-        var scan = components().signals.scans.get(train);
+        var scan = components().signals.get(train);
         return train.reservedSignalBlocks.contains(group.id) || scan != null && scan.reserve && scan.holds(group);
     }
 
     public static Component reservationName(Train train, SignalEdgeGroup group) {
-        var scan = components().signals.scans.get(train);
+        var scan = components().signals.get(train);
         if (scan == null || !scan.cruise || !scan.reserve) return train.name;
         boolean found = false;
         for (var r : scan.groups) {
@@ -188,7 +189,7 @@ public final class SignalControl {
     }
 
     public static void earlyTick(Train train) {
-        var scan = components().signals.scans.get(train);
+        var scan = components().signals.get(train);
         if (scan == null) return;
         if (train.invalid || train.derailed || scan.freeCruise && train.speed * scan.direction < 0
             || train.navigation.destination != null && (scan.freeCruise || !(train.navigation.destination instanceof RemoteTrackDestination))) {
@@ -209,7 +210,7 @@ public final class SignalControl {
 
     // 所有列车完成 earlyTick 后，Create 即将读取本刻位移。此处只收紧无目的地巡航速度。
     public static void beforeMovement(Train train) {
-        var scan = components().signals.scans.get(train);
+        var scan = components().signals.get(train);
         if (scan == null || !scan.freeCruise) return;
         if (train.navigation.destination != null || train.speed * scan.direction < 0) {
             release(train);
@@ -223,7 +224,7 @@ public final class SignalControl {
 
     // Create 在 Carriage.travel 中叠加车厢间距和转向架修正，按轮对的最终位移检查两端。
     public static double limitTravel(Train train, TravellingPoint point, double distance) {
-        var scan = components().signals.scans.get(train);
+        var scan = components().signals.get(train);
         if (scan == null || !scan.freeCruise || train.navigation.destination != null) return distance;
         if (scan.invalidated) return 0;
         int moving = distance > 0 ? 1 : -1;
@@ -242,20 +243,6 @@ public final class SignalControl {
         TrainRuntime.signalChanged(train);
     }
 
-    public static void finishTick() {
-        var scans = components().signals.scans.values().iterator();
-        while (scans.hasNext()) {
-            var scan = scans.next();
-            if (scan.refreshed) {
-                scan.refreshed = false;
-                continue;
-            }
-            scan.withdraw();
-            scans.remove();
-            if (scan.stopped) TrainRuntime.signalChanged(scan.train);
-        }
-    }
-
     public static boolean blocked(SignalBoundary signal, TrackNode toward, Train train) {
         var group = Create.RAILWAYS.signalEdgeGroups.get(signal.getGroup(toward));
         return !signal.canNavigateVia(toward) || signal.isForcedRed(toward)
@@ -272,7 +259,19 @@ public final class SignalControl {
         return group.fallbackGroup || !group.isOccupiedUnless((Train) null) ? Passage.CLEAR : Passage.WAIT;
     }
 
-    public static final class Scan {
+    public static final class Scan implements SignalComponents.Reservation {
+        @Override
+        public boolean expired() {
+            boolean expired = !refreshed;
+            refreshed = false;
+            return expired;
+        }
+
+        @Override
+        public boolean stopped() {
+            return stopped;
+        }
+
         private static final Vec3 UP = new Vec3(0, 1, 0);
         private final boolean freeCruise;
         private final boolean cruise;
@@ -329,7 +328,7 @@ public final class SignalControl {
             graphChecksum = graph.getChecksum();
             this.direction = direction;
             reserve = train != null && Signal.RESERVE.enabled();
-            var previous = components().signals.scans.get(train);
+            var previous = components().signals.get(train);
             boolean recover = reserve && chain && (previous == null || previous.groups.isEmpty());
             if (this.cruise) {
                 if (previous != null && previous.cruise && previous.graph == graph
@@ -594,7 +593,7 @@ public final class SignalControl {
 
         // 巡航沿实车的默认转向查找出口，不能用旁路的绿灯放行。
         public void findExit(ServerLevel level, TravellingPoint scout, double remaining, StationStops stops, double travelled) {
-            var previous = components().signals.scans.get(train);
+            var previous = components().signals.get(train);
             if (!cruise && previous != null && previous != this && chainStart != null
                 && chainStart.equals(previous.chainStart) && previous.validReservations()
                 && previous.groups.stream().anyMatch(Reservation::cross)) {
@@ -768,8 +767,7 @@ public final class SignalControl {
         }
 
         public void finish(boolean stoppedAtSignal, double available) {
-            var previous = components().signals.scans.remove(train);
-            if (previous != null) previous.withdraw();
+            var previous = components().signals.detach(train);
             stopped = stoppedAtSignal;
             if (stopped && blocked != null && passage == Passage.WAIT) {
                 waitTicks = previous != null && previous.passage == Passage.WAIT
@@ -791,7 +789,7 @@ public final class SignalControl {
                 retainChain(previous);
             }
             if (!groups.isEmpty() || stoppedAtSignal || freeCruise) {
-                components().signals.scans.put(train, this);
+                components().signals.register(train, this);
                 publish();
             }
             if (stopped || previous != null && previous.stopped) TrainRuntime.signalChanged(train);

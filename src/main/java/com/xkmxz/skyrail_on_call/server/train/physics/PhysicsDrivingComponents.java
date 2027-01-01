@@ -9,8 +9,14 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class PhysicsDrivingComponents {
-    final Map<UUID, PhysicsDriving.Session> drivers = new HashMap<>();
+    private int sequence;
+
+    int nextSession() {
+        return ++sequence;
+    }
+
+    final Map<UUID, PhysicsSession> drivers = new HashMap<>();
     final Map<ServerSubLevel, PhysicsStationCruise> preferences = new WeakHashMap<>();
     final Map<PhysicsBogeyBlockEntity, Float> virtualRpm = new ConcurrentHashMap<>();
-    final Map<ServerSubLevel, PhysicsDriving.Session> stopping = new HashMap<>();
+    final Map<ServerSubLevel, PhysicsSession> stopping = new HashMap<>();
 }

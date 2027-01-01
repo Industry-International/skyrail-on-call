@@ -8,6 +8,7 @@ import com.simibubi.create.content.trains.graph.EdgePointType;
 import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
+import com.xkmxz.skyrail_on_call.server.train.component.DrivingComponents;
 import com.xkmxz.skyrail_on_call.server.train.driving.DriverCruise;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
@@ -68,7 +69,7 @@ public final class StationStops {
 
     public static StationStops of(Train train) {
         UUID owner = TemporaryTrains.data(train).skyrail$claimant();
-        return components().driving.stops.compute(train, (key, value) -> value == null || !Objects.equals(value.claimant, owner)
+        return components().driving.updateStops(train, (key, value) -> value == null || !Objects.equals(value.claimant, owner)
             ? new StationStops(owner) : value);
     }
 
@@ -335,15 +336,12 @@ public final class StationStops {
         skipNext = false;
     }
 
-    public static void tick() {
-        var driving = components().driving.sessions.keySet();
-        components().driving.stops.entrySet().removeIf(entry -> {
-            Train train = entry.getKey();
+    public static void tick(DrivingComponents driving) {
+        driving.removeStops((train, state) -> {
             int gear = DriverCruise.gear(train);
             if (gear < 0) return true;
-            var state = entry.getValue();
             var journey = TemporaryTrains.data(train).skyrail$journey();
-            if (state.claimant == null && !driving.contains(train)
+            if (state.claimant == null && driving.session(train) == null
                 && (journey == null || journey.phase() == Phase.EMPTY || journey.phase() == Phase.MANUAL)
                 && !TemporaryTrains.hasPassengers(train)) return true;
             if (!TrainActivity.isCruising(gear, journey)) {
@@ -355,7 +353,7 @@ public final class StationStops {
     }
 
     public static Component status(Train train, long now) {
-        var state = components().driving.stops.get(train);
+        var state = components().driving.stops(train);
         if (state == null || !state.running) return null;
         var data = TemporaryTrains.data(train);
         if (!Objects.equals(state.claimant, data.skyrail$claimant())) return null;

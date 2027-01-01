@@ -21,7 +21,6 @@ import net.minecraft.world.phys.Vec3;
 // 格子只筛选候选。列车移动后按车替换旧段，冲突裁决仍按 Create 的顺序。
 public final class TrainBodyGrid {
     private final ResourceKey<Level> dimension;
-    private boolean verify;
     private final Map<Train, List<Body>> segments = new HashMap<>();
     private final Long2ObjectOpenHashMap<List<Body>> cells = new Long2ObjectOpenHashMap<>();
     private final Set<Train> uncertain = new HashSet<>();
@@ -34,10 +33,6 @@ public final class TrainBodyGrid {
     private TrainBodyGrid(ResourceKey<Level> dimension, TrainIndex index) {
         this.index = index;
         this.dimension = dimension;
-    }
-
-    void beginTick() {
-        verify = true;
     }
 
     void invalidateExisting(Train train) {
@@ -134,18 +129,8 @@ public final class TrainBodyGrid {
         capture(train, false);
     }
 
-    // 每维度每刻首次查询时兜底检查直接改写轮点的情况，刻内移动由 Mixin 标记。
-    private void verifyPositions() {
-        for (var train : index.bodyCandidates()) {
-            if (!dirty.contains(train) && !capture(train, true)) dirty.add(train);
-        }
-        for (var train : segments.keySet()) {
-            if (Create.RAILWAYS.trains.get(train.id) != train) dirty.add(train);
-        }
-        for (var train : uncertain) {
-            if (Create.RAILWAYS.trains.get(train.id) != train) dirty.add(train);
-        }
-        verify = false;
+    void verify(Train train) {
+        if (!dirty.contains(train) && !capture(train, true)) dirty.add(train);
     }
 
     private void flush() {
@@ -307,15 +292,18 @@ public final class TrainBodyGrid {
         var index = TrainRuntime.index();
         var state = components().spatial;
         state.bodyQueries++;
+        state.verifyPositions(index);
         var grids = state.bodies;
         var grid = grids.get(dimension);
         if (grid == null) {
             grid = new TrainBodyGrid(dimension, index);
-            for (var train : index.bodyCandidates()) grid.capture(train, false);
+            for (var train : index.bodyCandidates()) {
+                state.track(train);
+                grid.capture(train, false);
+            }
             grids.put(dimension, grid);
             state.bodyBuilds++;
-        } else if (grid.verify) {
-            grid.verifyPositions();
+
         }
         if (!grid.dirty.isEmpty()) {
             state.bodyUpdates += grid.dirty.size();

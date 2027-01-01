@@ -53,13 +53,16 @@ public final class MotionResolver {
         start = timings.record(Stage.SIGNAL, start);
         TrainSafety.beforeMovement(train, level);
         timings.record(Stage.SAFETY, start);
-        apply(train, new MotionIntent(train.speed, train.targetSpeed));
+        var source = MotionAuthority.automatic(train, components().navigation);
+        if (source != MotionSource.IDLE) components().motion.require(train).authority.claim(source);
+        // Create 已计算当前速度，始终按本刻约束重新限幅，包括玩家接管后的原生输入。
+        clamp(train, train.speed, train.targetSpeed);
     }
 
-    private static void apply(Train train, MotionIntent request) {
+    private static void clamp(Train train, double speed, double target) {
         var limits = components().motion.get(train);
-        train.speed = limits == null ? request.speed() : limits.speed(request.speed());
-        train.targetSpeed = limits == null ? request.targetSpeed() : limits.speed(request.targetSpeed());
+        train.speed = limits == null ? speed : limits.speed(speed);
+        train.targetSpeed = limits == null ? target : limits.speed(target);
     }
 
     public static double restoredSpeed(Train train, double speed) {
@@ -67,9 +70,27 @@ public final class MotionResolver {
         return limits == null ? speed : limits.speed(speed);
     }
 
-    public static void drive(Train train, double speed) {
-        apply(train, new MotionIntent(speed, speed));
-        takeControl(train);
+    public static void playerInput(Train train) {
+        components().motion.require(train).authority.claim(MotionSource.PLAYER);
+        clamp(train, train.speed, train.targetSpeed);
+    }
+
+    public static boolean accepts(Train train, MotionSource source) {
+        var state = components().motion.get(train);
+        return (state == null || state.authority.owner().accepts(source))
+            && MotionAuthority.automatic(train, components().navigation).accepts(source);
+    }
+
+    private static boolean apply(Train train, MotionIntent request) {
+        if (!MotionAuthority.automatic(train, components().navigation).accepts(request.source())) return false;
+        var authority = components().motion.require(train).authority;
+        if (!authority.claim(request.source())) return false;
+        clamp(train, request.speed(), request.targetSpeed());
+        return true;
+    }
+
+    public static void drive(Train train, MotionSource source, double speed) {
+        if (apply(train, new MotionIntent(source, speed, speed))) takeControl(train);
     }
 
     private static void takeControl(Train train) {
@@ -78,8 +99,7 @@ public final class MotionResolver {
     }
 
     public static void release(Train train) {
-        apply(train, new MotionIntent(train.speed, 0));
-        train.manualTick = false;
+        if (apply(train, new MotionIntent(MotionSource.CRUISE, train.speed, 0))) train.manualTick = false;
     }
 
     public static void park(Train train) {
@@ -94,13 +114,13 @@ public final class MotionResolver {
 
     public static void stop(Train train, StopReason reason) {
         hold(train, reason);
-        apply(train, new MotionIntent(0, 0));
+        clamp(train, 0, 0);
     }
 
     public static void contact(Train train) {
         // 首节已经移动，剩余车厢仍需按原位移跟随。
         components().motion.require(train).contact = true;
-        apply(train, new MotionIntent(0, 0));
+        clamp(train, 0, 0);
     }
 
     public static double limitTravel(Train train, double distance) {

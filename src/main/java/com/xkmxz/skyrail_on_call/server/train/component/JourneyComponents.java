@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.server.train.component;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.server.train.physics.PhysicsDrivingComponents;
 import com.xkmxz.skyrail_on_call.server.train.safety.BodyComponents;
+import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 
@@ -14,7 +15,7 @@ public final class JourneyComponents {
     public final NavigationComponents navigation = new NavigationComponents();
     public final BodyComponents spatial = new BodyComponents();
     public final MotionComponents motion = new MotionComponents();
-    public final SignalComponents signals = new SignalComponents();
+    public final SignalComponents<SignalControl.Scan> signals = new SignalComponents<>();
     public final PhysicsDrivingComponents physics = new PhysicsDrivingComponents();
 
     public record BodyStatistics(long queries, long builds, long updates) {}

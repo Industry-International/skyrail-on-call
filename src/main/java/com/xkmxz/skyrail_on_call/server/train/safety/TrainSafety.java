@@ -8,7 +8,6 @@ import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
-import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.Level;
 
@@ -18,9 +17,6 @@ public final class TrainSafety {
     private static final double PROBE_STEP = 0.5;
     private static final double MOVEMENT_EPSILON = 1e-6;
 
-    public record Contact(Train other, int direction, long lastTick) {}
-    public record Warning(boolean stopped, long expires) {}
-
     private TrainSafety() {}
 
     public static boolean protectedTrain(Train train) {
@@ -28,14 +24,14 @@ public final class TrainSafety {
     }
 
     public static boolean held(Train train) {
-        return components().safety.contacts.containsKey(train) && Config.interceptCollisions() && protectedTrain(train);
+        return components().safety.contact(train) != null && Config.interceptCollisions() && protectedTrain(train);
     }
 
     public static void beforeMovement(Train train, Level level) {
         if (!TrainActivity.onTrack(train) || train.carriages.isEmpty()) return;
-        var contact = components().safety.contacts.get(train);
+        var contact = components().safety.contact(train);
         if (contact != null && Config.interceptCollisions()
-            && (TrainProtection.holdContact(train) || train.speed * contact.direction > 0)) {
+            && (TrainProtection.holdContact(train) || train.speed * contact.direction() > 0)) {
             MotionResolver.hold(train, CallJourney.StopReason.TRAIN);
             return;
         }
@@ -116,8 +112,8 @@ public final class TrainSafety {
     private static void warn(Train train, Level level, boolean stopped) {
         var server = level.getServer();
         if (server == null) return;
-        var previous = components().safety.warnings.get(train);
-        if (previous != null && previous.stopped == stopped) return;
+        var previous = components().safety.warning(train);
+        if (previous != null && previous.stopped() == stopped) return;
         for (var carriage : train.carriages) {
             var entity = carriage.anyAvailableEntity();
             if (entity == null) continue;
@@ -127,7 +123,7 @@ public final class TrainSafety {
             if (player != null) {
                 player.displayClientMessage(Component.translatable(stopped
                     ? "skyrail_on_call.safety.stop" : "skyrail_on_call.safety.warn"), true);
-                components().safety.warnings.put(train, new Warning(stopped, components().safety.safetyTick + 20));
+                components().safety.warn(train, stopped);
             }
             return;
         }
@@ -141,11 +137,11 @@ public final class TrainSafety {
     }
 
     private static void contact(Train train, Train other) {
-        var previous = components().safety.contacts.get(train);
+        var previous = components().safety.contact(train);
         int direction = (int) Math.signum(train.speed);
-        boolean continuing = previous != null && previous.other == other;
-        if (continuing) direction = previous.direction;
-        components().safety.contacts.put(train, new Contact(other, direction, components().safety.safetyTick));
+        boolean continuing = previous != null && previous.other() == other;
+        if (continuing) direction = previous.direction();
+        components().safety.recordContact(train, other, direction);
         // 持续接触时允许驾驶员反向退出，避免每刻重复刹停导致无法脱离。
         if (TrainProtection.holdContact(train) || !continuing || train.speed * direction > 0) {
             MotionResolver.contact(train);
@@ -170,13 +166,5 @@ public final class TrainSafety {
         double ahead = distanceAhead(train, point, direction, horizon, protectedOnly, follow, Math.abs(distance));
         double room = ahead - stop;
         return room <= PROBE_STEP ? 0 : direction * Math.min(Math.abs(distance), room);
-    }
-
-    public static void finishTick() {
-        var safety = components().safety;
-        safety.contacts.values().removeIf(contact -> contact.lastTick < safety.safetyTick
-            || !TrainIdentity.isCurrent(contact.other));
-        safety.safetyTick++;
-        safety.warnings.values().removeIf(warning -> warning.expires <= safety.safetyTick);
     }
 }

@@ -1,102 +1,33 @@
 package com.xkmxz.skyrail_on_call.server.train.physics;
 
 import static com.xkmxz.skyrail_on_call.server.train.network.PhysicsDrivePayload.*;
+import static com.xkmxz.skyrail_on_call.server.train.physics.PhysicsSession.FULL;
+import static com.xkmxz.skyrail_on_call.server.train.physics.PhysicsSession.GEARS;
 
 import com.crystaelix.simurail.config.SimurailConfig;
 import com.crystaelix.simurail.content.bogey.PhysicsBogeyBlockEntity;
 import com.simibubi.create.infrastructure.config.AllConfigs;
-import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.menu.TrainSettingsMenu;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.PhysicsTrainIdentity;
 import com.xkmxz.skyrail_on_call.server.train.network.PhysicsDrivePayload;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import dev.ryanhcode.sable.Sable;
-import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Vector3d;
 
 // Loaded only when Simurail and Sable are installed.
 public final class PhysicsDriving {
-    private static final int GEARS = 5;
-    private static final int FULL = 15;
     private static final int COAST_BRAKE = 3;
-    private static final double INTERACTION_DISTANCE = 8;
-
     private static PhysicsDrivingComponents physics() {
         return TrainRuntime.components().physics;
-    }
-
-    private static int nextSession;
-
-    static final class Session {
-        final int id = ++nextSession;
-        final ServerSubLevel vehicle;
-        final BlockPos console;
-        final Direction forward;
-        final List<PhysicsBogeyBlockEntity> bogeys;
-        final PhysicsStationCruise stations;
-        final PhysicsCruiseController cruise = new PhysicsCruiseController();
-        long lastInput;
-        int keys;
-        int gear;
-        long stopUntil;
-
-        Session(ServerSubLevel vehicle, BlockPos console, Direction forward, List<PhysicsBogeyBlockEntity> bogeys) {
-            this.vehicle = vehicle;
-            this.console = console.immutable();
-            this.forward = forward;
-            this.bogeys = bogeys;
-            this.stations = physics().preferences.computeIfAbsent(vehicle, ignored -> new PhysicsStationCruise());
-            lastInput = vehicle.getLevel().getGameTime();
-        }
-
-        boolean valid(ServerPlayer player) {
-            var level = vehicle.getLevel();
-            //noinspection resource
-            return player != null && player.isAlive() && !player.isSpectator() && player.serverLevel() == level
-                && !vehicle.isRemoved() && PhysicsTrainIdentity.find(level, console) == vehicle
-                && level.getBlockState(console).is(CallSigns.SIMURAIL_DRIVER_CONSOLE.get())
-                && Sable.HELPER.distanceSquaredWithSubLevels(level, player.position(), Vec3.atCenterOf(console))
-                    <= INTERACTION_DISTANCE * INTERACTION_DISTANCE
-                && bogeys.stream().noneMatch(PhysicsBogeyBlockEntity::isRemoved);
-        }
-
-        void apply(int drive, int strength, int brake, int steer, float rpm) {
-            for (var bogey : bogeys) {
-                if (bogey.isRemoved()) continue;
-                int alignment = bogey.getFacing() == forward ? 1 : -1;
-                if (!bogey.isUnpowered()) physics().virtualRpm.put(bogey, rpm);
-                bogey.setRemoteReverse(console, drive * alignment * Math.signum(bogey.getOptions().getStress()) < 0);
-                bogey.setRemoteStrengthOverride(console, strength);
-                bogey.setRemoteBrakeOverride(console, brake);
-                bogey.setRemoteLeftSteerOverride(console, steer * alignment > 0 ? FULL : 0);
-                bogey.setRemoteRightSteerOverride(console, steer * alignment < 0 ? FULL : 0);
-            }
-        }
-
-        void clearOverrides() {
-            for (var bogey : bogeys) {
-                physics().virtualRpm.remove(bogey);
-                if (!bogey.isRemoved()) bogey.removeRemoteController(console);
-            }
-        }
-
-        void sync(ServerPlayer player) {
-            PacketDistributor.sendToPlayer(player, new State(id, gear));
-            var key = Component.keybind("key.skyrail_on_call.cruise");
-            player.displayClientMessage(gear == 0 ? Component.translatable("skyrail_on_call.cruise.manual", key)
-                : Component.translatable("skyrail_on_call.cruise.active", gear,
-                    Math.round(cruiseTarget(Config.maxPhysicsCruiseSpeed(), gear) * 10) / 10.0, key), true);
-        }
     }
 
     public static String use(ServerPlayer player, BlockPos console, Direction forward) {
@@ -120,7 +51,7 @@ public final class PhysicsDriving {
             && bogey.getOptions().getStress() != 0)) {
             return "skyrail_on_call.physics_console.no_bogey";
         }
-        var session = new Session(vehicle, console, forward, bogeys);
+        var session = new PhysicsSession(physics(), vehicle, console, forward, bogeys);
         if (!session.valid(player)) return "skyrail_on_call.physics_console.unrecognized";
         if (current != null) release(player.getUUID(), player);
         var stopping = physics().stopping.remove(vehicle);
@@ -171,7 +102,7 @@ public final class PhysicsDriving {
         return true;
     }
 
-    private static void setGear(ServerPlayer player, Session session, int gear) {
+    private static void setGear(ServerPlayer player, PhysicsSession session, int gear) {
         if (session.gear == gear) return;
         session.cruise.reset();
         if (gear == 0) session.stations.end();
@@ -179,20 +110,20 @@ public final class PhysicsDriving {
         session.sync(player);
     }
 
-    public static void tick(ServerTickEvent.Post event) {
-        var iterator = physics().drivers.entrySet().iterator();
+    public static void tick(MinecraftServer server, PhysicsDrivingComponents state) {
+        var iterator = state.drivers.entrySet().iterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();
             var session = entry.getValue();
-            var player = event.getServer().getPlayerList().getPlayer(entry.getKey());
+            var player = server.getPlayerList().getPlayer(entry.getKey());
             if (!session.valid(player) || session.vehicle.getLevel().getGameTime() - session.lastInput > 20) {
-                stop(session, player);
+                stop(state, session, player);
                 iterator.remove();
             } else {
                 drive(session, player);
             }
         }
-        physics().stopping.values().removeIf(session -> {
+        state.stopping.values().removeIf(session -> {
             //noinspection UnstableApiUsage
             if (session.vehicle.isRemoved() || session.vehicle.latestLinearVelocity.lengthSquared() < 0.01
                 || session.vehicle.getLevel().getGameTime() >= session.stopUntil) {
@@ -204,7 +135,7 @@ public final class PhysicsDriving {
         });
     }
 
-    private static void drive(Session session, ServerPlayer player) {
+    private static void drive(PhysicsSession session, ServerPlayer player) {
         int keys = session.keys;
         int steer = axis(keys, LEFT, RIGHT);
         int drive = axis(keys, FORWARD, BACKWARD);
@@ -217,7 +148,7 @@ public final class PhysicsDriving {
             .transform(new Vector3d(session.forward.getStepX(), 0, session.forward.getStepZ()));
         if (session.gear > 0) {
             drive = session.stations.reverse ? -1 : 1;
-            double requested = cruiseTarget(configuredMaximum, session.gear);
+            double requested = session.cruiseTarget(configuredMaximum);
             var bogey = session.bogeys.stream().max(java.util.Comparator.comparingInt(candidate -> {
                 var pos = candidate.getBlockPos();
                 return driveProjection(session, pos);
@@ -256,10 +187,6 @@ public final class PhysicsDriving {
         session.apply(drive, appliedStrength, brake, steer, rpm);
     }
 
-    private static double cruiseTarget(double maximum, int gear) {
-        return maximum * gear / GEARS;
-    }
-
     private static double manualSpeedLimit(List<PhysicsBogeyBlockEntity> bogeys, double maximum) {
         boolean curve = bogeys.stream().anyMatch(bogey -> isOnCurve(bogey, true) || isOnCurve(bogey, false));
         return curve ? Math.min(maximum, AllConfigs.server().trains.trainTurningTopSpeed.get()) : maximum;
@@ -270,7 +197,7 @@ public final class PhysicsDriving {
         return point != null && point.edge != null && point.edge.isTurn();
     }
 
-    private static int driveProjection(Session session, BlockPos pos) {
+    private static int driveProjection(PhysicsSession session, BlockPos pos) {
         int projection = pos.getX() * session.forward.getStepX() + pos.getZ() * session.forward.getStepZ();
         return session.stations.reverse ? -projection : projection;
     }
@@ -280,14 +207,15 @@ public final class PhysicsDriving {
     }
 
     private static void release(UUID driver, ServerPlayer player) {
-        stop(physics().drivers.remove(driver), player);
+        var state = physics();
+        stop(state, state.drivers.remove(driver), player);
     }
 
-    private static void stop(Session session, ServerPlayer player) {
+    private static void stop(PhysicsDrivingComponents state, PhysicsSession session, ServerPlayer player) {
         session.stations.end();
         session.apply(0, 0, FULL, 0, 0);
         session.stopUntil = session.vehicle.getLevel().getGameTime() + 100;
-        physics().stopping.put(session.vehicle, session);
+        state.stopping.put(session.vehicle, session);
         if (player != null) PacketDistributor.sendToPlayer(player, new State(0, 0));
     }
 

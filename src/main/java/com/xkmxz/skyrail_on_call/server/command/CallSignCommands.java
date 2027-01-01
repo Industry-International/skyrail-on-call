@@ -6,13 +6,13 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
-import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.BindingActions;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
@@ -107,7 +107,18 @@ public final class CallSignCommands {
             timing(timings, Stage.INDEX), timing(timings, Stage.TRAFFIC), timing(timings, Stage.SIGNAL),
             timing(timings, Stage.SAFETY), timing(timings, Stage.LIFECYCLE), timing(timings, Stage.DISPATCH),
             timing(timings, Stage.NAVIGATION), timing(timings, Stage.DRIVING), timing(timings, Stage.STATION)), false);
+        var recent = timings.recent(Stage.INDEX);
+        source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.recent_timings",
+            recent.count(), window(recent), window(timings.recent(Stage.TRAFFIC)), window(timings.recent(Stage.SIGNAL)),
+            window(timings.recent(Stage.SAFETY)), window(timings.recent(Stage.LIFECYCLE)),
+            window(timings.recent(Stage.DISPATCH)), window(timings.recent(Stage.NAVIGATION)),
+            window(timings.recent(Stage.DRIVING)), window(timings.recent(Stage.STATION)),
+            window(timings.recent(Stage.PHYSICS)), window(timings.recent(Stage.BODY_VERIFY))), false);
         return 1;
+    }
+
+    private static String window(TrainTimings.Window sample) {
+        return String.format(Locale.ROOT, "%.1f/%.1f/%.1f", sample.average(), sample.p95(), sample.p99());
     }
 
     private static String timing(TrainTimings timings, Stage stage) {

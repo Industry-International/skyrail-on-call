@@ -7,12 +7,13 @@ import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.LifecycleComponents;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrackConnections;
+import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.physics.PhysicsDrivingComponents;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
-import com.xkmxz.skyrail_on_call.server.train.safety.TrainSafety;
-import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -31,6 +32,7 @@ public final class TrainRuntime {
 
     private static volatile TrainRuntime current = new TrainRuntime(null);
 
+    private static BiConsumer<MinecraftServer, PhysicsDrivingComponents> physicsTick;
     private final MinecraftServer server;
     private final JourneyComponents components = new JourneyComponents();
     private final LifecycleComponents lifecycle = new LifecycleComponents();
@@ -54,6 +56,11 @@ public final class TrainRuntime {
         return current.lifecycle;
     }
 
+    // 由可选集成注册，普通专用服无需加载物理模组的类。
+    public static void registerPhysics(BiConsumer<MinecraftServer, PhysicsDrivingComponents> tick) {
+        physicsTick = tick;
+    }
+
     public static void start(ServerAboutToStartEvent event) {
         current = new TrainRuntime(event.getServer());
     }
@@ -75,6 +82,7 @@ public final class TrainRuntime {
 
     private void detach(Train train) {
         lifecycle.detach(train);
+        if (components.driving.cruise(train) != null) MotionResolver.release(train);
         components.detach(train);
     }
 
@@ -105,24 +113,28 @@ public final class TrainRuntime {
             if (runtime.index.refresh()) runtime.components.clearBodies();
             runtime.index.releaseRetired(runtime::detach);
             start = timings.record(Stage.INDEX, start);
-            TrainSafety.finishTick();
+            runtime.components.safety.finishTick();
             start = timings.record(Stage.SAFETY, start);
-            RailTraffic.cleanup();
+            RailTraffic.cleanup(runtime.components.traffic);
             start = timings.record(Stage.TRAFFIC, start);
             TemporaryTrains.tick(context);
             start = timings.record(Stage.LIFECYCLE, start);
             runtime.lifecycle.dispatch(context.gameTime());
             start = timings.record(Stage.DISPATCH, start);
-            NavigationTrips.tick(server, context.gameTime());
+            NavigationTrips.tick(server, context.gameTime(), runtime.components.navigation);
             start = timings.record(Stage.NAVIGATION, start);
-            DriverCruise.tick(server);
+            DriverCruise.tick(server, runtime.components.driving);
             start = timings.record(Stage.DRIVING, start);
-            SignalControl.finishTick();
+            runtime.components.signals.finishTick(TrainRuntime::signalChanged);
             start = timings.record(Stage.SIGNAL, start);
-            StationStops.tick();
+            StationStops.tick(runtime.components.driving);
             start = timings.record(Stage.STATION, start);
-            DriverCruise.finishTick(context);
-            timings.record(Stage.DRIVING, start);
+            DriverCruise.finishTick(context, runtime.components.driving);
+            start = timings.record(Stage.DRIVING, start);
+            if (physicsTick != null) {
+                physicsTick.accept(server, runtime.components.physics);
+                timings.record(Stage.PHYSICS, start);
+            }
         } finally {
             // 移动后的巡航和行程仍要遵守本刻制动，下一刻重新探测。
             runtime.components.finishMotion();

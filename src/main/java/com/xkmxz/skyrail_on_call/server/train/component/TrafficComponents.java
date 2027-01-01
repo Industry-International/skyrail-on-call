@@ -1,20 +1,58 @@
 package com.xkmxz.skyrail_on_call.server.train.component;
 
 import com.simibubi.create.content.trains.entity.Train;
-import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
+import com.xkmxz.skyrail_on_call.server.train.traffic.Dispatch;
 import com.xkmxz.skyrail_on_call.server.train.traffic.RouteIndex;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 public final class TrafficComponents {
     // 会车规划依赖登记顺序。
     public final RouteIndex routes = new RouteIndex();
-    public final Set<Train> cruising = new HashSet<>();
-    public final Map<Train, RailTraffic.Dispatch> dispatches = new HashMap<>();
-    public long trafficTick;
-    public long sequence;
+    private final Set<Train> cruising = new HashSet<>();
+    private final Map<Train, Dispatch> dispatches = new HashMap<>();
+    private long trafficTick;
+    private long sequence;
+
+    public long tick() {
+        return trafficTick;
+    }
+
+    public void advance() {
+        trafficTick++;
+    }
+
+    public Dispatch require(Train train, Consumer<Dispatch> initialize) {
+        return dispatches.computeIfAbsent(train, key -> {
+            var state = new Dispatch(this::tick, sequence++);
+            initialize.accept(state);
+            return state;
+        });
+    }
+
+    public Dispatch dispatch(Train train) {
+        return dispatches.get(train);
+    }
+
+    public Set<Train> dispatched() {
+        return Collections.unmodifiableSet(dispatches.keySet());
+    }
+
+    public void markCruising(Train train) {
+        cruising.add(train);
+    }
+
+    public boolean isCruising(Train train) {
+        return cruising.contains(train);
+    }
+
+    public void clearCruising() {
+        cruising.clear();
+    }
 
     public void forget(Train train) {
         dispatches.remove(train);

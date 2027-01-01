@@ -6,11 +6,14 @@ import com.simibubi.create.content.contraptions.actors.trainControls.ControlsBlo
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.server.train.component.DrivingComponents.Cruise;
+import com.xkmxz.skyrail_on_call.server.train.component.DrivingComponents;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney.StopReason;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
+import com.xkmxz.skyrail_on_call.server.train.motion.MotionSource;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainStatus;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTickContext;
@@ -18,7 +21,6 @@ import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import java.util.Collection;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -35,36 +37,6 @@ public final class DriverCruise {
     private static final String KEY = "key.skyrail_on_call.cruise";
     private static final String MESSAGE = "skyrail_on_call.cruise.";
 
-    public record Cruise(int cabForward, int gear, UUID claimant) {}
-
-    public static final class Session {
-        final CarriageContraptionEntity entity;
-        final BlockPos controls;
-        final UUID driver;
-        final UUID claimant;
-        final int direction;
-        StopReason reason = StopReason.NONE;
-        Component lastMessage;
-        int nextMessage;
-        int unavailableUntil;
-
-        Session(CarriageContraptionEntity entity, BlockPos controls, UUID driver, UUID claimant, int direction) {
-            this.entity = entity;
-            this.controls = controls.immutable();
-            this.driver = driver;
-            this.claimant = claimant;
-            this.direction = direction;
-        }
-
-        @SuppressWarnings("resource")
-        boolean isDriver(ServerPlayer player) {
-            return player != null && player.isAlive() && !player.isSpectator() && player.level() == entity.level()
-                && driver.equals(player.getUUID()) && entity.isAlive()
-                && entity.getControllingPlayer().filter(driver::equals).isPresent()
-                && entity.canInteractWithBlock(player, controls, 8);
-        }
-    }
-
     public static void start(CarriageContraptionEntity entity, BlockPos controls, ServerPlayer driver) {
         if (entity.getCarriage() == null || entity.getContraption() == null) {
             return;
@@ -80,7 +52,7 @@ public final class DriverCruise {
         }
         int direction = block.state().getValue(ControlsBlock.FACING) == entity.getInitialOrientation().getCounterClockWise()
             ? 1 : -1;
-        components().driving.sessions.put(train, new Session(entity, controls, driver.getUUID(), data.skyrail$claimant(), direction));
+        components().driving.startSession(train, new DriverSession(entity, controls, driver.getUUID(), data.skyrail$claimant(), direction));
     }
 
     public static void input(ServerPlayer player, int entityId, int gearChange) {
@@ -91,22 +63,22 @@ public final class DriverCruise {
             return;
         }
         Train train = entity.getCarriage().train;
-        Session session = components().driving.sessions.get(train);
+        DriverSession session = components().driving.session(train);
         if (session == null || session.entity != entity || !session.isDriver(player) || !isCurrent(train, session)) {
             return;
         }
-        Cruise cruise = components().driving.cruises.get(train);
+        Cruise cruise = components().driving.cruise(train);
         if (gearChange == 0) {
             if (cruise != null) {
                 end(train);
             } else if (!train.derailed && train.graph != null
                 && supportsDirection(train, StationStops.reverses(train))) {
-                components().driving.cruises.put(train, new Cruise(session.direction, START_GEAR, session.claimant));
+                components().driving.setCruise(train, new Cruise(session.direction, START_GEAR, session.claimant));
             } else {
                 session.unavailableUntil = player.server.getTickCount() + 40;
             }
         } else if (cruise != null) {
-            components().driving.cruises.put(train, new Cruise(cruise.cabForward(), Math.clamp(cruise.gear() + gearChange, 1, GEARS),
+            components().driving.setCruise(train, new Cruise(cruise.cabForward(), Math.clamp(cruise.gear() + gearChange, 1, GEARS),
                 cruise.claimant()));
         }
     }
@@ -117,8 +89,10 @@ public final class DriverCruise {
             return false;
         }
         Train train = entity.getCarriage().train;
-        Session session = components().driving.sessions.get(train);
-        if (session == null || !components().driving.cruises.containsKey(train) || !isCurrent(train, session)
+        var driving = components().driving;
+        if (driving.cruise(train) == null) return false;
+        DriverSession session = driving.session(train);
+        if (session == null || !isCurrent(train, session)
             || session.entity != entity || !session.controls.equals(controls)
             || !session.isDriver(player)) {
             return false;
@@ -134,25 +108,19 @@ public final class DriverCruise {
         return true;
     }
 
-    public static void tick(MinecraftServer server) {
-        var driving = components().driving;
-        driving.sessions.entrySet().removeIf(entry -> !isCurrent(entry.getKey(), entry.getValue())
-            || !entry.getValue().isDriver(server.getPlayerList().getPlayer(entry.getValue().driver)));
-        var iterator = driving.cruises.entrySet().iterator();
-        while (iterator.hasNext()) {
-            var entry = iterator.next();
-            Train train = entry.getKey();
-            Cruise cruise = entry.getValue();
-            Session session = driving.sessions.get(train);
+    public static void tick(MinecraftServer server, DrivingComponents driving) {
+        driving.removeSessions((train, session) -> !isCurrent(train, session)
+            || !session.isDriver(server.getPlayerList().getPlayer(session.driver)));
+        driving.removeCruises((train, cruise) -> {
+            DriverSession session = driving.session(train);
             var data = TemporaryTrains.data(train);
             var journey = data.skyrail$journey();
             if (!TrainIdentity.isCurrentManaged(train) || !Objects.equals(cruise.claimant(), data.skyrail$claimant())
                 || (cruise.claimant() == null && (session == null || (journey != null && journey.carriedPassenger()))
                     && !TemporaryTrains.hasPassengers(train))) {
-                iterator.remove();
-                releaseSpeed(train);
-                continue;
+                return true;
             }
+            if (!MotionResolver.accepts(train, MotionSource.CRUISE)) return false;
             int direction = StationStops.reverses(train) ? -cruise.cabForward() : cruise.cabForward();
             int movingDirection = train.speed * direction < 0 ? -direction : direction;
             var front = CallJourney.front(train, movingDirection);
@@ -164,18 +132,14 @@ public final class DriverCruise {
                 MotionResolver.park(train);
                 reason = StopReason.NO_TRACK;
             }
-            if (reason == StopReason.DOCK_FAILED) {
-                iterator.remove();
-                releaseSpeed(train);
-            }
             if (session != null) {
                 session.reason = reason;
             }
-        }
+            return reason == StopReason.DOCK_FAILED;
+        }, DriverCruise::releaseSpeed);
     }
 
-    public static void finishTick(TrainTickContext context) {
-        var driving = components().driving;
+    public static void finishTick(TrainTickContext context, DrivingComponents driving) {
         var players = context.playerList();
         int now = context.tick();
         if (now % Config.Performance.PASSENGER_STATUS.get() == 0) {
@@ -190,7 +154,7 @@ public final class DriverCruise {
                 }
             }
         }
-        driving.sessions.forEach((train, session) -> showMode(players.getPlayer(session.driver), session,
+        driving.forEachSession((train, session) -> showMode(players.getPlayer(session.driver), session,
             gear(train), now));
     }
 
@@ -198,12 +162,12 @@ public final class DriverCruise {
         if (train == null || !TrainIdentity.isCurrentManaged(train)) {
             return -1;
         }
-        Cruise cruise = components().driving.cruises.get(train);
+        Cruise cruise = components().driving.cruise(train);
         return cruise == null ? 0 : cruise.gear();
     }
 
     public static boolean isDriving(ServerPlayer player, Train train) {
-        Session session = components().driving.sessions.get(train);
+        DriverSession session = components().driving.session(train);
         return session != null && isCurrent(train, session) && session.isDriver(player);
     }
 
@@ -211,14 +175,14 @@ public final class DriverCruise {
         if (train.doubleEnded) {
             return true;
         }
-        Cruise cruise = components().driving.cruises.get(train);
-        Session session = components().driving.sessions.get(train);
+        Cruise cruise = components().driving.cruise(train);
+        DriverSession session = components().driving.session(train);
         int cabForward = cruise != null ? cruise.cabForward() : session == null ? 1 : session.direction;
         return reverse ? cabForward < 0 : cabForward > 0;
     }
 
     public static boolean allowsPassengerInput(ServerPlayer player, Train train) {
-        Session session = components().driving.sessions.get(train);
+        DriverSession session = components().driving.session(train);
         return session == null || !session.isDriver(player.server.getPlayerList().getPlayer(session.driver))
             || session.isDriver(player);
     }
@@ -237,13 +201,13 @@ public final class DriverCruise {
         return Config.maxCruiseSpeed() * gear / GEARS;
     }
 
-    private static boolean isCurrent(Train train, Session session) {
+    private static boolean isCurrent(Train train, DriverSession session) {
         return TrainIdentity.isCurrentManaged(train) && session.entity.getCarriage() != null
             && session.entity.getCarriage().train == train
             && Objects.equals(session.claimant, TemporaryTrains.data(train).skyrail$claimant());
     }
 
-    private static void showMode(ServerPlayer driver, Session session, int gear, int now) {
+    private static void showMode(ServerPlayer driver, DriverSession session, int gear, int now) {
         Component key = Component.keybind(KEY);
         var message = gear == 0
             ? Component.translatable(MESSAGE + (now < session.unavailableUntil ? "unavailable" : "manual"), key)
@@ -267,7 +231,7 @@ public final class DriverCruise {
     }
 
     public static void end(Train train) {
-        components().driving.cruises.remove(train);
+        components().driving.endCruise(train);
         releaseSpeed(train);
     }
 

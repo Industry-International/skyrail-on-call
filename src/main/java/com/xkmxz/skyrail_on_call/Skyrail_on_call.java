@@ -64,7 +64,7 @@ public final class Skyrail_on_call {
         NeoForge.EVENT_BUS.addListener(TrainRuntime::stopping);
         NeoForge.EVENT_BUS.addListener(TrainRuntime::stop);
         if (ModList.get().isLoaded("simurail") && ModList.get().isLoaded("sable")) {
-            NeoForge.EVENT_BUS.addListener(PhysicsDriving::tick);
+            TrainRuntime.registerPhysics(PhysicsDriving::tick);
         }
     }
 }

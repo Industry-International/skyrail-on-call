@@ -6,9 +6,9 @@ import com.simibubi.create.content.trains.graph.TrackEdge;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips.Plan;
-import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips.Trip;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.navigation.RemoteTrackDestination;
+import com.xkmxz.skyrail_on_call.server.train.navigation.Trip;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import java.util.Comparator;
@@ -33,11 +33,11 @@ public final class PassingMove {
 
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private static boolean eligible(Train train, Trip trip, Train peer) {
-        return trip != null && trip.plan != null && !trip.isPassing() && !NavigationTrips.heldForPassing(train)
+        return trip != null && trip.plan() != null && !trip.isPassing() && !NavigationTrips.heldForPassing(train)
             && !train.invalid && !train.derailed && !train.carriages.isEmpty() && !TrainActivity.hasDriver(train)
-            && train.navigation.destination == trip.plan.destination()
+            && train.navigation.destination == trip.plan().destination()
             && (train.navigation.waitingForSignal == null || SignalControl.blockers(train).containsKey(peer))
-            && trip.plan.destination().isOn(train.graph) && Math.abs(train.speed) <= 0.01;
+            && trip.plan().destination().isOn(train.graph) && Math.abs(train.speed) <= 0.01;
     }
 
     static boolean begin(Train train, Train peer) {
@@ -56,8 +56,8 @@ public final class PassingMove {
         var retreat = siding(train, peer, -direction);
         if (retreat == null) return false;
         if (retreat.destination().startAutomatic(train, retreat.path()) < 0) return false;
-        trip.plan.destination().cancelReservation(train);
-        trip.beginPassing(new PassingMove(peer, other.plan.destination(), retreat));
+        trip.plan().destination().cancelReservation(train);
+        trip.beginPassing(new PassingMove(peer, other.plan().destination(), retreat));
         MotionResolver.stop(train);
         RailTraffic.register(train, retreat);
         Create.RAILWAYS.markTracksDirty();
@@ -130,7 +130,7 @@ public final class PassingMove {
     public void tick(Train train, Trip trip, long now) {
         if (!parked || now < nextCheck) return;
         nextCheck = now + 20;
-        var original = trip.plan;
+        var original = trip.plan();
         var resume = NavigationTrips.planFromEnd(train, original.station(), original.destination(),
             retreat.path().distance < 0, original.arrivalEnd());
         if (resume == null || resume.geometry().length == 0 || !RailTraffic.clearedForReturn(train, peer, resume)) return;

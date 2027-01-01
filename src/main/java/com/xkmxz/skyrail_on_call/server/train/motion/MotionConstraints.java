@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.server.train.motion;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney.StopReason;
 
 public final class MotionConstraints {
+    public final MotionAuthority authority = new MotionAuthority();
     private double forward = Double.POSITIVE_INFINITY;
     private double reverse = Double.POSITIVE_INFINITY;
     double forwardTravel = Double.POSITIVE_INFINITY;
