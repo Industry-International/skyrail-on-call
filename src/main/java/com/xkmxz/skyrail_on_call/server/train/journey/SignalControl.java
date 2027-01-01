@@ -202,7 +202,7 @@ public final class SignalControl {
     }
 
     // 所有列车完成 earlyTick 后，Create 即将读取本刻位移。此处只收紧无目的地巡航速度。
-    public static void beforeMovement(Train train) {
+    static void beforeMovement(Train train) {
         var scan = components().scans.get(train);
         if (scan == null || !scan.freeCruise) return;
         if (train.navigation.destination != null || train.speed * scan.direction < 0) {
@@ -211,13 +211,12 @@ public final class SignalControl {
         }
         if (!scan.invalidated && !scan.validReservations()) scan.invalidate();
         if (scan.invalidated) {
-            train.speed = 0;
-            train.targetSpeed = 0;
+            MotionResolver.hold(train, CallJourney.StopReason.SIGNAL);
         }
     }
 
     // Create 在 Carriage.travel 中叠加车厢间距和转向架修正，按轮对的最终位移检查两端。
-    public static double limitTravel(Train train, TravellingPoint point, double distance) {
+    static double limitTravel(Train train, TravellingPoint point, double distance) {
         var scan = components().scans.get(train);
         if (scan == null || !scan.freeCruise || train.navigation.destination != null) return distance;
         if (scan.invalidated) return 0;
@@ -227,8 +226,7 @@ public final class SignalControl {
         if (scan.canMove(point, distance, forward)) return distance;
         if (forward) {
             scan.invalidate();
-            train.speed = 0;
-            train.targetSpeed = 0;
+            MotionResolver.stop(train, CallJourney.StopReason.SIGNAL);
         }
         return 0;
     }

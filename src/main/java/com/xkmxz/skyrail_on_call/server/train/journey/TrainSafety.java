@@ -27,21 +27,25 @@ public final class TrainSafety {
         return components().contacts.containsKey(train) && Config.interceptCollisions() && protectedTrain(train);
     }
 
-    public static void beforeMovement(Train train, Level level) {
-        components().travelLimits.remove(train);
+    static void beforeMovement(Train train, Level level) {
         if (!TrainActivity.onTrack(train) || train.carriages.isEmpty()) return;
         var contact = components().contacts.get(train);
         if (contact != null && Config.interceptCollisions()
             && (TrainProtection.holdContact(train) || train.speed * contact.direction > 0)) {
-            stop(train);
+            MotionResolver.hold(train, CallJourney.StopReason.TRAIN);
             return;
         }
         if (!Config.preventCollisions()) return;
         boolean protectedSelf = protectedTrain(train);
         int stop = Config.stopDistance();
         if (train.speed == 0) {
-            if (protectedSelf && (distanceAhead(train, 1, stop + PROBE_STEP, false) <= stop + PROBE_STEP
-                || distanceAhead(train, -1, stop + PROBE_STEP, false) <= stop + PROBE_STEP)) stop(train);
+            if (protectedSelf) {
+                double range = stop + PROBE_STEP;
+                if (distanceAhead(train, 1, range, false) <= range)
+                    MotionResolver.limitMovement(train, 1, 0);
+                if (distanceAhead(train, -1, range, false) <= range)
+                    MotionResolver.limitMovement(train, -1, 0);
+            }
             return;
         }
 
@@ -57,14 +61,12 @@ public final class TrainSafety {
         boolean stopped = room <= PROBE_STEP;
         if (distance <= WARNING_DISTANCE) warn(train, level, stopped);
         if (stopped) {
-            stop(train);
+            MotionResolver.hold(train, CallJourney.StopReason.TRAIN);
             return;
         }
         double limit = Math.min(room, Math.sqrt(acceleration * acceleration + 2 * acceleration * room) - acceleration);
         if (distance <= slow) limit = Math.min(limit, 0.5 * room / (slow - stop));
-        components().travelLimits.put(train, direction * limit);
-        if (speed > limit) train.speed = direction * limit;
-        if (train.targetSpeed * direction > limit) train.targetSpeed = direction * limit;
+        MotionResolver.limitMovement(train, direction, limit);
     }
 
     private static double distanceAhead(Train train, int direction, double horizon, boolean protectedOnly) {
@@ -136,37 +138,18 @@ public final class TrainSafety {
 
     private static void contact(Train train, Train other) {
         var previous = components().contacts.get(train);
-        int direction = Double.compare(train.speed, 0);
+        int direction = (int) Math.signum(train.speed);
         boolean continuing = previous != null && previous.other == other;
         if (continuing) direction = previous.direction;
         components().contacts.put(train, new Contact(other, direction, components().safetyTick));
         // 持续接触时允许驾驶员反向退出，避免每刻重复刹停导致无法脱离。
         if (TrainProtection.holdContact(train) || !continuing || train.speed * direction > 0) {
-            // Create 已经移动了首节车厢，其余车厢仍需跟随它完成本刻位移。
-            train.speed = 0;
-            train.targetSpeed = 0;
+            MotionResolver.contact(train);
         }
     }
 
-    private static void stop(Train train) {
-        train.speed = 0;
-        train.targetSpeed = 0;
-        components().brakes.add(train);
-    }
-
-    static boolean braking(Train train) {
-        return components().brakes.contains(train);
-    }
-
-    public static double limitTravel(Train train, double distance) {
-        if (braking(train)) return 0;
-        var limit = components().travelLimits.get(train);
-        return limit != null && distance * limit > 0 && Math.abs(distance) > Math.abs(limit) ? limit : distance;
-    }
-
-    public static double limitTravel(Train train, TravellingPoint point, double distance, TravellingPoint follow) {
-        distance = limitTravel(train, distance);
-        if (distance == 0 || !TrainActivity.onTrack(train)
+    static double limitTravel(Train train, TravellingPoint point, double distance, TravellingPoint follow) {
+        if (!TrainActivity.onTrack(train)
             || point.edge == null || point.edge.isInterDimensional() || !Config.preventCollisions()) return distance;
         // 车钩及转向架修正可使轮点在零速时挪动、反向移动或超出同向的基础位移。
         int direction = distance > 0 ? 1 : -1;
@@ -188,8 +171,6 @@ public final class TrainSafety {
     static void finishTick() {
         var safety = components();
         safety.contacts.values().removeIf(contact -> contact.lastTick < safety.safetyTick);
-        safety.brakes.clear();
-        safety.travelLimits.clear();
         safety.safetyTick++;
         safety.warnings.values().removeIf(warning -> warning.expires <= safety.safetyTick);
     }
@@ -197,8 +178,7 @@ public final class TrainSafety {
     static void reset() {
         var safety = components();
         safety.contacts.clear();
-        safety.brakes.clear();
-        safety.travelLimits.clear();
+        safety.finishMotion();
         safety.warnings.clear();
         safety.safetyTick = 0;
     }

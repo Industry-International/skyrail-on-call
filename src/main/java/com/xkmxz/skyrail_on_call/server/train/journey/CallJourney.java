@@ -106,7 +106,7 @@ public final class CallJourney {
                     } else if (remaining <= EPSILON && (remaining <= 0 || stop == null || stop.platform() == null
                         || StationStops.headAligned(train, stop.platform()))) {
                         SignalControl.release(train);
-                        drive(train, 0);
+                        MotionResolver.park(train);
                         if (stop != null && stop.platform() != null && !StationStops.arrive(train, stop.platform())) {
                             failApproach(server, train, journey, now);
                             break;
@@ -134,7 +134,7 @@ public final class CallJourney {
                     mayExpire = train.speed == 0;
                 }
                 if (train.speed != 0) {
-                    drive(train, Math.copySign(Math.max(0, Math.abs(train.speed) - acceleration(train)), train.speed));
+                    MotionResolver.drive(train, Math.copySign(Math.max(0, Math.abs(train.speed) - acceleration(train)), train.speed));
                 }
             }
             // 兼容更新前在上车等待阶段保存的列车。
@@ -148,7 +148,7 @@ public final class CallJourney {
                         change(train, journey, Phase.MANUAL, now);
                     }
                 } else {
-                    drive(train, 0);
+                    MotionResolver.park(train);
                 }
             }
             case MANUAL -> mayExpire = !occupied && !controlling && train.speed == 0;
@@ -173,7 +173,7 @@ public final class CallJourney {
 
     public static void abortApproach(MinecraftServer server, Train train, JourneyState journey, long now) {
         SignalControl.release(train);
-        drive(train, 0);
+        MotionResolver.park(train);
         // 旧存档和早期复用车辆可能缺少站台 ID。
         var platform = journey.platform();
         if (platform == null) {
@@ -314,7 +314,7 @@ public final class CallJourney {
 
     static StopReason driveFromCab(Train train, ServerLevel level, int direction, double speedLimit) {
         if (train.graph == null || train.derailed || front(train, direction).edge == null) {
-            drive(train, 0);
+            MotionResolver.park(train);
             return StopReason.NO_TRACK;
         }
         if (train.speed * direction < 0) {
@@ -339,7 +339,7 @@ public final class CallJourney {
                                      @Nullable StationStops stops) {
         if (stops != null && front(train, direction).edge != null
             && stops.waiting(train, level, direction, front(train, direction).getPosition(train.graph))) {
-            drive(train, 0);
+            MotionResolver.park(train);
             return StopReason.NONE;
         }
         if (stops != null && stops.consumeDockFailure(train, level)) return StopReason.DOCK_FAILED;
@@ -361,12 +361,17 @@ public final class CallJourney {
             double turnSpeed = Math.min(speedLimit, train.maxTurnSpeed());
             target = Math.min(target, brakingLimit(acceleration, ahead.distanceToCurve(), turnSpeed));
         }
-        double speed = RailTraffic.limit(train, direction, Math.min(nextSpeed, target), remaining, obstacles, signals);
-        drive(train, direction * speed);
+        double traffic = RailTraffic.speedLimit(train, direction, Math.min(nextSpeed, target), remaining, obstacles, signals);
+        MotionResolver.limit(train, direction, target, ahead.reason());
+        MotionResolver.limit(train, direction, traffic, StopReason.TRAIN);
+        MotionResolver.drive(train, direction * nextSpeed);
+        double speed = Math.abs(train.speed);
         signals.finish(speed == 0 && ahead.reason() == StopReason.SIGNAL && ahead.clearDistance() == 0
             && (signals.passage() == SignalControl.Passage.WAIT || Double.isInfinite(remaining)), available);
         if (RailTraffic.waiting(train)) return StopReason.TRAIN;
-        return speed == 0 ? ahead.reason() : StopReason.NONE;
+        if (speed != 0) return StopReason.NONE;
+        var reason = MotionResolver.stopReason(train, direction);
+        return reason == StopReason.NONE ? ahead.reason() : reason;
     }
 
     private static double acceleration(Train train) {
@@ -575,13 +580,6 @@ public final class CallJourney {
             return reason[0];
         }
         return scout.blocked || Math.abs(travelled - distance) > EPSILON ? StopReason.TRACK_END : StopReason.NONE;
-    }
-
-    static void drive(Train train, double speed) {
-        train.speed = speed;
-        train.targetSpeed = speed;
-        train.manualTick = true;
-        train.manualSteer = TravellingPoint.SteerDirection.NONE;
     }
 
     private static void change(Train train, JourneyState journey, Phase next, long now) {

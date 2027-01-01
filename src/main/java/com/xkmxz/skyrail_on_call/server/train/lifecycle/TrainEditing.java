@@ -17,6 +17,7 @@ import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.track.ITrackBlock;
 import com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity;
 import com.xkmxz.skyrail_on_call.mixin.create.OrientedContraptionAccess;
+import com.xkmxz.skyrail_on_call.server.train.journey.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
 import java.util.ArrayList;
@@ -491,9 +492,7 @@ public final class TrainEditing {
                 }
             }
 
-            train.speed = 0;
-            train.targetSpeed = 0;
-            train.speedBeforeStall = null;
+            MotionResolver.stop(train);
             train.currentStation = null;
             train.occupiedSignalBlocks.clear();
             SignalControl.release(train);

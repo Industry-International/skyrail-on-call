@@ -16,8 +16,7 @@ public final class JourneyComponents {
     final Map<Train, DriverCruise.Cruise> cruises = new HashMap<>();
 
     final Map<Train, TrainSafety.Contact> contacts = new HashMap<>();
-    final Set<Train> brakes = new HashSet<>();
-    final Map<Train, Double> travelLimits = new HashMap<>();
+    final Map<Train, MotionResolver.Constraints> motion = new HashMap<>();
     final Map<Train, TrainSafety.Warning> warnings = new HashMap<>();
     long safetyTick;
 
@@ -41,6 +40,10 @@ public final class JourneyComponents {
 
     public BodyStatistics bodyStatistics() {
         return new BodyStatistics(bodyQueries, bodyBuilds, bodyUpdates);
+    }
+
+    public void finishMotion() {
+        motion.clear();
     }
 
     public void clearBodies() {
@@ -87,8 +90,7 @@ public final class JourneyComponents {
         else SignalControl.release(train);
         stops.remove(train);
         contacts.remove(train);
-        brakes.remove(train);
-        travelLimits.remove(train);
+        motion.remove(train);
         warnings.remove(train);
         cruising.remove(train);
         routes.remove(train);

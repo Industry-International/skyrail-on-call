@@ -7,8 +7,7 @@ import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
-import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
-import com.xkmxz.skyrail_on_call.server.train.journey.TrainSafety;
+import com.xkmxz.skyrail_on_call.server.train.journey.MotionResolver;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -37,8 +36,7 @@ abstract class CarriageTravelMixin {
             var follow = distance > 0
                 ? (previousPoint != null ? previousPoint : frontCarriage)
                 : (nextPoint != null ? nextPoint : backCarriage);
-            distance = TrainSafety.limitTravel(carriage.train, point, distance, follow);
-            if (distance != 0) distance = SignalControl.limitTravel(carriage.train, point, distance);
+            distance = MotionResolver.limitTravel(carriage.train, point, distance, follow);
         }
         var edge = point.edge;
         double position = point.position;

@@ -157,7 +157,7 @@ public final class DriverCruise {
             if (level != null) {
                 reason = CallJourney.driveFromCab(train, level, direction, speedLimit(cruise.gear()));
             } else {
-                CallJourney.drive(train, 0);
+                MotionResolver.park(train);
                 reason = StopReason.NO_TRACK;
             }
             if (reason == StopReason.DOCK_FAILED) {
@@ -271,8 +271,7 @@ public final class DriverCruise {
 
     private static void releaseSpeed(Train train) {
         SignalControl.release(train);
-        train.targetSpeed = 0;
-        train.manualTick = false;
+        MotionResolver.release(train);
     }
 
     public static void reset(@SuppressWarnings("unused") ServerStoppedEvent event) {

@@ -282,7 +282,7 @@ public final class StationStops {
         if (stop.platform() != null) {
             // 站点紧邻轨道边界时，先走完进入目标边所需的最后一小段。
             if (stop.distance() > 0 && !headAligned(train, stop.platform())) return stop.distance();
-            CallJourney.drive(train, 0);
+            MotionResolver.park(train);
             if (!arrive(train, stop.platform())) {
                 dockFailures++;
                 return 0;
@@ -305,7 +305,7 @@ public final class StationStops {
         }
         cancelStop();
         SignalControl.release(train);
-        CallJourney.drive(train, 0);
+        MotionResolver.park(train);
         return true;
     }
 

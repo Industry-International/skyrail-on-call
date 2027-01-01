@@ -76,6 +76,8 @@ public final class TrainRuntime {
             DriverCruise.tick(server);
             DriverCruise.finishTick(context);
         } finally {
+            // 移动后的巡航和行程仍要遵守本刻制动，下一刻重新探测。
+            runtime.components.finishMotion();
             context.clear();
         }
     }

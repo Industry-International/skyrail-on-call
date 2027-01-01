@@ -52,7 +52,7 @@ final class PassingMove {
         if (retreat.destination().startAutomatic(train, retreat.path()) < 0) return false;
         trip.plan.destination().cancelReservation(train);
         trip.passing = new PassingMove(peer, other.plan.destination(), retreat);
-        train.speed = train.targetSpeed = 0;
+        MotionResolver.stop(train);
         RailTraffic.register(train, retreat);
         Create.RAILWAYS.markTracksDirty();
         return true;

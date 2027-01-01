@@ -211,8 +211,7 @@ public final class RemoteTrackDestination extends GlobalStation {
     public void tick(Train train, Runnable tick) {
         if (!isOn(train.graph) || train.derailed) {
             SignalControl.cancelNavigation(train);
-            train.speedBeforeStall = null;
-            CallJourney.drive(train, 0);
+            MotionResolver.park(train);
             tick.run();
             return;
         }

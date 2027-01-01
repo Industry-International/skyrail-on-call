@@ -4,6 +4,7 @@ import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.AddTrainPacket;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.server.train.journey.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
@@ -84,8 +85,7 @@ public final class TrainClaims {
         data.skyrail$claimant(owner.getUUID());
         data.skyrail$station(null);
         if (data.skyrail$journey() != null) {
-            train.speed = 0;
-            train.targetSpeed = 0;
+            MotionResolver.stop(train);
         }
         data.skyrail$journey(null);
         data.skyrail$emptySince(-1);

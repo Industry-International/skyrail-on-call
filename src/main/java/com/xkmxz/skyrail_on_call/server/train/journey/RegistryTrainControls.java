@@ -169,8 +169,7 @@ public final class RegistryTrainControls {
                 }
             });
         }
-        train.speedBeforeStall = null;
-        CallJourney.drive(train, 0);
+        MotionResolver.park(train);
         Create.RAILWAYS.markTracksDirty();
         return TrainClaims.message("emergency_stopped", train.name);
     }

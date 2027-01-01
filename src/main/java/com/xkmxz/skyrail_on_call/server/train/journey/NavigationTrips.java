@@ -173,7 +173,7 @@ public final class NavigationTrips {
     private static void boardAtStop(Train train, CollectionRun run, long now) {
         COLLECTIONS.remove(train.id, run);
         train.runtime.paused = run.trip.wasPaused;
-        CallJourney.drive(train, 0);
+        MotionResolver.park(train);
         var waiting = run.waiting;
         waiting.enterPhase(Phase.WAITING, now);
         StationStops.of(train).leaveOrigin(run.trip.plan.end(), waiting.direction());
@@ -676,14 +676,14 @@ public final class NavigationTrips {
         if (trip.passing != null) {
             if (train != null && train.navigation.destination == trip.passing.retreat.destination) {
                 SignalControl.cancelNavigation(train);
-                CallJourney.drive(train, 0);
+                MotionResolver.park(train);
             }
             trip.passing = null;
         }
         if (train == null || trip.pickup == null && !trip.phase.equals("pickup") && !trip.remoteCall) return;
         if (train.navigation.destination == trip.plan.destination) {
             SignalControl.cancelNavigation(train);
-            CallJourney.drive(train, 0);
+            MotionResolver.park(train);
         }
         train.runtime.paused = trip.wasPaused;
         Create.RAILWAYS.markTracksDirty();
@@ -906,7 +906,7 @@ public final class NavigationTrips {
         if (active != null && active.passing != null) {
             var move = active.passing;
             if (destination == move.retreat.destination && destination.aligns(train, move.retreat.arrivalEnd)) {
-                CallJourney.drive(train, 0);
+                MotionResolver.park(train);
                 move.parked = true;
             }
             return;
@@ -952,7 +952,7 @@ public final class NavigationTrips {
         if (train != null
             && trip.phase.equals("travel") && train.navigation.destination == trip.plan.destination) {
             SignalControl.cancelNavigation(train);
-            CallJourney.drive(train, 0);
+            MotionResolver.park(train);
         }
         release(train, trip);
         cancelCall(player.getServer(), player.getUUID(), trip);

@@ -786,23 +786,24 @@ public final class RailTraffic {
         return true;
     }
 
-    public static void limitNavigation(Train train) {
+    static void limitNavigation(Train train) {
         if (!(train.navigation.destination instanceof RemoteTrackDestination) || train.graph == null
             || train.carriages.isEmpty()) return;
         if (NavigationTrips.heldForPassing(train)) {
-            train.speed = 0;
+            MotionResolver.hold(train, CallJourney.StopReason.TRAIN);
             return;
         }
         int direction = train.navigation.destinationBehindTrain ? -1 : 1;
         if (train.speed != 0) direction = train.speed < 0 ? -1 : 1;
-        double speed = limit(train, direction, Math.abs(train.speed), Math.abs(train.navigation.distanceToDestination), null, null);
+        double maximum = speedLimit(train, direction, Math.abs(train.speed),
+            Math.abs(train.navigation.distanceToDestination), null, null);
         var trip = NavigationTrips.activeTrip(train);
-        if (trip != null && trip.passing != null) speed = Math.min(speed, 0.25);
-        train.speed = direction * speed;
+        if (trip != null && trip.passing != null) maximum = Math.min(maximum, 0.25);
+        MotionResolver.limit(train, direction, maximum, CallJourney.StopReason.TRAIN);
     }
 
-    static double limit(Train train, int direction, double speed, double remaining, Obstacles obstacles,
-                        SignalControl.Scan signals) {
+    static double speedLimit(Train train, int direction, double speed, double remaining, Obstacles obstacles,
+                             SignalControl.Scan signals) {
         var front = CallJourney.front(train, direction);
         if (front.edge == null || front.node1 == null || front.edge.isInterDimensional()) return 0;
         boolean navigation = train.navigation.destination instanceof RemoteTrackDestination;
@@ -856,6 +857,6 @@ public final class RailTraffic {
         state.update(null, null);
         double available = clear - STOP_GAP;
         double safe = Math.sqrt(acceleration * acceleration + 2 * acceleration * available) - acceleration;
-        return Math.min(speed, Math.min(available, safe));
+        return Math.min(available, safe);
     }
 }

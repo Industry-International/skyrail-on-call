@@ -11,7 +11,7 @@ import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.journey.RemoteTrackDestination;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
-import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
+import com.xkmxz.skyrail_on_call.server.train.journey.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
 import com.xkmxz.skyrail_on_call.server.train.journey.TrainSafety;
 import net.createmod.catnip.data.Pair;
@@ -170,10 +170,13 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
         target = "Lcom/simibubi/create/content/trains/entity/Train;tickPassiveSlowdown()V", shift = At.Shift.AFTER))
     private void skyrail$beforeMovement(Level level, CallbackInfo callback) {
         if (level.isClientSide) return;
-        Train train = (Train) (Object) this;
-        RailTraffic.limitNavigation(train);
-        SignalControl.beforeMovement(train);
-        TrainSafety.beforeMovement(train, level);
+        MotionResolver.beforeMovement((Train) (Object) this, level);
+    }
+
+    @ModifyExpressionValue(method = "tick", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/util/Mth;clamp(DDD)D"))
+    private double skyrail$restoreSpeedAfterStall(double speed, Level level) {
+        return level.isClientSide ? speed : MotionResolver.restoredSpeed((Train) (Object) this, speed);
     }
 
     // 只拦截实际碰撞，保留导航、生成及前方探测对 findCollidingTrain 的调用。
