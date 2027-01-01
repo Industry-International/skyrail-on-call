@@ -19,14 +19,16 @@ public final class TrainSafety {
 
     private TrainSafety() {}
 
-    static boolean protectedTrain(Train train) {
+    public static boolean protectedTrain(Train train) {
         return !train.invalid && !train.derailed && train.graph != null && hasProtectionSource(train);
     }
 
-    public static boolean hasProtectionSource(Train train) {
+    private static boolean hasProtectionSource(Train train) {
         if (train.navigation.destination instanceof RemoteTrackDestination || NavigationTrips.reserves(train)) return true;
-        var journey = TemporaryTrains.data(train).skyrail$journey();
-        return journey != null && journey.phase() == Phase.APPROACH;
+        var data = TemporaryTrains.data(train);
+        var journey = data.skyrail$journey();
+        return journey != null && (journey.phase() == Phase.APPROACH || data.skyrail$station() != null
+            && (journey.phase() == Phase.WAITING || journey.phase() == Phase.BOARDING));
     }
 
     static boolean held(Train train) {
@@ -75,11 +77,15 @@ public final class TrainSafety {
         var probe = new TravellingPoint(front.node1, front.node2, front.edge, front.position, front.upsideDown);
         // 仅无导航目的地时使用 control，沿驾驶员当前转向探测，不消费导航路径。
         var selector = train.navigation.control(probe);
-        for (double at = 0; at <= horizon; at += 0.5) {
-            if (obstacles.onTrack(probe.getPosition(train.graph))) return at;
-            if (Math.abs(probe.travel(train.graph, direction * 0.5, selector)) < 0.499
-                || probe.edge == null || probe.edge.isInterDimensional()
-                || probe.node1.getLocation().getDimension() != front.node1.getLocation().getDimension()) break;
+        var dimension = front.node1.getLocation().getDimension();
+        if (obstacles.onTrack(probe.getPosition(train.graph))) return 0;
+        for (double at = 0; at < horizon; at += 0.5) {
+            double step = Math.min(0.5, horizon - at);
+            double travelled = Math.abs(probe.travel(train.graph, direction * step, selector));
+            if (probe.edge == null || probe.edge.isInterDimensional() || probe.node1 == null
+                || probe.node1.getLocation().getDimension() != dimension) break;
+            if (obstacles.onTrack(probe.getPosition(train.graph))) return at + travelled;
+            if (travelled < step - 0.001) break;
         }
         return Double.POSITIVE_INFINITY;
     }

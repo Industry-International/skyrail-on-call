@@ -124,7 +124,6 @@ public final class TrainRuntime {
     public static void protectionChanged(Train train) {
         var runtime = current;
         if (train == null || !runtime.onServer()) return;
-        runtime.index.protectionChanged(train);
         runtime.components.protectionChanged(train);
     }
 }

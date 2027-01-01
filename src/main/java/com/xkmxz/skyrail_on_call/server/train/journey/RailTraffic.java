@@ -511,11 +511,12 @@ public final class RailTraffic {
         }
 
         void invalidateExisting(Train train) {
-            if (segments.containsKey(train)) dirty.add(train);
+            if (segments.containsKey(train) || uncertain.contains(train)) dirty.add(train);
         }
 
         void moved(Train train) {
-            if (!protectedOnly || segments.containsKey(train) || uncertain.contains(train)) dirty.add(train);
+            if (!protectedOnly || segments.containsKey(train) || uncertain.contains(train)
+                || TrainSafety.protectedTrain(train)) dirty.add(train);
         }
 
         private static int cell(double coordinate) {
@@ -583,7 +584,7 @@ public final class RailTraffic {
             var old = segments.remove(train);
             if (old != null) for (var body : old) index(body, false);
             if (Create.RAILWAYS.trains.get(train.id) != train) return;
-            if (protectedOnly && !TrainSafety.hasProtectionSource(train)) return;
+            if (protectedOnly && !TrainSafety.protectedTrain(train)) return;
             capture(train);
         }
 

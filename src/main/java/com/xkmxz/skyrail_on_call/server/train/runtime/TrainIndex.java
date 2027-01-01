@@ -22,7 +22,6 @@ public final class TrainIndex {
     private static final int VERIFY_INTERVAL = 200;
     private final Map<UUID, TrainState> states = new HashMap<>();
     private final Set<Train> retired = new HashSet<>();
-    private final Set<Train> protectionChanges = new HashSet<>();
     private final Set<Train> protectedCandidates = new HashSet<>();
     private final Set<Train> protectedView = Collections.unmodifiableSet(protectedCandidates);
     private final Map<Train, Integer> order = new HashMap<>();
@@ -73,10 +72,6 @@ public final class TrainIndex {
         if (tick % VERIFY_INTERVAL == 0) verify = true;
     }
 
-    void protectionChanged(Train train) {
-        if (train != null && registry != null && registry.get(train.id) == train) protectionChanges.add(train);
-    }
-
     void moved(Train train) {
         if (dimensions.isEmpty() || !temporary.members.contains(train)) return;
         for (var entry : dimensions.entrySet()) {
@@ -112,10 +107,8 @@ public final class TrainIndex {
                 var old = previous.train();
                 retired.add(old);
                 waiting.include(old, false);
-                protectionChanges.remove(old);
                 protectedCandidates.remove(old);
             }
-            protectionChanged(train);
         }
         if (previous != null && previous.claimant() != null) {
             claimed.include(previous.train(), false);
@@ -170,7 +163,6 @@ public final class TrainIndex {
         for (var train : trains.values()) {
             changed(train.id);
             signalChanged(train);
-            protectionChanged(train);
         }
         verify = false;
         rebuilds++;
@@ -213,16 +205,11 @@ public final class TrainIndex {
     }
 
     public Set<Train> protectedCandidates() {
-        if (!protectionChanges.isEmpty()) {
-            for (var train : protectionChanges) {
-                if (registry.get(train.id) == train && TrainSafety.hasProtectionSource(train)) {
-                    protectedCandidates.add(train);
-                } else {
-                    protectedCandidates.remove(train);
-                }
-            }
-            protectionChecks += protectionChanges.size();
-            protectionChanges.clear();
+        // 只在建立防撞网格时复核，避免安全判断依赖状态变更通知是否齐全。
+        protectedCandidates.clear();
+        for (var train : Create.RAILWAYS.trains.values()) {
+            if (TrainSafety.protectedTrain(train)) protectedCandidates.add(train);
+            protectionChecks++;
         }
         return protectedView;
     }
