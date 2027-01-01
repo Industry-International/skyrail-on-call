@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.menu;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -22,7 +23,7 @@ public record TrainCapturePayload(int menuId, int selected, String id, String pa
         TrainCapturePayload::new);
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToServer(TYPE, CODEC, (payload, context) -> {
+        event.registrar("1").playToServer(TYPE, Channel.CAPTURE.measure(CODEC), (payload, context) -> {
             if (context.player() instanceof ServerPlayer player
                 && player.containerMenu instanceof TrainCaptureMenu menu && menu.containerId == payload.menuId()) {
                 if (payload.selected() == -1) menu.save(player, payload.id(), payload.pack());

@@ -4,6 +4,7 @@ import static com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.
 
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Request;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.State;
+import com.xkmxz.skyrail_on_call.server.train.network.TrafficPayload;
 import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.Sample;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
 import java.time.Instant;
@@ -43,6 +44,11 @@ public final class PerformanceScreen extends ConfigScreen {
     private int selected = TOTAL;
     private int range = 1;
     private boolean timedOut;
+    private String networkMessage;
+    private boolean network;
+    private boolean supportsNetwork;
+    private NetworkPanel panel;
+    private List<Component> networkTooltip = List.of();
     private Sample[] columns;
     private float chartMax;
     private int barWidth;
@@ -51,7 +57,7 @@ public final class PerformanceScreen extends ConfigScreen {
         return label("title");
     }
 
-    private static Component label(String key, Object... args) {
+    static Component label(String key, Object... args) {
         return Component.translatable("skyrail_on_call.monitor." + key, args);
     }
 
@@ -64,9 +70,32 @@ public final class PerformanceScreen extends ConfigScreen {
         var client = Minecraft.getInstance();
         if (packet.token() == 0) {
             client.setScreen(new PerformanceScreen(null));
-        } else if (client.screen instanceof PerformanceScreen screen && packet.token() == screen.pending) {
+        } else if (client.screen instanceof PerformanceScreen screen && !screen.network && packet.token() == screen.pending) {
             screen.accept(packet);
         }
+    }
+
+    public static void receiveTraffic(TrafficPayload.State packet) {
+        var client = Minecraft.getInstance();
+        if (client.screen instanceof PerformanceScreen screen && screen.network
+            && packet.token() != 0 && packet.token() == screen.pending) {
+            screen.pending = 0;
+            screen.timedOut = false;
+            screen.panel = packet.snapshot() == null ? null : new NetworkPanel(packet.snapshot(), client.hasSingleplayerServer());
+            screen.networkMessage = packet.allowed() ? "network_disabled" : "denied";
+            screen.nextRequest = packet.allowed() ? Util.getMillis() + 1000 : Long.MAX_VALUE;
+        }
+    }
+
+    private void toggleNetwork() {
+        network = !network;
+        panel = null;
+        networkMessage = "network_wait";
+        pending = 0;
+        timedOut = false;
+        // 两种请求共享服务端 500 ms 限频。
+        nextRequest = Util.getMillis() + 550;
+        rebuildWidgets();
     }
 
     private void accept(State packet) {
@@ -101,6 +130,15 @@ public final class PerformanceScreen extends ConfigScreen {
     @Override
     public void tick() {
         if (minecraft == null || minecraft.screen != this || minecraft.player == null || minecraft.getConnection() == null) return;
+        if (network) {
+            long now = Util.getMillis();
+            if (now < nextRequest) return;
+            timedOut = pending != 0;
+            pending = ++sequence;
+            nextRequest = now + 6000;
+            PacketDistributor.sendToServer(new TrafficPayload.Request(pending));
+            return;
+        }
         if (loading != null) {
             if (!loading.isDone()) return;
             for (Sample sample : loading.getNow(List.of())) samples.put(sample.time(), sample);
@@ -129,6 +167,16 @@ public final class PerformanceScreen extends ConfigScreen {
     protected void layoutScreen() {
         if (cache == null) cache = new MonitorCache(Minecraft.getInstance());
         columns = null;
+        var connection = Minecraft.getInstance().getConnection();
+        supportsNetwork = connection != null && connection.hasChannel(TrafficPayload.Request.TYPE)
+            && connection.hasChannel(TrafficPayload.State.TYPE);
+        if (selected == TOTAL && supportsNetwork) {
+            control(426, 8, 138, 40, label(network ? "overview" : "network"), this::toggleNetwork);
+        }
+        if (network) {
+            control(756, 8, 88, 40, label("back"), this::onClose);
+            return;
+        }
         boolean home = overview();
         control(756, home ? 8 : 12, 88, 40, label("back"), this::onClose);
         control(home ? 570 : 608, home ? 8 : 82, home ? 170 : 228, home ? 40 : 38,
@@ -174,7 +222,8 @@ public final class PerformanceScreen extends ConfigScreen {
 
     @Override
     public void onClose() {
-        if (selected != TOTAL) select(TOTAL);
+        if (network) toggleNetwork();
+        else if (selected != TOTAL) select(TOTAL);
         else if (minecraft != null) minecraft.setScreen(parent);
     }
 
@@ -198,7 +247,9 @@ public final class PerformanceScreen extends ConfigScreen {
     @Override
     public void render(@Nonnull GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         hovered = null;
+        networkTooltip = List.of();
         super.render(g, mouseX, mouseY, partialTick);
+        if (!networkTooltip.isEmpty()) g.renderComponentTooltip(font, networkTooltip, mouseX, mouseY);
         if (hovered != null) {
             g.renderComponentTooltip(font, List.of(Component.literal(clock(hovered.time())),
                 label("mean", number(hovered.means()[selected])), label("peak", number(hovered.peaks()[selected])),
@@ -211,11 +262,21 @@ public final class PerformanceScreen extends ConfigScreen {
         g.pose().pushPose();
         g.pose().translate(X, Y, 0);
         g.pose().scale(0.5f, 0.5f, 1);
-        boolean home = overview();
+        boolean home = network || overview();
         g.fill(0, 0, 860, 520, 0xff181e23);
         g.fill(0, 0, 860, home ? 58 : 64, 0xff303a40);
-        drawText(g, font, title, 24, home ? 16 : 19, 500, AMBER, 2.3f, true);
+        drawText(g, font, network ? label("network") : title, 24, home ? 16 : 19, 392, AMBER, 2.3f, true);
+        if (selected == TOTAL && supportsNetwork) {
+            caption(g, label(network ? "overview" : "network"), 440, 20, 120, TEAL);
+        }
         caption(g, label("back"), 780, home ? 20 : 23, 64, TEXT);
+        if (network) {
+            caption(g, label("window"), 590, 20, 142, TEXT);
+            if (panel == null) caption(g, label(timedOut ? "timeout" : networkMessage), 250, 248, 540, MUTED);
+            else networkTooltip = panel.draw(g, font, (mouseX - X) * 2, (mouseY - Y) * 2, timedOut);
+            g.pose().popPose();
+            return;
+        }
         if (home) {
             caption(g, label("minutes", MINUTES[range]), 590, 20, 142, TEXT);
             dashboard(g);

@@ -511,6 +511,7 @@ public final class TrainEditing {
             Create.RAILWAYS.markTracksDirty();
             editor.session(null);
             CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
+            TrainRuntime.broadcast("edit", train);
         });
         return message("assembled", train.name);
     }

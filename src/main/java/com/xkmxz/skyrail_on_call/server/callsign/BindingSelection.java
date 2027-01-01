@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.callsign;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
 import java.lang.ref.WeakReference;
 import javax.annotation.Nonnull;
 import net.minecraft.core.BlockPos;
@@ -23,7 +24,7 @@ public record BindingSelection(BlockPos pos, boolean sign, long expires) impleme
     private static BindingSelection current;
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToClient(TYPE, CODEC, (selection, context) -> {
+        event.registrar("1").playToClient(TYPE, Channel.BINDING.measure(CODEC), (selection, context) -> {
             viewer = new WeakReference<>(context.player());
             current = selection.expires == 0 ? null : selection;
         });

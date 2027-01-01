@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.network;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
 import com.xkmxz.skyrail_on_call.server.train.runtime.MonitorWorld;
 import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory;
 import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.Sample;
@@ -103,8 +104,11 @@ public final class MonitorPayload {
 
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
-        registrar.playToClient(State.TYPE, State.CODEC, (packet, context) -> receiver.accept(packet));
-        registrar.playToServer(Request.TYPE, Request.CODEC, (request, context) -> {
+        registrar.playToClient(State.TYPE, Channel.HISTORY_STATE.measure(State.CODEC,
+            state -> state.samples().isEmpty() ? Channel.HISTORY_EMPTY : Channel.HISTORY_STATE),
+            (packet, context) -> receiver.accept(packet));
+        registrar.playToServer(Request.TYPE, Channel.HISTORY_REQUEST.measure(Request.CODEC,
+            request -> request.after() == 0 ? Channel.HISTORY_INITIAL : Channel.HISTORY_REQUEST), (request, context) -> {
             if (!(context.player() instanceof ServerPlayer player) || request.token() == 0) return;
             var history = TrainRuntime.timings().history();
             if (!history.allowRequest(player)) return;

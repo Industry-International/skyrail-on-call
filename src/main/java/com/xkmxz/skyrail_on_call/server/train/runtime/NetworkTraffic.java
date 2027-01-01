@@ -1,0 +1,152 @@
+package com.xkmxz.skyrail_on_call.server.train.runtime;
+
+import com.mojang.logging.LogUtils;
+import io.netty.buffer.ByteBuf;
+import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
+import net.minecraft.network.codec.StreamCodec;
+import org.slf4j.Logger;
+
+/** 统计成功编解码的云轨载荷。服务端解码上行、编码下行，本地直连可能跳过编解码。 */
+public final class NetworkTraffic {
+    private static final Logger LOGGER = LogUtils.getLogger();
+    public static final int WINDOW = 60;
+
+    public enum Group { MAP, EDITOR, DRIVE, MONITOR, GENERATION, OTHER }
+
+    public enum Channel {
+        NAV_REQUEST(Group.MAP, true), NAV_STATE(Group.MAP, false), NAV_DELTA(Group.MAP, false),
+        EDIT_ACTION(Group.EDITOR, true), EDIT_STATE(Group.EDITOR, false), EDIT_REPLY(Group.EDITOR, false),
+        PHYSICS_INPUT(Group.DRIVE, true), PHYSICS_STATE(Group.DRIVE, false),
+        CRUISE(Group.DRIVE, true), STATION(Group.DRIVE, true),
+        HISTORY_REQUEST(Group.MONITOR, true), HISTORY_INITIAL(Group.MONITOR, true), HISTORY_STATE(Group.MONITOR, false),
+        HISTORY_EMPTY(Group.MONITOR, false),
+        TRAFFIC_REQUEST(Group.MONITOR, true), TRAFFIC_STATE(Group.MONITOR, false),
+        GENERATION_REQUEST(Group.GENERATION, true), GENERATION_STATE(Group.GENERATION, false),
+        CLAIM_SEARCH(Group.OTHER, true), SETTINGS(Group.OTHER, true), CAPTURE(Group.OTHER, true),
+        CAPTURE_CORNER(Group.OTHER, true), EXPANSION_CORNER(Group.OTHER, true), BINDING(Group.OTHER, false);
+
+        public final Group group;
+        public final boolean upload;
+
+        Channel(Group group, boolean upload) {
+            this.group = group;
+            this.upload = upload;
+        }
+
+        public <B extends ByteBuf, T> StreamCodec<B, T> measure(StreamCodec<B, T> codec) {
+            return measure(codec, value -> this);
+        }
+
+        public <B extends ByteBuf, T> StreamCodec<B, T> measure(StreamCodec<B, T> codec,
+                                                              java.util.function.Function<T, Channel> classify) {
+            if (upload) {
+                return StreamCodec.of(codec::encode, buffer -> {
+                    int start = buffer.readerIndex();
+                    T value = codec.decode(buffer);
+                    TrainRuntime.traffic().record(classify.apply(value), buffer.readerIndex() - start);
+                    return value;
+                });
+            }
+            return StreamCodec.of((buffer, value) -> {
+                int start = buffer.writerIndex();
+                codec.encode(buffer, value);
+                TrainRuntime.traffic().record(classify.apply(value), buffer.writerIndex() - start);
+            }, codec::decode);
+        }
+    }
+
+    private static final Channel[] CHANNELS = Channel.values();
+
+    public record Snapshot(long[] up, long[] down, long[] bytes, long[] packets, int[] largest,
+                           long[] peaks, long broadcasts, long recipients) {
+        public Snapshot(long broadcasts, long recipients) {
+            this(new long[WINDOW], new long[WINDOW], new long[CHANNELS.length], new long[CHANNELS.length],
+                new int[CHANNELS.length], new long[CHANNELS.length], broadcasts, recipients);
+        }
+    }
+
+    private static final class Bucket {
+        long second = Long.MIN_VALUE;
+        final long[] bytes = new long[CHANNELS.length];
+        final long[] packets = new long[CHANNELS.length];
+        final int[] largest = new int[CHANNELS.length];
+        long broadcasts;
+        long recipients;
+
+        void reset(long timestamp) {
+            second = timestamp;
+            Arrays.fill(bytes, 0);
+            Arrays.fill(packets, 0);
+            Arrays.fill(largest, 0);
+            broadcasts = recipients = 0;
+        }
+    }
+
+    // 当前秒仍在写入，查询只返回此前完整的 60 秒。
+    private final Bucket[] ring = new Bucket[WINDOW + 1];
+    private volatile boolean enabled;
+
+    NetworkTraffic() {
+        Arrays.setAll(ring, i -> new Bucket());
+    }
+
+    void configure(boolean active) {
+        if (active == enabled) return;
+        synchronized (this) {
+            enabled = active;
+            if (!active) {
+                for (Bucket bucket : ring) bucket.reset(Long.MIN_VALUE);
+            }
+        }
+    }
+
+    private Bucket current() {
+        long now = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime());
+        Bucket bucket = ring[Math.floorMod(now, ring.length)];
+        if (bucket.second != now) bucket.reset(now);
+        return bucket;
+    }
+
+    private synchronized void record(Channel channel, int size) {
+        if (!enabled) return;
+        Bucket bucket = current();
+        int i = channel.ordinal();
+        bucket.bytes[i] += size;
+        bucket.packets[i]++;
+        bucket.largest[i] = Math.max(bucket.largest[i], size);
+    }
+
+    synchronized void broadcast(int tick, String event, java.util.UUID train, int players) {
+        if (!enabled) return;
+        Bucket bucket = current();
+        bucket.broadcasts++;
+        bucket.recipients += players;
+        LOGGER.debug("Create broadcast tick={} event={} train={} players={}", tick, event, train, players);
+    }
+
+    public synchronized Snapshot snapshot() {
+        if (!enabled) return null;
+        long first = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime()) - WINDOW;
+        var result = new Snapshot(0, 0);
+        long events = 0;
+        long recipients = 0;
+        for (int second = 0; second < WINDOW; second++) {
+            long time = first + second;
+            Bucket bucket = ring[Math.floorMod(time, ring.length)];
+            if (bucket.second != time) continue;
+            events += bucket.broadcasts;
+            recipients += bucket.recipients;
+            for (int i = 0; i < CHANNELS.length; i++) {
+                long[] series = CHANNELS[i].upload ? result.up : result.down;
+                series[second] += bucket.bytes[i];
+                result.bytes[i] += bucket.bytes[i];
+                result.packets[i] += bucket.packets[i];
+                result.largest[i] = Math.max(result.largest[i], bucket.largest[i]);
+                result.peaks[i] = Math.max(result.peaks[i], bucket.bytes[i]);
+            }
+        }
+        return new Snapshot(result.up, result.down, result.bytes, result.packets, result.largest,
+            result.peaks, events, recipients);
+    }
+}

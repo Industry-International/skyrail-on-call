@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.menu;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
 import java.util.Objects;
 import java.util.UUID;
 import javax.annotation.Nonnull;
@@ -61,13 +62,14 @@ public final class TrainEditorPayload {
 
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
-        registrar.playToServer(Action.TYPE, Action.CODEC, (packet, context) -> {
+        registrar.playToServer(Action.TYPE, Channel.EDIT_ACTION.measure(Action.CODEC), (packet, context) -> {
             if (context.player() instanceof ServerPlayer player
                 && player.containerMenu instanceof TrainEditorMenu menu && menu.containerId == packet.menu) {
                 menu.act(player, packet);
             }
         });
-        registrar.playToClient(State.TYPE, State.CODEC, (packet, context) -> {
+        registrar.playToClient(State.TYPE, Channel.EDIT_STATE.measure(State.CODEC,
+            state -> state.reply() ? Channel.EDIT_REPLY : Channel.EDIT_STATE), (packet, context) -> {
             if (context.player().containerMenu instanceof TrainEditorMenu menu && menu.containerId == packet.menu) {
                 menu.receive(packet.data, packet.reply);
             }

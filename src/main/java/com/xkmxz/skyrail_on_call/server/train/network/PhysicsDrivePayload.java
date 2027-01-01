@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.network;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
 import com.xkmxz.skyrail_on_call.server.train.physics.PhysicsDriving;
 import java.util.function.Consumer;
 import javax.annotation.Nonnull;
@@ -54,13 +55,13 @@ public record PhysicsDrivePayload(int session, int action) implements CustomPack
 
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
-        registrar.playToServer(TYPE, CODEC, (payload, context) -> {
+        registrar.playToServer(TYPE, Channel.PHYSICS_INPUT.measure(CODEC), (payload, context) -> {
             if (context.player() instanceof ServerPlayer player
                 && ModList.get().isLoaded("simurail") && ModList.get().isLoaded("sable")) {
                 PhysicsDriving.input(player, payload);
             }
         });
-        registrar.playToClient(State.TYPE, State.CODEC, (payload, context) -> clientHandler.accept(payload));
+        registrar.playToClient(State.TYPE, Channel.PHYSICS_STATE.measure(State.CODEC), (payload, context) -> clientHandler.accept(payload));
     }
 
     @Override

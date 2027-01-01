@@ -14,6 +14,12 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 public final class Config {
     private static final ModConfigSpec SPEC;
     private static final ModConfigSpec.BooleanValue MONITOR;
+    private static final ModConfigSpec.BooleanValue NETWORK;
+
+    public static boolean monitorNetwork() {
+        return MONITOR.get() && NETWORK.get();
+    }
+
     public static final ModConfigSpec.IntValue SAMPLE_SECONDS;
     public static final ModConfigSpec.IntValue HISTORY_SIZE;
     private static final EnumMap<Stage, ModConfigSpec.BooleanValue> MODULES = new EnumMap<>(Stage.class);
@@ -208,6 +214,7 @@ public final class Config {
         builder.comment("列车性能图表历史，由逻辑服务端采集。").push("monitor");
         MONITOR = builder.comment("无玩家查看时也持续采样。关闭后清空服务端图表历史，保留文字查询计时。")
             .define("enabled", true);
+        NETWORK = builder.comment("按秒统计最近 60 秒云轨网络载荷与 Create 广播次数。").define("network", true);
         SAMPLE_SECONDS = builder.comment("每条记录覆盖的秒数。").defineInRange("sampleSeconds", 5, 1, 300);
         HISTORY_SIZE = builder.comment("服务端保留的最近记录条数。").defineInRange("historySize", 720, 1, 3600);
         builder.comment("按模块记录每刻平均耗时及峰值。").push("modules");

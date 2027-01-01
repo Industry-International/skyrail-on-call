@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.train.network;
 
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
 import com.xkmxz.skyrail_on_call.server.train.generation.GenerationSettings;
 import java.util.ArrayList;
 import java.util.List;
@@ -120,8 +121,8 @@ public final class GenerationPayload {
 
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
-        registrar.playToClient(State.TYPE, State.CODEC, (state, context) -> receiver.accept(state));
-        registrar.playToServer(Request.TYPE, Request.CODEC, (request, context) -> {
+        registrar.playToClient(State.TYPE, Channel.GENERATION_STATE.measure(State.CODEC), (state, context) -> receiver.accept(state));
+        registrar.playToServer(Request.TYPE, Channel.GENERATION_REQUEST.measure(Request.CODEC), (request, context) -> {
             if (!(context.player() instanceof ServerPlayer player) || request.token() == 0) return;
             if (!player.hasPermissions(2)) {
                 context.reply(new State(request.token(), Result.DENIED));

@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.menu;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
 import java.util.Objects;
 import javax.annotation.Nonnull;
 import net.minecraft.nbt.CompoundTag;
@@ -87,16 +88,16 @@ public final class NavigationPayload {
 
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
-        registrar.playToServer(Request.TYPE, Request.CODEC, (packet, context) -> {
+        registrar.playToServer(Request.TYPE, Channel.NAV_REQUEST.measure(Request.CODEC), (packet, context) -> {
             if (context.player() instanceof ServerPlayer player && player.containerMenu instanceof NavigationMenu menu
                 && menu.containerId == packet.menu) menu.act(player, packet);
         });
-        registrar.playToClient(State.TYPE, State.CODEC, (packet, context) -> {
+        registrar.playToClient(State.TYPE, Channel.NAV_STATE.measure(State.CODEC), (packet, context) -> {
             if (context.player().containerMenu instanceof NavigationMenu menu && menu.containerId == packet.menu) {
                 menu.receive(packet.data);
             }
         });
-        registrar.optional().playToClient(Delta.TYPE, Delta.CODEC, (packet, context) -> {
+        registrar.optional().playToClient(Delta.TYPE, Channel.NAV_DELTA.measure(Delta.CODEC), (packet, context) -> {
             if (context.player().containerMenu instanceof NavigationMenu menu && menu.containerId == packet.menu) {
                 menu.receive(packet.apply(menu.snapshot()));
             }

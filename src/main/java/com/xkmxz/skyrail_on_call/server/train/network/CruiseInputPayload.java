@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.network;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
 import com.xkmxz.skyrail_on_call.server.train.driving.DriverCruise;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -21,7 +22,7 @@ public record CruiseInputPayload(int entityId, int gearChange) implements Custom
         CruiseInputPayload::new);
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToServer(TYPE, CODEC, (payload, context) -> {
+        event.registrar("1").playToServer(TYPE, Channel.CRUISE.measure(CODEC), (payload, context) -> {
             if (context.player() instanceof ServerPlayer player) {
                 DriverCruise.input(player, payload.entityId(), payload.gearChange());
             }

@@ -36,12 +36,24 @@ public final class TrainRuntime {
     private final MinecraftServer server;
     private final JourneyComponents components = new JourneyComponents();
     private final LifecycleComponents lifecycle = new LifecycleComponents();
+    private final NetworkTraffic traffic = new NetworkTraffic();
     private final TrainTimings timings = new TrainTimings();
     private final TrainIndex index = new TrainIndex();
     private final TrainTickContext context = new TrainTickContext();
 
     private TrainRuntime(MinecraftServer server) {
         this.server = server;
+    }
+
+    public static NetworkTraffic traffic() {
+        return current.traffic;
+    }
+
+    public static void broadcast(String event, Train train) {
+        var runtime = current;
+        if (runtime.server != null) {
+            runtime.traffic.broadcast(runtime.server.getTickCount(), event, train.id, runtime.server.getPlayerList().getPlayerCount());
+        }
     }
 
     public static TrainTimings timings() {
@@ -95,6 +107,7 @@ public final class TrainRuntime {
     public static void beforeTick(ServerTickEvent.Pre event) {
         var runtime = current;
         if (event.getServer() != runtime.server) return;
+        runtime.traffic.configure(com.xkmxz.skyrail_on_call.config.Config.monitorNetwork());
         runtime.components.spatial.beginTick();
         runtime.index.beginTick(event.getServer().getTickCount());
     }

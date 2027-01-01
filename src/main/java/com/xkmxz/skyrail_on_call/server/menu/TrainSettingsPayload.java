@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.menu;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
 import com.xkmxz.skyrail_on_call.config.Config;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -23,7 +24,7 @@ public record TrainSettingsPayload(int menuId, int seconds, boolean skip, boolea
         TrainSettingsPayload::new);
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("2").playToServer(TYPE, CODEC, (payload, context) -> {
+        event.registrar("2").playToServer(TYPE, Channel.SETTINGS.measure(CODEC), (payload, context) -> {
             if (context.player() instanceof ServerPlayer player && player.containerMenu instanceof TrainSettingsMenu menu
                 && menu.containerId == payload.menuId() && payload.seconds() >= 1
                 && payload.seconds() <= Config.MAX_STATION_STOP_SECONDS) {

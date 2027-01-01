@@ -93,6 +93,7 @@ public final class TrainClaims {
         train.owner = owner.getUUID();
         Create.RAILWAYS.markTracksDirty();
         CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
+        TrainRuntime.broadcast("claim", train);
         actor.sendSystemMessage(message("claimed", train.name, owner.getDisplayName()));
         if (actor != owner) {
             owner.sendSystemMessage(message("claimed", train.name, owner.getDisplayName()));
@@ -144,6 +145,7 @@ public final class TrainClaims {
             : player.server.overworld().getGameTime());
         Create.RAILWAYS.markTracksDirty();
         CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
+        TrainRuntime.broadcast("release", train);
         player.sendSystemMessage(message("released", train.name));
         return true;
     }

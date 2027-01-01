@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
 import com.xkmxz.skyrail_on_call.item.SkyrailItems;
 import com.xkmxz.skyrail_on_call.item.TrainExpansionToolItem;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -23,7 +24,7 @@ public record TrainExpansionCornerPayload(boolean offhand, int distanceOffset) i
         TrainExpansionCornerPayload::new);
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToServer(TYPE, CODEC, (payload, context) -> {
+        event.registrar("1").playToServer(TYPE, Channel.EXPANSION_CORNER.measure(CODEC), (payload, context) -> {
             if (!(context.player() instanceof ServerPlayer player) || player.isSpectator()
                 || player.containerMenu != player.inventoryMenu) return;
             var hand = payload.offhand() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;

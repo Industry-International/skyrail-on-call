@@ -20,6 +20,7 @@ import com.xkmxz.skyrail_on_call.server.train.network.CruiseInputPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.PhysicsDrivePayload;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload;
+import com.xkmxz.skyrail_on_call.server.train.network.TrafficPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.StationInputPayload;
 import com.xkmxz.skyrail_on_call.server.train.physics.PhysicsDriving;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
@@ -49,6 +50,7 @@ public final class Skyrail_on_call {
         bus.addListener(PhysicsDrivePayload::register);
         bus.addListener(GenerationPayload::register);
         bus.addListener(MonitorPayload::register);
+        bus.addListener(TrafficPayload::register);
         bus.addListener(TrainSettingsPayload::register);
         bus.addListener(TrainCapturePayload::register);
         bus.addListener(TrainEditorPayload::register);

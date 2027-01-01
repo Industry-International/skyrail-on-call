@@ -73,6 +73,7 @@ public final class TemporaryTrains {
         data.skyrail$emptySince(-1);
         Create.RAILWAYS.markTracksDirty();
         CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
+        TrainRuntime.broadcast("bind", train);
     }
 
     public static boolean hasTrain(ServerLevel level, BlockPos signPos) {
@@ -417,6 +418,7 @@ public final class TemporaryTrains {
             }
             Create.RAILWAYS.markTracksDirty();
             CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
+            TrainRuntime.broadcast("spawn", train);
             return new SpawnResult("called", train);
         } catch (RuntimeException error) {
             if (Create.RAILWAYS.trains.get(train.id) == train) {
@@ -586,6 +588,7 @@ public final class TemporaryTrains {
         }
         Create.RAILWAYS.markTracksDirty();
         CatnipServices.NETWORK.sendToAllClients(new RemoveTrainPacket(train));
+        TrainRuntime.broadcast("remove", train);
     }
 
     public static TemporaryTrain data(Train train) {
