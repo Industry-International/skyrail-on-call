@@ -1,5 +1,7 @@
 # 列车 ECS 架构
 
+先看[列车 ECS 架构示意图](列车ECS架构示意图.md)，可按运行时、运动裁决、防撞和实例释放找到对应的源码入口。
+
 云轨应召在逻辑服务端复用 Create 的 `Train` 实例。Create 负责原生驾驶、导航和车厢移动，云轨通过 Mixin 在移动前、轮对移动时和碰撞检测时介入。服务端刻末由 `TrainRuntime` 推进行程、派车、导航和巡航。
 
 这套混合式 ECS 有两个入口。排查本刻列车为什么移动或停车，先看 [MotionResolver](../src/main/java/com/xkmxz/skyrail_on_call/server/train/motion/MotionResolver.java)。排查任务推进、状态残留或系统执行顺序，先看 [TrainRuntime](../src/main/java/com/xkmxz/skyrail_on_call/server/train/runtime/TrainRuntime.java)。
@@ -39,7 +41,7 @@
 | 1 | `CRUISE` | 驾驶台巡航、临时车载客巡航及巡航释放请求。 |
 | 0 | `IDLE` | 空车减速或没有更高优先级请求的默认状态。 |
 
-`MotionResolver.accepts` 让巡航等系统在扫描轨道和申请信号预留前检查控制权。提交 `MotionIntent` 时再检查一次。Create 已计算出的原生速度由移动前钩子读取并限幅。云轨任务在等候时可能仍有防撞资格，控制权判断则要看当前退让状态、目的地和实际请求。
+巡航等系统在扫描轨道和申请信号预留前调用 `MotionResolver.rejects`。返回 `true` 时提前退出。提交 `MotionIntent` 时再检查一次控制权。Create 已计算出的原生速度由移动前钩子读取并限幅。云轨任务在等候时可能仍有防撞资格，控制权判断则要看当前退让状态、目的地和实际请求。
 
 `MotionConstraints` 对正反方向分别取最严格的速度上限。若前方调度限速为 0.8、信号限速为 0.5，前进速度最多为 0.5。防撞再将前进上限收紧到 0 时，倒车仍取决于反向约束。强制停车 `hold` 会同时限制两个方向的速度和轮对位移。
 
