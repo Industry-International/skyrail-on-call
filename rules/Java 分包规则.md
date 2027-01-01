@@ -13,7 +13,7 @@
 | `server.train.lifecycle` | 选轨、组装车厢、生成、查找、清除和空置回收。 |
 | `server.train.runtime` | 管理列车索引、活动与状态查询、每刻执行顺序和组件生命周期。 |
 | `server.train.component` | 按驾驶、导航、防撞、调度、信号和运动职责存储运行时组件。 |
-| `server.train.motion` | 合并运动请求与方向约束，裁决速度和轮对位移。 |
+| `server.train.motion` | 按来源仲裁本刻控制权，合并方向约束，裁决速度和轮对位移。 |
 | `server.train.safety` | 判断防撞资格，维护车体空间网格，执行预判和碰撞拦截。 |
 | `server.train.driving` | 处理驾驶台接管、挡位和自动巡航。 |
 | `server.train.physics` | 管理 SimuRail 物理驾驶组件、巡航控制和停站。 |
@@ -26,9 +26,11 @@
 | `server.menu` | 组装认领菜单、处理点击并调用认领逻辑。当前客户端使用原版箱子界面。 |
 | `server.worldgen` | 站台生成时放置和绑定叫车牌。 |
 | `client.config` | 客户端模组配置界面。新增自定义界面时归入 `client.screen`。 |
-| `mixin.create`、`mixin.tongdarailway` | 按目标模组归类。加载范围由 Mixin 配置决定。 |
+| `mixin.create`、`mixin.tongdarailway`、`mixin.simurail` | 按目标模组归类。加载范围由 Mixin 配置决定。 |
 
 ## 运行侧与依赖
+
+列车系统的调用顺序、状态归属和释放时机见[列车 ECS 架构](../docs/列车ECS架构.md)。
 
 - 服务端和共用代码不得引用 `client` 包或客户端专用 API。客户端专用入口声明 `Dist.CLIENT`。
 - 共用方块和物品可在确认处于逻辑服务端的交互分支中调用服务端逻辑。权限、扣费和世界状态修改由服务端决定。
