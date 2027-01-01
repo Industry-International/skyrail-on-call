@@ -29,8 +29,8 @@ abstract class CarriageTravelMixin {
             Operation<Double> original, @Local(argsOnly = true) Level level,
             @Local(argsOnly = true, ordinal = 0) TravellingPoint frontCarriage,
             @Local(argsOnly = true, ordinal = 1) TravellingPoint backCarriage,
-            @Local(index = 31) TravellingPoint previousPoint,
-            @Local(index = 32) TravellingPoint nextPoint) {
+            @Local(name = "prevPoint") TravellingPoint previousPoint,
+            @Local(name = "nextPoint") TravellingPoint nextPoint) {
         if (!level.isClientSide && distance != 0) {
             var carriage = (Carriage) (Object) this;
             // Match the neighbour used by Create to build the selected front/back selector.
