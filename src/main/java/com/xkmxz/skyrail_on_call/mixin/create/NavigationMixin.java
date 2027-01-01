@@ -16,6 +16,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+@SuppressWarnings("unused")
 @Mixin(value = Navigation.class, remap = false)
 abstract class NavigationMixin {
     @Shadow public Train train;
@@ -31,6 +32,7 @@ abstract class NavigationMixin {
     }
 
     // Filter after Create counts branches, so the path still records the selected switch.
+    @SuppressWarnings("LocalMayUseName")
     @ModifyExpressionValue(method = "search(DDZLjava/util/ArrayList;Lcom/simibubi/create/content/trains/entity/Navigation$StationTest;)V",
         at = @At(value = "INVOKE", target = "Ljava/util/Set;contains(Ljava/lang/Object;)Z"))
     private boolean skyrail$detour(boolean compatible, @Local Map.Entry<TrackNode, TrackEdge> target) {
