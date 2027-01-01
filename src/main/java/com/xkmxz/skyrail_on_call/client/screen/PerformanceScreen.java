@@ -26,6 +26,7 @@ public final class PerformanceScreen extends ConfigScreen {
     private static final int AMBER = 0xffffc467;
     private static final int TEXT = 0xfff4ebdc;
     private static final int MUTED = 0xffabb8bd;
+    private static final int CHART_DESIGN_WIDTH = 720;
     private static final int[] MINUTES = {1, 5, 15, 60, 180};
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
     private static final Stage[] STAGES = Stage.values();
@@ -280,7 +281,9 @@ public final class PerformanceScreen extends ConfigScreen {
     private void prepareChart(int pixels, long start, long span) {
         columns = new Sample[pixels];
         chartMax = 1;
-        barWidth = Math.clamp((int) (pixels * live.seconds() * 1000L / span) - 4, 1, 24);
+        double spacing = (double) pixels * live.seconds() * 1000 / span;
+        int maxWidth = Math.max(1, pixels / 30);
+        barWidth = Math.clamp((int) Math.round(spacing * 2 / 3), 1, maxWidth);
         for (Sample sample : samples.subMap(start, true, live.now(), true).values()) {
             int column = (int) ((sample.time() - start) * (pixels - barWidth) / span);
             float peak = sample.peaks()[selected];
@@ -298,7 +301,11 @@ public final class PerformanceScreen extends ConfigScreen {
         int ticks = home ? 1 : 4;
         long span = MINUTES[range] * 60_000L;
         long start = live.now() - span;
-        if (columns == null) prepareChart(720, start, span);
+        // 当前矩阵已包含整页自适应缩放和画板缩放，再换算到窗口物理像素。
+        double scale = g.pose().last().pose().m00() * Minecraft.getInstance().getWindow().getGuiScale();
+        int pixels = Math.max(1, (int) Math.round(CHART_DESIGN_WIDTH * scale));
+        int rows = Math.max(1, (int) Math.round(h * scale));
+        if (columns == null || columns.length != pixels) prepareChart(pixels, start, span);
         for (int i = 0; i <= ticks; i++) {
             int row = y + h * i / ticks;
             if (!home) g.fill(82, row, 812, row + 1, 0xff344047);
@@ -307,20 +314,25 @@ public final class PerformanceScreen extends ConfigScreen {
         }
         drawText(g, font, Component.literal(clock(start)), home ? 74 : 28, home ? 250 : 454, 94, MUTED, 1.4f, false);
         drawText(g, font, Component.literal(clock(live.now())), home ? 735 : 756, home ? 250 : 454, 90, MUTED, 1.4f, false);
-        int nearest = Math.max(5, barWidth);
+        double mouseColumn = (mouseX - x) * (double) pixels / CHART_DESIGN_WIDTH;
+        double nearest = Math.max(5 * scale, barWidth / 2.0);
+        g.pose().pushPose();
+        g.pose().translate(x, bottom, 0);
+        g.pose().scale((float) CHART_DESIGN_WIDTH / pixels, (float) h / rows, 1);
         for (int i = 0; i < columns.length; i++) {
             Sample sample = columns[i];
             if (sample == null) continue;
-            int peak = Math.round(h * sample.peaks()[selected] / chartMax);
-            int mean = Math.round(h * sample.means()[selected] / chartMax);
-            g.fill(x + i, bottom - peak, x + i + barWidth, bottom, AMBER);
-            g.fill(x + i, bottom - mean, x + i + barWidth, bottom, TEAL);
-            int distance = Math.abs(x + i + barWidth / 2 - mouseX);
+            int peak = Math.round(rows * sample.peaks()[selected] / chartMax);
+            int mean = Math.round(rows * sample.means()[selected] / chartMax);
+            g.fill(i, -peak, i + barWidth, 0, AMBER);
+            g.fill(i, -mean, i + barWidth, 0, TEAL);
+            double distance = Math.abs(i + barWidth / 2.0 - mouseColumn);
             if (distance <= nearest && mouseY >= y && mouseY <= bottom) {
                 nearest = distance;
                 hovered = sample;
             }
         }
+        g.pose().popPose();
         if (samples.lastKey() < start) caption(g, label("empty"), 330, y + h / 2, 440, MUTED);
     }
 }
