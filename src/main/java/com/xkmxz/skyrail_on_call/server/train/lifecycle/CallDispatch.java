@@ -191,8 +191,8 @@ final class CallDispatch {
             if (station != null && station.dimension().equals(level.dimension())) {
                 var occupancy = data.skyrail$occupancy();
                 if (occupancy != null && occupancy.holds(stop)) return true;
-                if ((occupancy == null || !occupancy.released()) && journey != null && stop.equals(journey.stop())) return true;
-                if ((occupancy == null || !occupancy.released()) && hasLoadedChunk(level, station.pos())
+                if ((occupancy == null || occupancy.isOccupied()) && journey != null && stop.equals(journey.stop())) return true;
+                if ((occupancy == null || occupancy.isOccupied()) && hasLoadedChunk(level, station.pos())
                     && level.getBlockEntity(station.pos()) instanceof CallSignEntity sign && stop.equals(sign.track())) return true;
             }
             // 使用车轮位置判断停车点占用，列车驶离后即可再次叫车。

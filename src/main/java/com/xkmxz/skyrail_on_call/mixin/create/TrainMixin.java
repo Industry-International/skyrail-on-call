@@ -194,8 +194,8 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
     }
 
     @Inject(method = "updateNavigationTarget", at = @At("HEAD"))
-    private void skyrail$trackDeparture(Level level, double travelled, CallbackInfo callback) {
-        if (!level.isClientSide && skyrail$occupancy != null && skyrail$occupancy.move(travelled))
+    private void skyrail$trackDeparture(Level level, double distance, CallbackInfo callback) {
+        if (!level.isClientSide && skyrail$occupancy != null && skyrail$occupancy.move(distance))
             com.simibubi.create.Create.RAILWAYS.markTracksDirty();
     }
 
@@ -299,31 +299,31 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
     }
 
     @Inject(method = "read", at = @At("RETURN"))
-    private static void skyrail$load(CompoundTag train, HolderLookup.Provider registries,
-                                   Map<UUID, TrackGraph> graphs, DimensionPalette dimensions,
+    private static void skyrail$load(CompoundTag tag, HolderLookup.Provider registries,
+                                   Map<UUID, TrackGraph> trackNetworks, DimensionPalette dimensions,
                                    CallbackInfoReturnable<Train> callback) {
-        CompoundTag tag = train.getCompound("skyrail_on_call");
-        ResourceLocation dimension = ResourceLocation.tryParse(tag.getString("Dimension"));
+        CompoundTag skyrailTag = tag.getCompound("skyrail_on_call");
+        ResourceLocation dimension = ResourceLocation.tryParse(skyrailTag.getString("Dimension"));
         TemporaryTrain data = (TemporaryTrain) callback.getReturnValue();
-        data.skyrail$templateId(tag.getString("TemplateId"));
-        if (tag.hasUUID("Claimant")) {
-            data.skyrail$claimant(tag.getUUID("Claimant"));
-            data.skyrail$cruisePreferences(Math.clamp(tag.getInt("StationStopSeconds"), 0,
-                com.xkmxz.skyrail_on_call.config.Config.MAX_STATION_STOP_SECONDS), tag.getBoolean("SkipStations"),
-                tag.getBoolean("ReverseCruise"));
-        } else if (dimension != null && tag.contains("Sign", Tag.TAG_LONG)) {
+        data.skyrail$templateId(skyrailTag.getString("TemplateId"));
+        if (skyrailTag.hasUUID("Claimant")) {
+            data.skyrail$claimant(skyrailTag.getUUID("Claimant"));
+            data.skyrail$cruisePreferences(Math.clamp(skyrailTag.getInt("StationStopSeconds"), 0,
+                com.xkmxz.skyrail_on_call.config.Config.MAX_STATION_STOP_SECONDS), skyrailTag.getBoolean("SkipStations"),
+                skyrailTag.getBoolean("ReverseCruise"));
+        } else if (dimension != null && skyrailTag.contains("Sign", Tag.TAG_LONG)) {
             data.skyrail$station(GlobalPos.of(ResourceKey.create(Registries.DIMENSION, dimension),
-                BlockPos.of(tag.getLong("Sign"))));
-            if (tag.contains("Occupancy", Tag.TAG_COMPOUND))
-                data.skyrail$occupancy(StationOccupancy.load(tag.getCompound("Occupancy")));
-            if (tag.contains("Journey", Tag.TAG_COMPOUND)) {
-                data.skyrail$journey(JourneyState.load(tag.getCompound("Journey")));
+                BlockPos.of(skyrailTag.getLong("Sign"))));
+            if (skyrailTag.contains("Occupancy", Tag.TAG_COMPOUND))
+                data.skyrail$occupancy(StationOccupancy.load(skyrailTag.getCompound("Occupancy")));
+            if (skyrailTag.contains("Journey", Tag.TAG_COMPOUND)) {
+                data.skyrail$journey(JourneyState.load(skyrailTag.getCompound("Journey")));
             }
-        } else if (tag.getBoolean("CommandSpawned")) {
+        } else if (skyrailTag.getBoolean("CommandSpawned")) {
             data.skyrail$markCommandSpawned();
         }
         if (data.skyrail$station() != null || data.skyrail$commandSpawned()) {
-            data.skyrail$emptySince(tag.contains("EmptySince", Tag.TAG_LONG) ? tag.getLong("EmptySince") : -1);
+            data.skyrail$emptySince(skyrailTag.contains("EmptySince", Tag.TAG_LONG) ? skyrailTag.getLong("EmptySince") : -1);
         }
     }
 }

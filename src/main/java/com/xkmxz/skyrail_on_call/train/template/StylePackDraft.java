@@ -192,16 +192,6 @@ public final class StylePackDraft {
         return (part.isJsonObject() ? part.getAsJsonObject().get("blueprint") : part).getAsString();
     }
 
-    public void putBlueprint(String folder, String id, Path source) throws IOException {
-        if (!validId(id) || !List.of("heads", "carriages", "tails").contains(folder)) throw new IllegalArgumentException();
-        TrainTemplates.readFile(source);
-        byte[] contents;
-        try (var input = Files.newInputStream(source, LinkOption.NOFOLLOW_LINKS)) {
-            contents = input.readNBytes(StylePacks.MAX_ENTRY_BYTES + 1);
-        }
-        putBlueprint(folder, id, contents);
-    }
-
     void putBlueprint(String folder, String id, byte[] contents) throws IOException {
         var entry = "blueprints/" + folder + "/" + id + ".nbt";
         long size = files.values().stream().mapToLong(bytes -> bytes.length).sum();

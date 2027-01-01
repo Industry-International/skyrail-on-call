@@ -43,13 +43,7 @@ public final class BlueprintClaimCosts {
         return cost;
     }
 
-    public static void saveBlueprint(Path source, String id, net.minecraft.core.Direction front,
-                                                  boolean replace, boolean custom, String item, String count) throws IOException {
-        JsonObject next = cost(id, custom, item, count);
-        TrainTemplates.writeBlueprint(source, id, front, replace, true, next);
-    }
-
-    static synchronized void write(String id, @Nullable JsonObject cost) throws IOException {
+    private static synchronized void write(String id, @Nullable JsonObject cost) throws IOException {
         Path target = file();
         JsonObject entries = read(target);
         if (cost == null) {

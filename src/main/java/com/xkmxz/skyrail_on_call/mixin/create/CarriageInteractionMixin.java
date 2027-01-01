@@ -21,13 +21,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value = AbstractContraptionEntity.class, remap = false)
 abstract class CarriageInteractionMixin {
     @Inject(method = "handlePlayerInteraction", at = @At("HEAD"), cancellable = true)
-    private void skyrail$openClaimMenu(Player player, BlockPos localPos, Direction face, InteractionHand hand,
+    private void skyrail$openClaimMenu(Player player, BlockPos localPos, Direction side, InteractionHand interactionHand,
                                       CallbackInfoReturnable<Boolean> result) {
         // Mixin 在运行时织入目标类，this 的实际类型由目标类决定。
         //noinspection ConstantValue
         if (!((Object) this instanceof CarriageContraptionEntity carriage) || !player.isShiftKeyDown()
-            || player.isSpectator() || hand != InteractionHand.MAIN_HAND
-            || AllItems.WRENCH.isIn(player.getItemInHand(hand))) {
+            || player.isSpectator() || interactionHand != InteractionHand.MAIN_HAND
+            || AllItems.WRENCH.isIn(player.getItemInHand(interactionHand))) {
             return;
         }
         //noinspection resource

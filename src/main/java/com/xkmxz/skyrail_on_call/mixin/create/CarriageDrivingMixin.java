@@ -45,19 +45,19 @@ abstract class CarriageDrivingMixin implements CarriageDrivingAccess {
     }
 
     @Inject(method = "startControlling", at = @At("RETURN"))
-    private void skyrail$startDriving(BlockPos controls, Player player, CallbackInfoReturnable<Boolean> result) {
+    private void skyrail$startDriving(BlockPos controlsLocalPos, Player player, CallbackInfoReturnable<Boolean> result) {
         if (player instanceof ServerPlayer driver && result.getReturnValueZ()) {
-            DriverCruise.start((CarriageContraptionEntity) (Object) this, controls, driver);
+            DriverCruise.start((CarriageContraptionEntity) (Object) this, controlsLocalPos, driver);
         }
     }
 
     @Inject(method = "control", at = @At("HEAD"), cancellable = true)
-    private void skyrail$manualInput(BlockPos controls, Collection<Integer> keys, Player player,
+    private void skyrail$manualInput(BlockPos controlsLocalPos, Collection<Integer> heldControls, Player player,
                                     CallbackInfoReturnable<Boolean> result) {
         // Mixin 在运行时织入目标类，this 的实际类型由目标类决定。
         //noinspection ConstantValue
         if (player instanceof ServerPlayer driver
-            && DriverCruise.handleControls((CarriageContraptionEntity) (Object) this, controls, keys, driver)) {
+            && DriverCruise.handleControls((CarriageContraptionEntity) (Object) this, controlsLocalPos, heldControls, driver)) {
             result.setReturnValue(true);
         }
     }

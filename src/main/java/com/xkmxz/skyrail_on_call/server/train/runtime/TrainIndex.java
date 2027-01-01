@@ -5,7 +5,6 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.server.train.safety.TrainProtection;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -215,14 +214,6 @@ public final class TrainIndex {
     public boolean protectedCandidate(Train train) {
         protectionChecks++;
         return TrainProtection.isProtected(train);
-    }
-
-    public Set<Train> protectedCandidates() {
-        var candidates = new HashSet<Train>();
-        for (var train : Create.RAILWAYS.trains.values()) {
-            if (protectedCandidate(train)) candidates.add(train);
-        }
-        return Collections.unmodifiableSet(candidates);
     }
 
     public record Statistics(int trains, int temporary, long rebuilds, long updates, long protectionChecks, long visited) {}

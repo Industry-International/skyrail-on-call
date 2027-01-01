@@ -19,8 +19,8 @@ abstract class TrainRelocatorMixin {
     @Inject(method = "relocate", at = @At(value = "INVOKE",
         target = "Lcom/simibubi/create/content/trains/entity/Train;collectInitiallyOccupiedSignalBlocks()V",
         shift = At.Shift.AFTER))
-    private static void skyrail$relocated(Train train, Level level, BlockPos pos, BezierTrackPointLocation curve,
-            boolean direction, Vec3 look, boolean simulate, CallbackInfoReturnable<Boolean> callback) {
+    private static void skyrail$relocated(Train train, Level level, BlockPos pos, BezierTrackPointLocation bezier,
+            boolean bezierDirection, Vec3 lookAngle, boolean simulate, CallbackInfoReturnable<Boolean> callback) {
         if (level.isClientSide) return;
         TrainRuntime.moved(train);
         TrainRuntime.protectionChanged(train);

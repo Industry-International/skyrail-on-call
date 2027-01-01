@@ -513,7 +513,7 @@ public final class TemporaryTrains {
             if (NavigationTrips.collecting(train)) continue;
             JourneyState journey = data.skyrail$journey();
             if (journey != null && !CallJourney.validateBoarding(server, train, data, journey, now)) continue;
-            if (data.skyrail$station() != null && (data.skyrail$occupancy() == null || !data.skyrail$occupancy().released())
+            if (data.skyrail$station() != null && (data.skyrail$occupancy() == null || data.skyrail$occupancy().isOccupied())
                 && (journey == null || journey.phase() != JourneyState.Phase.APPROACH)) {
                 if (context.hasRider(train)) boarded(train);
             }

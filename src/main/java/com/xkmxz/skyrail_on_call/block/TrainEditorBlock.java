@@ -40,7 +40,7 @@ public final class TrainEditorBlock extends Block implements EntityBlock {
     protected InteractionResult useWithoutItem(@Nonnull BlockState state, @Nonnull Level level, @Nonnull BlockPos pos,
                                                @Nonnull Player player, @Nonnull BlockHitResult hit) {
         if (player.getOffhandItem().is(SkyrailItems.TRAIN_EXPANSION_TOOL.get())) return InteractionResult.PASS;
-        if (level instanceof ServerLevel server && player instanceof ServerPlayer caller
+        if (level instanceof ServerLevel && player instanceof ServerPlayer caller
             && level.getBlockEntity(pos) instanceof TrainEditorEntity editor) {
             TrainEditorMenu.open(caller, editor);
         }

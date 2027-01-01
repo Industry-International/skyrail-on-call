@@ -72,7 +72,7 @@ public final class ClaimPaymentScreen extends AbstractContainerScreen<ClaimPayme
         panel(g, x + 5, y + 27, imageWidth - 10, 20, BRONZE, true);
         panel(g, x + 5, y + 51, imageWidth - 10, menu.actionTop() - 58, WELL, true);
         int inventoryY = menu.inventoryTop() - 17;
-        inventory(g, x + (imageWidth - 176) / 2, y + inventoryY, 176, imageHeight - inventoryY);
+        inventory(g, x + (imageWidth - INVENTORY_WIDTH) / 2, y + inventoryY, imageHeight - inventoryY);
         for (int index = 0; index < menu.slots.size(); index++) {
             var slot = menu.getSlot(index);
             boolean payment = index < menu.paymentSlots();
@@ -106,6 +106,6 @@ public final class ClaimPaymentScreen extends AbstractContainerScreen<ClaimPayme
         text(g, font, Component.literal(confirm.active ? "✓" : "·"), 274, 70, 16, confirm.active ? GREEN : TEXT);
         text(g, font, label("return_materials"), menu.showsAdmin() ? 86 : 9, menu.actionTop() + 6,
             menu.showsAdmin() ? 104 : 182, INK);
-        text(g, font, playerInventoryTitle, (imageWidth - 176) / 2 + 9, menu.inventoryTop() - 12, 157, INK);
+        text(g, font, playerInventoryTitle, (imageWidth - INVENTORY_WIDTH) / 2 + 9, menu.inventoryTop() - 12, 157, INK);
     }
 }

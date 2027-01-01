@@ -27,16 +27,6 @@ public record TrainSeries(String id, Component label, List<CarriageRange> format
         return List.copyOf(result);
     }
 
-    public List<TrainTemplate> minimum() {
-        var result = new ArrayList<TrainTemplate>();
-        for (var part : formation) {
-            for (int i = 0; i < part.min(); i++) {
-                result.add(part.blueprint());
-            }
-        }
-        return List.copyOf(result);
-    }
-
     public Component preview() {
         MutableComponent order = Component.empty();
         for (var part : formation) {

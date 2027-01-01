@@ -15,9 +15,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = StationBlock.class, remap = false)
 abstract class StationRemovalMixin {
     @Inject(method = "onRemove", at = @At("HEAD"))
-    private void skyrail$removeLink(BlockState state, Level level, BlockPos pos, BlockState next,
-                                    boolean moving, CallbackInfo callback) {
-        if (level instanceof ServerLevel server && !state.is(next.getBlock())) {
+    private void skyrail$removeLink(BlockState state, Level worldIn, BlockPos pos, BlockState newState,
+                                    boolean isMoving, CallbackInfo callback) {
+        if (worldIn instanceof ServerLevel server && !state.is(newState.getBlock())) {
             StationBindings.get(server).remove(server, pos);
         }
     }

@@ -23,8 +23,8 @@ abstract class CarriageTravelMixin {
             + "Lcom/simibubi/create/content/trains/entity/TravellingPoint$ITurnListener;"
             + "Lcom/simibubi/create/content/trains/entity/TravellingPoint$IPortalListener;)D"))
     private double skyrail$guardTravel(TravellingPoint point, TrackGraph graph, double distance,
-            TravellingPoint.ITrackSelector selector, TravellingPoint.IEdgePointListener signals,
-            TravellingPoint.ITurnListener turns, TravellingPoint.IPortalListener portals,
+            TravellingPoint.ITrackSelector trackSelector, TravellingPoint.IEdgePointListener signalListener,
+            TravellingPoint.ITurnListener turnListener, TravellingPoint.IPortalListener portalListener,
             Operation<Double> original, @Local(argsOnly = true) Level level,
             @Local(argsOnly = true, ordinal = 0) TravellingPoint frontCarriage,
             @Local(argsOnly = true, ordinal = 1) TravellingPoint backCarriage,
@@ -40,7 +40,7 @@ abstract class CarriageTravelMixin {
         }
         var edge = point.edge;
         double position = point.position;
-        double travelled = original.call(point, graph, distance, selector, signals, turns, portals);
+        double travelled = original.call(point, graph, distance, trackSelector, signalListener, turnListener, portalListener);
         if (!level.isClientSide && (edge != point.edge || position != point.position)) {
             var carriage = (Carriage) (Object) this;
             var dimension = edge == point.edge && edge != null && !edge.isInterDimensional() && point.node1 != null

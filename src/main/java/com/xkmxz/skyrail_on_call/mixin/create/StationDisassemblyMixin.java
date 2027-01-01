@@ -10,15 +10,16 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+@SuppressWarnings("unused")
 @Mixin(value = StationBlockEntity.class, remap = false)
 abstract class StationDisassemblyMixin {
     @Inject(method = "tryDisassembleTrain", at = @At("HEAD"), cancellable = true)
-    private void skyrail$checkDisassembly(ServerPlayer player, CallbackInfoReturnable<Boolean> callback) {
+    private void skyrail$checkDisassembly(ServerPlayer sender, CallbackInfoReturnable<Boolean> callback) {
         if (Config.allowStandardStationDisassembly()) return;
         var station = ((StationBlockEntity) (Object) this).getStation();
         var train = station == null ? null : station.getPresentTrain();
         if (train != null && TemporaryTrains.isSummoned(train)) {
-            if (player != null) player.sendSystemMessage(Component.translatable("skyrail_on_call.train_editor.use_editor"));
+            if (sender != null) sender.sendSystemMessage(Component.translatable("skyrail_on_call.train_editor.use_editor"));
             callback.setReturnValue(false);
         }
     }

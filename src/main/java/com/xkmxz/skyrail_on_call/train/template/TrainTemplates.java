@@ -1,6 +1,5 @@
 package com.xkmxz.skyrail_on_call.train.template;
 
-import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import com.xkmxz.skyrail_on_call.config.Config;
@@ -204,25 +203,10 @@ public final class TrainTemplates {
         return importBlueprint(directory().resolve(id + EXTENSION), id, front);
     }
 
-    public static Preview previewBlueprint(Path file, String id, @Nullable Direction front) throws IOException {
-        return BlueprintTemplate.read(id, readFile(file), front);
-    }
-
-    public static Preview importBlueprint(Path file, String id, @Nullable Direction front) throws IOException {
-        return importBlueprint(file, id, front, true);
-    }
-
-    public static void importNewBlueprint(Path file, String id, @Nullable Direction front) throws IOException {
-        importBlueprint(file, id, front, false);
-    }
-
-    private static Preview importBlueprint(Path file, String id, @Nullable Direction front, boolean replace) throws IOException {
-        return writeBlueprint(file, id, front, replace, false, null);
-    }
-
-    static synchronized Preview writeBlueprint(Path file, String id, @Nullable Direction front, boolean replace,
-                                                boolean editing, @Nullable JsonObject cost) throws IOException {
-        if (!validId(id) || (DEFAULT_ID.equals(id) && !(editing && replace))) throw new TemplateValidationException("filename");
+    public static synchronized Preview importBlueprint(Path file, String id, @Nullable Direction front) throws IOException {
+        if (!validId(id) || DEFAULT_ID.equals(id)) {
+            throw new TemplateValidationException("filename");
+        }
         Path imported = singleBlueprintDirectory();
         Files.createDirectories(imported);
         Path target = imported.resolve(id + EXTENSION);
@@ -236,11 +220,10 @@ public final class TrainTemplates {
                 Files.write(staging, input.readNBytes((int) MAX_FILE_BYTES + 1));
             }
             Preview preview = BlueprintTemplate.read(id, readFile(staging), front);
-            if (editing && replace) readFile(target);
             Path stagedFront = Files.createTempFile(imported, id + "-", ".tmp");
             try {
                 Files.writeString(stagedFront, preview.front().getName());
-                installBlueprint(staging, target, stagedFront, direction, replace, editing, id, cost);
+                installBlueprint(staging, target, stagedFront, direction);
             } finally {
                 Files.deleteIfExists(stagedFront);
             }
@@ -250,20 +233,17 @@ public final class TrainTemplates {
         }
     }
 
-    private static void installBlueprint(Path staging, Path target, Path stagedFront, Path direction,
-                                         boolean replace, boolean editing, String id, JsonObject cost) throws IOException {
+    private static void installBlueprint(Path staging, Path target, Path stagedFront, Path direction) throws IOException {
         Path backup = null;
         Path previousFront = null;
         try {
-            if (replace && Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
                 backup = backup(target);
             }
             if (Files.exists(direction, LinkOption.NOFOLLOW_LINKS)) previousFront = backup(direction);
-            if (replace) Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            else Files.move(staging, target);
+            Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             try {
                 Files.move(stagedFront, direction, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                if (editing) BlueprintClaimCosts.write(id, cost);
             } catch (IOException | RuntimeException failure) {
                 restore(target, backup, failure);
                 restore(direction, previousFront, failure);
@@ -293,27 +273,6 @@ public final class TrainTemplates {
             else Files.move(backup, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException rollback) {
             failure.addSuppressed(rollback);
-        }
-    }
-
-    public static Map<String, TrainSeries> previewPack(Path file) throws IOException {
-        return StylePacks.read(file).series();
-    }
-
-    public static void installPack(Path file) throws IOException {
-        String pack = StylePacks.read(file).languages().keySet().iterator().next();
-        if (stylePackSources().containsKey(pack)) {
-            throw new TemplateValidationException("duplicate_pack");
-        }
-        Path target = stylePackDirectory().resolve(pack + ".zip");
-        Path stage = Files.createTempFile(stylePackDirectory(), "pack-", ".tmp");
-        try {
-            Files.copy(file, stage, StandardCopyOption.REPLACE_EXISTING);
-            StylePacks.read(stage);
-            Files.move(stage, target);
-            reloadStylePacks();
-        } finally {
-            Files.deleteIfExists(stage);
         }
     }
 

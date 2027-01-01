@@ -84,10 +84,10 @@ public final class TrainBodyGrid {
         index(body, true);
     }
 
-    private static boolean matches(List<Body> existing, int index, Vec3 from, Vec3 to) {
-        if (existing == null || index >= existing.size()) return false;
+    private static boolean segmentChanged(List<Body> existing, int index, Vec3 from, Vec3 to) {
+        if (existing == null || index >= existing.size()) return true;
         var body = existing.get(index);
-        return body.from.equals(from) && body.to.equals(to);
+        return !body.from.equals(from) || !body.to.equals(to);
     }
 
     // 复核和建表走同一条路径，包括车厢间的连接段和跨维度断点。
@@ -113,8 +113,8 @@ public final class TrainBodyGrid {
             var from = first.getPosition(train.graph);
             var to = last.getPosition(train.graph);
             if (compare) {
-                if (previous != null && !matches(existing, next++, previous, from)) return false;
-                if (!matches(existing, next++, from, to)) return false;
+                if (previous != null && segmentChanged(existing, next++, previous, from)) return false;
+                if (segmentChanged(existing, next++, from, to)) return false;
             } else {
                 if (previous != null) add(train, previous, from);
                 add(train, from, to);

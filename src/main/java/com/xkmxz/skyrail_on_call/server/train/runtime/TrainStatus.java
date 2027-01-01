@@ -71,7 +71,7 @@ public final class TrainStatus {
             var data = TemporaryTrains.data(train);
             if (Create.RAILWAYS.trains.get(train.id) == train && TemporaryTrains.isTemporary(data)
                 && sign.equals(data.skyrail$station())
-                && (data.skyrail$occupancy() == null || !data.skyrail$occupancy().released())) return train;
+                && (data.skyrail$occupancy() == null || data.skyrail$occupancy().isOccupied())) return train;
         }
         return null;
     }

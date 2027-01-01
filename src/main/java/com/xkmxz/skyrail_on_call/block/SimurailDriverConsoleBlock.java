@@ -73,7 +73,7 @@ final class SimurailDriverConsoleBlock extends HorizontalDirectionalBlock {
     @Nonnull
     protected InteractionResult useWithoutItem(@Nonnull BlockState state, @Nonnull Level level, @Nonnull BlockPos pos,
                                                @Nonnull Player player, @Nonnull BlockHitResult hit) {
-        if (level instanceof ServerLevel serverLevel && player instanceof ServerPlayer serverPlayer) {
+        if (level instanceof ServerLevel && player instanceof ServerPlayer serverPlayer) {
             var mods = ModList.get();
             String message;
             if (!mods.isLoaded("simurail") || !mods.isLoaded("sable")) {

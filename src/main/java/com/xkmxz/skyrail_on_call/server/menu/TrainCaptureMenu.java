@@ -81,7 +81,8 @@ public final class TrainCaptureMenu extends AbstractContainerMenu {
         return List.copyOf(values);
     }
 
-    public TrainCaptureMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public TrainCaptureMenu(int id, @SuppressWarnings("unused") Inventory inventory,
+                            RegistryFriendlyByteBuf buffer) {
         super(ClaimMenuTypes.TRAIN_CAPTURE.get(), id);
         selected = buffer.readVarInt();
         count = buffer.readVarInt();

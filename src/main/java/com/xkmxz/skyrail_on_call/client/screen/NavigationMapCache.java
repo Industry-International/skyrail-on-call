@@ -26,6 +26,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.storage.LevelResource;
 
 final class NavigationMapCache {
+    private static final int MAX_TILES = 160;
     private static final int BACKGROUND = 0xFFE3E1CF;
     private static final int FORMAT = 0x534B0001;
     private static final int SIDE = XaeroTerrain.SIDE;
@@ -43,7 +44,7 @@ final class NavigationMapCache {
     private record Tile(int[] pixels, long sourceTime, long checkedAt) {}
     private record View(double x, double z, double scale, int width, int height, int revision) {}
 
-    private final Map<Region, Tile> tiles = lru(160);
+    private final Map<Region, Tile> tiles = tileCache();
     private final Map<Region, CompletableFuture<Tile>> pending = new LinkedHashMap<>();
     private ClientLevel level;
     private Scope scope;
@@ -54,10 +55,10 @@ final class NavigationMapCache {
 
     static NavigationMapCache get() { return INSTANCE; }
 
-    private static <K, V> Map<K, V> lru(int limit) {
+    private static Map<Region, Tile> tileCache() {
         return new LinkedHashMap<>(16, 0.75f, true) {
-            @Override protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
-                return size() > limit;
+            @Override protected boolean removeEldestEntry(Map.Entry<Region, Tile> eldest) {
+                return size() > MAX_TILES;
             }
         };
     }

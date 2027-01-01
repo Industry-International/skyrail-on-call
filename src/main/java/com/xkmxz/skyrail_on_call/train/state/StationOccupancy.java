@@ -25,7 +25,7 @@ public final class StationOccupancy {
 
     public boolean holds(BlockPos track) { return !released && track.equals(stop); }
 
-    public boolean released() { return released; }
+    public boolean isOccupied() { return !released; }
 
     public void board() { boarded = true; }
 

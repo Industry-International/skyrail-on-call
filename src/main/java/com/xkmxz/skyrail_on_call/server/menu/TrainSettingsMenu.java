@@ -55,7 +55,8 @@ public final class TrainSettingsMenu extends AbstractContainerMenu {
             });
     }
 
-    public TrainSettingsMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public TrainSettingsMenu(int id, @SuppressWarnings("unused") Inventory inventory,
+                             RegistryFriendlyByteBuf buffer) {
         this(id, null, null, buffer.readBoolean(), buffer.readVarInt(), buffer.readBoolean(), buffer.readBoolean(),
             buffer.readVarInt());
     }

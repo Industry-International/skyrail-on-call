@@ -10,6 +10,7 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 
 final class ClaimGui {
+    static final int INVENTORY_WIDTH = 176;
     static final int DARK = 0xFF363635;
     static final int WELL = 0xFF2E2E2D;
     static final int METAL = 0xFFC4C4C4;
@@ -47,9 +48,9 @@ final class ClaimGui {
         panel(g, x, y, size, size, material ? 0xFF785A37 : 0xFF888888, true);
     }
 
-    static void inventory(GuiGraphics g, int x, int y, int width, int height) {
-        panel(g, x, y, width, height, METAL, false);
-        AllGuiTextures.PLAYER_INVENTORY.render(g, x + (width - AllGuiTextures.PLAYER_INVENTORY.getWidth()) / 2, y + 1);
+    static void inventory(GuiGraphics g, int x, int y, int height) {
+        panel(g, x, y, INVENTORY_WIDTH, height, METAL, false);
+        AllGuiTextures.PLAYER_INVENTORY.render(g, x + (INVENTORY_WIDTH - AllGuiTextures.PLAYER_INVENTORY.getWidth()) / 2, y + 1);
     }
 
     static void text(GuiGraphics g, Font font, Component text, int x, int y, int width, int color) {
