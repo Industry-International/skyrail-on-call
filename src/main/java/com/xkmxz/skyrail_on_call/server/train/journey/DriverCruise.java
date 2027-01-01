@@ -6,7 +6,7 @@ import com.simibubi.create.Create;
 import com.simibubi.create.content.contraptions.actors.trainControls.ControlsBlock;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
-import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTickContext;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney.StopReason;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
@@ -16,9 +16,9 @@ import java.util.Objects;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 public final class DriverCruise {
     private static final int GEARS = 5;
@@ -130,10 +130,8 @@ public final class DriverCruise {
         return true;
     }
 
-    public static void tick(ServerTickEvent.Post event) {
+    public static void tick(MinecraftServer server) {
         var driving = components();
-        var server = event.getServer();
-        int now = TrainRuntime.context().tick();
         driving.sessions.entrySet().removeIf(entry -> !isCurrent(entry.getKey(), entry.getValue())
             || !entry.getValue().isDriver(server.getPlayerList().getPlayer(entry.getValue().driver)));
         var iterator = driving.cruises.entrySet().iterator();
@@ -170,14 +168,21 @@ public final class DriverCruise {
                 session.reason = reason;
             }
         }
+    }
+
+    public static void finishTick(TrainTickContext context) {
+        var driving = components();
+        var server = context.server();
+        int now = context.tick();
         SignalControl.finishTick();
         StationStops.tick(driving.sessions.keySet());
         if (now % Config.Performance.PASSENGER_STATUS.get() == 0) {
-            for (var player : server.getPlayerList().getPlayers()) {
+            for (var player : context.passengerCandidates()) {
                 Train train = TemporaryTrains.playerTrain(player);
-                if (train == null || isDriving(player, train)) continue;
+                if (train == null || server.getPlayerList().getPlayer(player.getUUID()) != player
+                    || isDriving(player, train)) continue;
                 //noinspection resource
-                Component status = StationStops.status(train, player.serverLevel().getGameTime());
+                Component status = TrainStatus.passengerMessage(train, player.serverLevel().getGameTime());
                 if (status != null) {
                     player.displayClientMessage(status, true);
                 }
@@ -248,12 +253,12 @@ public final class DriverCruise {
             ? Component.translatable(MESSAGE + (now < session.unavailableUntil ? "unavailable" : "manual"), key)
             : Component.translatable(MESSAGE + "active", gear, Math.round(speedLimit(gear) * 200) / 10.0, key);
         if (gear > 0 && session.reason != StopReason.NONE) {
-            var detail = session.reason == StopReason.SIGNAL ? SignalControl.waitReason(session.entity.getCarriage().train) : null;
+            var detail = session.reason == StopReason.SIGNAL ? TrainStatus.waitReason(session.entity.getCarriage().train) : null;
             message.append(" · ").append(detail != null ? detail
                 : Component.translatable(MESSAGE + session.reason.name().toLowerCase(Locale.ROOT)));
         }
         //noinspection resource
-        Component station = gear > 0 ? StationStops.status(session.entity.getCarriage().train,
+        Component station = gear > 0 ? TrainStatus.passengerMessage(session.entity.getCarriage().train,
             driver.serverLevel().getGameTime()) : null;
         if (station != null) {
             message.append(" ? ").append(station);

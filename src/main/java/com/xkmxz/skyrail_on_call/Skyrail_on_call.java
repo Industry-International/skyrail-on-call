@@ -63,9 +63,9 @@ public final class Skyrail_on_call {
         NeoForge.EVENT_BUS.addListener(TrackConnections::reset);
         NeoForge.EVENT_BUS.addListener(TrainRuntime::start);
         NeoForge.EVENT_BUS.addListener(TrainRuntime::beforeTick);
-        NeoForge.EVENT_BUS.addListener(TemporaryTrains::tick);
+        NeoForge.EVENT_BUS.addListener(TrainRuntime::ridersChanged);
+        NeoForge.EVENT_BUS.addListener(TrainRuntime::afterTick);
         NeoForge.EVENT_BUS.addListener(TemporaryTrains::reset);
-        NeoForge.EVENT_BUS.addListener(DriverCruise::tick);
         NeoForge.EVENT_BUS.addListener(DriverCruise::reset);
         NeoForge.EVENT_BUS.addListener(TrainRuntime::stop);
         if (ModList.get().isLoaded("simurail") && ModList.get().isLoaded("sable")) {

@@ -9,10 +9,7 @@ import com.simibubi.create.content.trains.signal.SignalEdgeGroup;
 import com.simibubi.create.content.trains.station.GlobalStation;
 import com.simibubi.create.content.trains.station.StationBlockEntity;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
-import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
-import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
-import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
-import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
+import com.xkmxz.skyrail_on_call.server.train.journey.TrainStatus;
 import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
 import java.util.Locale;
 import java.util.function.Predicate;
@@ -51,51 +48,12 @@ public final class RailDisplayData {
         return graph == null ? null : link.station(graph);
     }
 
-    private record Service(@Nullable Train train, String status) {}
-
-    private static Service service(ServerLevel level, BlockEntity source) {
+    private static TrainStatus.Service service(ServerLevel level, BlockEntity source) {
         var bindings = StationBindings.get(level);
         var link = bindings.at(source.getBlockPos());
-        var station = station(source, bindings, link);
-        if (station != null) {
-            var present = station.getPresentTrain();
-            if (present != null) {
-                boolean arrived = link == null || present.graph != null && link.station(present.graph) == station
-                    && StationStops.parked(present, station);
-                return new Service(present, arrived ? "arrived" : "occupied");
-            }
-        }
-        var imminent = station == null ? null : station.getImminentTrain();
-        if (link == null && imminent != null) return approaching(imminent);
-        if (link == null && !(source instanceof CallSignEntity)) {
-            return new Service(null, station == null ? "unavailable" : "idle");
-        }
-
-        var sign = link == null ? source.getBlockPos() : link.sign();
-        var pos = GlobalPos.of(level.dimension(), sign);
-        var called = TemporaryTrains.find(level, sign);
-        var journey = called == null ? null : TemporaryTrains.data(called).skyrail$journey();
-        boolean collecting = called != null && NavigationTrips.collecting(called);
-        // 停靠记录恢复前，候车列车的占用优先于另一辆正在接近的列车。
-        if (!collecting && journey != null && (journey.phase() == Phase.WAITING || journey.phase() == Phase.BOARDING)) {
-            return new Service(called, link == null ? "boarding" : "occupied");
-        }
-        if (link != null) {
-            var boarding = NavigationTrips.boardingClaimedTrain(pos, link.track());
-            if (boarding != null) return new Service(boarding, "occupied");
-            if (imminent != null) return approaching(imminent);
-        }
-        if (called != null) {
-            if (collecting || journey != null && journey.phase() == Phase.APPROACH) return approaching(called);
-            return new Service(called, "occupied");
-        }
-        var inbound = NavigationTrips.inboundTrain(pos);
-        if (inbound != null) return approaching(inbound);
-        return new Service(null, TemporaryTrains.pending(pos) ? "dispatching" : "idle");
-    }
-
-    private static Service approaching(Train train) {
-        return new Service(train, SignalControl.waiting(train) ? "waiting_signal" : "approaching");
+        var sign = link != null ? link.sign() : source instanceof CallSignEntity ? source.getBlockPos() : null;
+        var pos = sign == null ? null : GlobalPos.of(level.dimension(), sign);
+        return TrainStatus.service(pos, station(source, bindings, link), link);
     }
 
     public static Component stopStatus(ServerLevel level, BlockEntity source) {
@@ -113,9 +71,9 @@ public final class RailDisplayData {
     }
 
     public static Component stopWait(ServerLevel level, BlockEntity source) {
-        var train = service(level, source).train();
-        if (train == null) return text("none");
-        return Component.translatable("skyrail_on_call.display.seconds", SignalControl.waitTicks(train) / 20);
+        var service = service(level, source);
+        if (service.train() == null) return text("none");
+        return Component.translatable("skyrail_on_call.display.seconds", service.waitSeconds());
     }
 
     private record Section(SignalBoundary boundary, boolean side, SignalEdgeGroup group) {
@@ -183,7 +141,7 @@ public final class RailDisplayData {
     public static Component waitingTrain(@SuppressWarnings("unused") ServerLevel level, BlockEntity source) {
         var section = section(source);
         return section == null ? text("unavailable") : names(Create.RAILWAYS.trains.values(),
-            train -> SignalControl.waitingAt(train, section.boundary.id, section.side));
+            train -> TrainStatus.waitingAt(train, section.boundary.id, section.side));
     }
 
     public static Component signalType(@SuppressWarnings("unused") ServerLevel level, BlockEntity source) {
@@ -202,8 +160,8 @@ public final class RailDisplayData {
         if (section == null) return text("unavailable");
         var details = Component.empty();
         for (var train : Create.RAILWAYS.trains.values()) {
-            if (!SignalControl.waitingAt(train, section.boundary.id, section.side)) continue;
-            var detail = SignalControl.waitReason(train);
+            if (!TrainStatus.waitingAt(train, section.boundary.id, section.side)) continue;
+            var detail = TrainStatus.waitReason(train);
             if (detail == null) continue;
             if (!details.getSiblings().isEmpty()) details.append(", ");
             details.append(train.name).append(" · ").append(detail);

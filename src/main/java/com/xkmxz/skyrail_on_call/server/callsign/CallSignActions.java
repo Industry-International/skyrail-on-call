@@ -4,6 +4,7 @@ import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.item.CallSignItem;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationMenu;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.journey.TrainStatus;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.train.template.StationNameGroup.StationName;
 import javax.annotation.Nullable;
@@ -111,7 +112,7 @@ public final class CallSignActions {
             || sign.distSqr(track) > limit * limit) {
             return "selection_out_of_range";
         }
-        if (TemporaryTrains.hasTrain(level, sign)) {
+        if (TrainStatus.hasCall(GlobalPos.of(level.dimension(), sign))) {
             return "already_called";
         }
         if (!TemporaryTrains.isCallStop(level, track)) {

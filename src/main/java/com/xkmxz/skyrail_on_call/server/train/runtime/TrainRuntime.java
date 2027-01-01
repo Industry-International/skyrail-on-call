@@ -1,9 +1,15 @@
 package com.xkmxz.skyrail_on_call.server.train.runtime;
 
 import com.simibubi.create.content.trains.entity.Train;
+import com.xkmxz.skyrail_on_call.server.train.journey.DriverCruise;
 import com.xkmxz.skyrail_on_call.server.train.journey.JourneyComponents;
+import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import java.util.UUID;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.event.entity.EntityMountEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -34,6 +40,12 @@ public final class TrainRuntime {
         current = new TrainRuntime(null);
     }
 
+    public static void ridersChanged(EntityMountEvent event) {
+        var runtime = current;
+        if (event.getEntityMounting() instanceof ServerPlayer player && player.server == runtime.server
+            && runtime.onServer()) runtime.context.invalidateRiders();
+    }
+
     public static void beforeTick(ServerTickEvent.Pre event) {
         var runtime = current;
         if (event.getServer() != runtime.server) return;
@@ -41,16 +53,25 @@ public final class TrainRuntime {
         runtime.index.beginTick(event.getServer().getTickCount());
     }
 
-    public static TrainTickContext beginPost(MinecraftServer server) {
+    // 移动前的制动和碰撞拦截留在 Create 的列车钩子中。这里按原顺序推进移动后的系统。
+    public static void afterTick(ServerTickEvent.Post event) {
         var runtime = current;
-        runtime.context.update(server);
-        if (runtime.index.refresh()) runtime.components.clearBodies();
-        runtime.index.releaseRetired(runtime.components);
-        return runtime.context;
-    }
-
-    public static TrainTickContext context() {
-        return current.context;
+        var server = event.getServer();
+        if (runtime.server != server) return;
+        var context = runtime.context;
+        context.update(server);
+        try {
+            if (runtime.index.refresh()) runtime.components.clearBodies();
+            runtime.index.releaseRetired(runtime.components);
+            RailTraffic.cleanup();
+            TemporaryTrains.tick(context);
+            TemporaryTrains.dispatch(context.gameTime());
+            NavigationTrips.tick(server, context.gameTime());
+            DriverCruise.tick(server);
+            DriverCruise.finishTick(context);
+        } finally {
+            context.clear();
+        }
     }
 
     public static TrainIndex index() {

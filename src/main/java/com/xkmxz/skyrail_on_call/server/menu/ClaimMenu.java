@@ -7,6 +7,7 @@ import com.xkmxz.skyrail_on_call.config.TrainNames;
 import com.xkmxz.skyrail_on_call.server.train.claim.TrainClaims;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.journey.RegistryTrainControls;
+import com.xkmxz.skyrail_on_call.server.train.journey.TrainStatus;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -315,7 +316,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
 
     private boolean matches(ServerPlayer player, Train train, String query) {
         return query.isEmpty() || TrainNames.matches(train.name, query)
-            || train.id.toString().contains(query) || ownerName(player, train).toLowerCase(Locale.ROOT).contains(query);
+            || train.id.toString().contains(query) || TrainStatus.ownerName(player.server, train).toLowerCase(Locale.ROOT).contains(query);
     }
 
     private boolean canPreview(ServerPlayer player, Train train) {
@@ -336,20 +337,13 @@ public final class ClaimMenu extends AbstractContainerMenu {
         var location = TrainClaims.location(player, train);
         List<Component> lines = new ArrayList<>();
         lines.add(TrainClaims.message("owner", TemporaryTrains.data(train).skyrail$claimant() == null
-            ? TrainClaims.message("unclaimed") : Component.literal(ownerName(player, train))));
+            ? TrainClaims.message("unclaimed") : Component.literal(TrainStatus.ownerName(player.server, train))));
         lines.add(location == null ? TrainClaims.message("unknown_location")
             : TrainClaims.message("location", location.dimension().location().toString(), location.pos().toShortString()));
         lines.add(TrainClaims.message("carriages", train.carriages.size()));
-        lines.add(TrainClaims.message(TemporaryTrains.hasPassengers(train) ? "has_passengers" : "empty_train"));
+        lines.add(TrainClaims.message(TrainStatus.occupied(train) ? "has_passengers" : "empty_train"));
         lines.add(Component.literal(train.id.toString()));
         return icon(train.name, lines);
-    }
-
-    private String ownerName(ServerPlayer player, Train train) {
-        UUID owner = TemporaryTrains.data(train).skyrail$claimant();
-        if (owner == null) return "";
-        var cache = player.server.getProfileCache();
-        return cache == null ? owner.toString() : cache.get(owner).map(com.mojang.authlib.GameProfile::getName).orElse(owner.toString());
     }
 
     private static Component quota(ServerPlayer player) {

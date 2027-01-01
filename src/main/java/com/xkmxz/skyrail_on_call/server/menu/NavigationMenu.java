@@ -2,7 +2,6 @@ package com.xkmxz.skyrail_on_call.server.menu;
 
 import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
 
-import com.mojang.authlib.GameProfile;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
@@ -16,6 +15,7 @@ import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.SignTrainRemoval;
+import com.xkmxz.skyrail_on_call.server.train.journey.TrainStatus;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.Comparator;
@@ -393,13 +393,6 @@ public final class NavigationMenu extends AbstractContainerMenu {
             .toList();
     }
 
-    private String ownerName(ServerPlayer player, Train train) {
-        var owner = TemporaryTrains.data(train).skyrail$claimant();
-        if (owner == null) return "";
-        var cache = player.server.getProfileCache();
-        return cache == null ? owner.toString() : cache.get(owner).map(GameProfile::getName).orElse(owner.toString());
-    }
-
     private static Vec3 railPosition(Train train, TravellingPoint point, ResourceKey<Level> dimension) {
         if (point.edge == null || point.node1 == null || point.edge.isInterDimensional()
             || !dimension.equals(point.node1.getLocation().getDimension()) || point.edge.getLength() <= 0) return null;
@@ -411,17 +404,13 @@ public final class NavigationMenu extends AbstractContainerMenu {
         row.putUUID("Train", train.id);
         row.putString("Name", encode(train.name, player));
         row.putBoolean("Selected", train.id.equals(trainId));
-        if (mode == Mode.ADMIN) row.putString("Owner", ownerName(player, train));
-        boolean journey = NavigationTrips.reserves(train);
-        boolean running = journey || train.navigation.destination != null;
-        boolean occupied = TemporaryTrains.hasPassengers(train);
-        row.putBoolean("Journey", journey);
-        row.putBoolean("Running", running);
-        row.putBoolean("Occupied", occupied);
+        if (mode == Mode.ADMIN) row.putString("Owner", TrainStatus.ownerName(player.server, train));
+        var movement = TrainStatus.movement(train);
+        row.putBoolean("Journey", movement.journey());
+        row.putBoolean("Running", movement.running());
+        row.putBoolean("Occupied", movement.occupied());
         row.putInt("Cars", train.carriages.size());
-        String status = journey ? "train_running" : running ? "other_navigation" : occupied ? "train_occupied"
-            : mode == Mode.PERSONAL ? "callable" : "train_available";
-        row.putString("Status", encode(NavigationTrips.text(status), player));
+        row.putString("Status", encode(NavigationTrips.text(movement.label(mode == Mode.PERSONAL)), player));
         var dimension = navigationDimension(player, train);
         var level = player.server.getLevel(dimension);
         var pos = level == null ? null : TemporaryTrains.position(train, train.carriages.getFirst(), level);
@@ -465,7 +454,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         if (!trainQuery.isEmpty()) {
             entries = entries.stream().filter(train -> train.name.getString().toLowerCase(Locale.ROOT).contains(trainQuery)
                 || train.id.toString().contains(trainQuery)
-                || ownerName(player, train).toLowerCase(Locale.ROOT).contains(trainQuery)).toList();
+                || TrainStatus.ownerName(player.server, train).toLowerCase(Locale.ROOT).contains(trainQuery)).toList();
         }
         int pageSize = mode == Mode.PERSONAL ? 2 : 3;
         int lastPage = Math.max(0, (entries.size() - 1) / pageSize);
@@ -831,7 +820,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             if (trip.phase.equals("arrived")) next.putDouble("Remaining", 0);
             next.putString("Phase", trip.phase);
             if (!trip.passingStatus().isEmpty()) next.putString("Passing", trip.passingStatus());
-            if (trip.active() && train != null && com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic.waiting(train))
+            if (trip.active() && train != null && TrainStatus.trafficWait(train))
                 next.putBoolean("TrafficWait", true);
             if (trip.failure != null) next.putString("Failure", encode(trip.failure, player));
             if (trip.destinationSign != null) next.put("Selected", NavigationStations.position(trip.destinationSign));

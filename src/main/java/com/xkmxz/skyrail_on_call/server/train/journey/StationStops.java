@@ -352,14 +352,14 @@ public final class StationStops {
 
     static Component status(Train train, long now) {
         var state = components().stops.get(train);
-        if (state == null || !state.running) {
-            return null;
-        }
+        if (state == null || !state.running) return null;
+        var data = TemporaryTrains.data(train);
+        if (!Objects.equals(state.claimant, data.skyrail$claimant())) return null;
         if (state.holding != null) {
             return Component.translatable(TEXT + "holding", state.holding.displayName(),
                 Math.max(0, (state.departure - now + 19) / 20));
         }
-        if (skips(train)) {
+        if (state.claimant == null ? state.skip : data.skyrail$skipStations()) {
             return Component.translatable(TEXT + "continuous");
         }
         if (state.skipNext) {

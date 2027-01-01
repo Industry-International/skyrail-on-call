@@ -755,8 +755,7 @@ public final class NavigationTrips {
             && (trip.phase.equals("boarding") || trip.phase.equals("preparing"));
     }
 
-    public static void tick(MinecraftServer server) {
-        long now = TrainRuntime.context().gameTime();
+    public static void tick(MinecraftServer server, long now) {
         tickCollections(server, now);
         var iterator = TRIPS.entrySet().iterator();
         while (iterator.hasNext()) {

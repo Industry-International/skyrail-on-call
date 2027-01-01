@@ -6,6 +6,7 @@ import com.mojang.logging.LogUtils;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.Create;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTickContext;
 import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations.Station;
 import com.simibubi.create.content.contraptions.actors.trainControls.ControlsBlock;
 import com.simibubi.create.content.trains.entity.AddTrainPacket;
@@ -23,6 +24,7 @@ import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
 import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
+import com.xkmxz.skyrail_on_call.server.train.journey.TrainStatus;
 import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
 import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
@@ -31,7 +33,6 @@ import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -47,7 +48,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import org.slf4j.Logger;
@@ -61,15 +61,7 @@ public final class TemporaryTrains {
     }
 
     public static Train find(ServerLevel level, BlockPos signPos) {
-        GlobalPos station = GlobalPos.of(level.dimension(), signPos);
-        for (Train train : TrainRuntime.index().atStation(station)) {
-            var data = data(train);
-            if (Create.RAILWAYS.trains.get(train.id) == train && isTemporary(data) && station.equals(data.skyrail$station())
-                && (data.skyrail$occupancy() == null || !data.skyrail$occupancy().released())) {
-                return train;
-            }
-        }
-        return null;
+        return TrainStatus.called(GlobalPos.of(level.dimension(), signPos));
     }
 
     public static void bindCall(Train train, UUID caller, GlobalPos station, StationOccupancy occupancy) {
@@ -84,7 +76,7 @@ public final class TemporaryTrains {
     }
 
     public static boolean hasTrain(ServerLevel level, BlockPos signPos) {
-        return find(level, signPos) != null || pending(GlobalPos.of(level.dimension(), signPos));
+        return TrainStatus.hasCall(GlobalPos.of(level.dimension(), signPos));
     }
 
     public static boolean pending(GlobalPos station) {
@@ -509,29 +501,22 @@ public final class TemporaryTrains {
         data.skyrail$occupancy().board();
     }
 
-    public static void tick(ServerTickEvent.Post event) {
-        var context = TrainRuntime.beginPost(event.getServer());
-        RailTraffic.cleanup();
+    public static void tick(TrainTickContext context) {
+        var server = context.server();
         long now = context.gameTime();
         long emptyTimeoutTicks = Config.emptyTimeoutTicks();
+        var temporary = TrainRuntime.index().temporary();
+        if (temporary.isEmpty()) return;
         List<Train> expired = new ArrayList<>();
-        HashSet<Train> ridden = null;
-        for (Train train : TrainRuntime.index().temporary()) {
+        for (Train train : temporary) {
             TemporaryTrain data = data(train);
             if (!isTemporary(data) || train.invalid || Create.RAILWAYS.trains.get(train.id) != train) continue;
             if (NavigationTrips.collecting(train)) continue;
             JourneyState journey = data.skyrail$journey();
-            if (journey != null && !CallJourney.validateBoarding(event.getServer(), train, data, journey, now)) continue;
+            if (journey != null && !CallJourney.validateBoarding(server, train, data, journey, now)) continue;
             if (data.skyrail$station() != null && (data.skyrail$occupancy() == null || !data.skyrail$occupancy().released())
                 && (journey == null || journey.phase() != JourneyState.Phase.APPROACH)) {
-                if (ridden == null) {
-                    ridden = new HashSet<>();
-                    for (var player : event.getServer().getPlayerList().getPlayers()) {
-                        var vehicle = playerTrain(player);
-                        if (vehicle != null) ridden.add(vehicle);
-                    }
-                }
-                if (ridden.contains(train)) boarded(train);
+                if (context.hasRider(train)) boarded(train);
             }
             if (journey == null && NavigationTrips.reserves(train)) {
                 continue;
@@ -539,13 +524,13 @@ public final class TemporaryTrains {
             if (journey != null) {
                 if (journey.graphApproach() && journey.phase() == JourneyState.Phase.APPROACH
                     && !CallDispatch.hasTickets(train)) {
-                    CallJourney.abortApproach(event.getServer(), train, journey, now);
+                    CallJourney.abortApproach(server, train, journey, now);
                     if (data.skyrail$journey() == null) continue;
                 }
                 if (journey.phase() == JourneyState.Phase.WAITING && NavigationTrips.holdForBoarding(train)) {
                     continue;
                 }
-                if (CallJourney.tick(event.getServer(), train, data, journey, hasPassengers(train), now, emptyTimeoutTicks)) {
+                if (CallJourney.tick(server, train, data, journey, hasPassengers(train), now, emptyTimeoutTicks)) {
                     expired.add(train);
                 }
                 continue;
@@ -568,10 +553,12 @@ public final class TemporaryTrains {
                 remove(train);
             }
         }
+    }
+
+    public static void dispatch(long now) {
         CallDispatch.releaseCompleted();
         CallDispatch.tick(now);
         TrainPreparation.tick();
-        NavigationTrips.tick(event.getServer());
     }
 
     public static void reset(@SuppressWarnings("unused") ServerStoppingEvent event) {

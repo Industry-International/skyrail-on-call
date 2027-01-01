@@ -7,8 +7,7 @@ import com.simibubi.create.content.trains.station.StationBlockEntity;
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.menu.BindingMenu;
-import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
-import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.server.train.journey.TrainStatus;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainPlacement;
 import java.lang.ref.WeakReference;
 import java.util.Map;
@@ -176,7 +175,7 @@ public final class BindingActions {
     }
 
     private static boolean busy(ServerLevel level, BlockPos sign) {
-        return TemporaryTrains.hasTrain(level, sign) || NavigationTrips.usesSign(GlobalPos.of(level.dimension(), sign));
+        return TrainStatus.signInUse(GlobalPos.of(level.dimension(), sign));
     }
 
     private static String bind(ServerPlayer player, CallSignEntity sign, StationBlockEntity station) {
