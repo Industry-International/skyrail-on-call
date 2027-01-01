@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.journey;
 
+import static com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime.components;
+
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
@@ -11,6 +13,7 @@ import com.simibubi.create.content.trains.signal.SignalBlock.SignalType;
 import com.simibubi.create.content.trains.signal.SignalBoundary;
 import com.simibubi.create.content.trains.signal.SignalEdgeGroup;
 import com.simibubi.create.content.trains.station.GlobalStation;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.config.Config.Signal;
 import com.xkmxz.skyrail_on_call.mixin.create.NavigationAccess;
@@ -39,12 +42,11 @@ public final class SignalControl {
         long skyrail$revision();
     }
 
-    // 巡航只参与 Create 每刻重建的占用表，避免写入原生导航的存档预留。
-    private static final Map<Train, Scan> ACTIVE = new HashMap<>();
 
     public static void cancelNavigation(Train train) {
         var navigation = train.navigation;
         navigation.cancelNavigation();
+        TrainRuntime.protectionChanged(train);
         navigation.waitingForSignal = null;
         navigation.ticksWaitingForSignal = 0;
         navigation.distanceToSignal = Double.MAX_VALUE;
@@ -60,7 +62,7 @@ public final class SignalControl {
     }
 
     public static boolean waiting(Train train) {
-        var scan = ACTIVE.get(train);
+        var scan = components().scans.get(train);
         return nativeWait(train) || scan != null && scan.passage == Passage.WAIT && scan.waitTicks > 0;
     }
 
@@ -69,13 +71,13 @@ public final class SignalControl {
             var wait = train.navigation.waitingForSignal;
             return boundary.equals(wait.getFirst()) && side == wait.getSecond();
         }
-        var scan = ACTIVE.get(train);
+        var scan = components().scans.get(train);
         return scan != null && scan.stopped && boundary.equals(scan.blocked) && side == scan.side;
     }
 
     @Nullable
     public static Component waitReason(Train train) {
-        var scan = ACTIVE.get(train);
+        var scan = components().scans.get(train);
         if (scan == null || !scan.freeCruise || !scan.stopped || nativeWait(train)) return null;
         String reason = switch (scan.passage) {
             case INVALID -> "signal.invalid";
@@ -99,7 +101,7 @@ public final class SignalControl {
 
     public static int waitTicks(Train train) {
         if (nativeWait(train)) return train.navigation.ticksWaitingForSignal;
-        var scan = ACTIVE.get(train);
+        var scan = components().scans.get(train);
         return scan == null ? 0 : scan.waitTicks;
     }
 
@@ -123,7 +125,7 @@ public final class SignalControl {
         if (!deferPassing(train) || train.graph == null || !stoppedAtSignal(train)) return Map.of();
         var result = new HashMap<Train, Set<UUID>>();
         if (!nativeWait(train)) {
-            var scan = ACTIVE.get(train);
+            var scan = components().scans.get(train);
             if (scan != null && scan.passage == Passage.WAIT && scan.obstacle != null) {
                 addBlockers(train, scan.obstacle, scan.obstacleSide, result);
             }
@@ -157,12 +159,12 @@ public final class SignalControl {
     }
 
     public static boolean reserved(Train train, SignalEdgeGroup group) {
-        var scan = ACTIVE.get(train);
+        var scan = components().scans.get(train);
         return train.reservedSignalBlocks.contains(group.id) || scan != null && scan.reserve && scan.holds(group);
     }
 
     public static Component reservationName(Train train, SignalEdgeGroup group) {
-        var scan = ACTIVE.get(train);
+        var scan = components().scans.get(train);
         if (scan == null || !scan.cruise || !scan.reserve) return train.name;
         boolean found = false;
         for (var r : scan.groups) {
@@ -175,7 +177,7 @@ public final class SignalControl {
     }
 
     public static void earlyTick(Train train) {
-        var scan = ACTIVE.get(train);
+        var scan = components().scans.get(train);
         if (scan == null) return;
         if (train.invalid || train.derailed || scan.freeCruise && train.speed * scan.direction < 0
             || train.navigation.destination != null && (scan.freeCruise || !(train.navigation.destination instanceof RemoteTrackDestination))) {
@@ -196,7 +198,7 @@ public final class SignalControl {
 
     // 所有列车完成 earlyTick 后，Create 即将读取本刻位移。此处只收紧无目的地巡航速度。
     public static void beforeMovement(Train train) {
-        var scan = ACTIVE.get(train);
+        var scan = components().scans.get(train);
         if (scan == null || !scan.freeCruise) return;
         if (train.navigation.destination != null || train.speed * scan.direction < 0) {
             release(train);
@@ -211,7 +213,7 @@ public final class SignalControl {
 
     // Create 在 Carriage.travel 中叠加车厢间距和转向架修正，按轮对的最终位移检查两端。
     public static double limitTravel(Train train, TravellingPoint point, double distance) {
-        var scan = ACTIVE.get(train);
+        var scan = components().scans.get(train);
         if (scan == null || !scan.freeCruise || train.navigation.destination != null) return distance;
         if (scan.invalidated) return 0;
         int moving = distance > 0 ? 1 : -1;
@@ -227,12 +229,12 @@ public final class SignalControl {
     }
 
     public static void release(Train train) {
-        var scan = ACTIVE.remove(train);
+        var scan = components().scans.remove(train);
         if (scan != null) scan.withdraw();
     }
 
     static void finishTick() {
-        ACTIVE.values().removeIf(scan -> {
+        components().scans.values().removeIf(scan -> {
             if (scan.refreshed) {
                 scan.refreshed = false;
                 return false;
@@ -243,8 +245,8 @@ public final class SignalControl {
     }
 
     static void reset() {
-        ACTIVE.values().forEach(Scan::withdraw);
-        ACTIVE.clear();
+        components().scans.values().forEach(Scan::withdraw);
+        components().scans.clear();
     }
 
     static boolean blocked(SignalBoundary signal, TrackNode toward, Train train) {
@@ -320,7 +322,7 @@ public final class SignalControl {
             graphChecksum = graph.getChecksum();
             this.direction = direction;
             reserve = train != null && Signal.RESERVE.enabled();
-            var previous = ACTIVE.get(train);
+            var previous = components().scans.get(train);
             boolean recover = reserve && chain && (previous == null || previous.groups.isEmpty());
             if (this.cruise) {
                 if (previous != null && previous.cruise && previous.graph == graph
@@ -585,7 +587,7 @@ public final class SignalControl {
 
         // 巡航沿实车的默认转向查找出口，不能用旁路的绿灯放行。
         void findExit(ServerLevel level, TravellingPoint scout, double remaining, StationStops stops, double travelled) {
-            var previous = ACTIVE.get(train);
+            var previous = components().scans.get(train);
             if (!cruise && previous != null && previous != this && chainStart != null
                 && chainStart.equals(previous.chainStart) && previous.validReservations()
                 && previous.groups.stream().anyMatch(Reservation::cross)) {
@@ -759,7 +761,7 @@ public final class SignalControl {
         }
 
         void finish(boolean stoppedAtSignal, double available) {
-            var previous = ACTIVE.remove(train);
+            var previous = components().scans.remove(train);
             if (previous != null) previous.withdraw();
             stopped = stoppedAtSignal;
             if (stopped && blocked != null && passage == Passage.WAIT) {
@@ -782,7 +784,7 @@ public final class SignalControl {
                 retainChain(previous);
             }
             if (!groups.isEmpty() || stoppedAtSignal || freeCruise) {
-                ACTIVE.put(train, this);
+                components().scans.put(train, this);
                 publish();
             }
         }

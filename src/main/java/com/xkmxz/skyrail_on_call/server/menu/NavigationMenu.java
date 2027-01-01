@@ -368,7 +368,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         if (remoteJourney != null) return remoteJourney.retained() ? remoteJourney : null;
         if (displayedTrip != null && !displayedTrip.retained()) displayedTrip = null;
         if (inspectedTrip != null) {
-            var train = Create.RAILWAYS.trains.get(inspectedTrip.train);
+            var train = inspectedTrip.currentTrain();
             if (inspectedTrip.retained() && (eligible(player, train) || !inspectedTrip.active() && mode == Mode.ADMIN))
                 return inspectedTrip;
             inspectedTrip = null;
@@ -677,7 +677,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         }
         if (pendingSpawn != null) {
             if (!pendingSpawn.active() || !pendingSpawn.retained()) pendingSpawn = null;
-            else if (pendingSpawn.train != null) {
+            else if (pendingSpawn.currentTrain() != null) {
                 trainSource = Source.EXISTING;
                 trainId = pendingSpawn.train;
                 trainQuery = "";
@@ -685,7 +685,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 pendingSpawn = null;
             }
         }
-        var train = Create.RAILWAYS.trains.get(showTrip ? trip.train : trainId);
+        var train = showTrip ? trip.currentTrain() : Create.RAILWAYS.trains.get(trainId);
         boolean personalTrainSelected = mode == Mode.PERSONAL && eligible(player, Create.RAILWAYS.trains.get(trainId));
         if (mode == Mode.PERSONAL && !showTrip && !personalTrainSelected) {
             train = null;

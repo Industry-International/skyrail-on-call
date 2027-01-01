@@ -7,6 +7,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.station.GlobalStation;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.journey.RemoteTrackDestination;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
@@ -104,6 +105,7 @@ abstract class TrainMixin implements TemporaryTrain {
             skyrail$cruisePreferences(0, false, false);
         }
         skyrail$claimant = owner;
+        TrainRuntime.changed((Train) (Object) this);
     }
 
     @Override
@@ -114,6 +116,7 @@ abstract class TrainMixin implements TemporaryTrain {
     @Override
     public void skyrail$journey(JourneyState journey) {
         skyrail$journey = journey;
+        TrainRuntime.protectionChanged((Train) (Object) this);
     }
 
     @Override
@@ -124,6 +127,7 @@ abstract class TrainMixin implements TemporaryTrain {
     @Override
     public void skyrail$markCommandSpawned() {
         skyrail$commandSpawned = true;
+        TrainRuntime.changed((Train) (Object) this);
     }
 
     @Override
@@ -134,6 +138,7 @@ abstract class TrainMixin implements TemporaryTrain {
     @Override
     public void skyrail$station(GlobalPos station) {
         skyrail$station = station;
+        TrainRuntime.changed((Train) (Object) this);
         if (station == null) skyrail$occupancy = null;
     }
 
@@ -154,7 +159,9 @@ abstract class TrainMixin implements TemporaryTrain {
 
     @Inject(method = "earlyTick", at = @At("TAIL"))
     private void skyrail$restoreCruiseReservations(Level level, CallbackInfo callback) {
-        if (!level.isClientSide) SignalControl.earlyTick((Train) (Object) this);
+        if (level.isClientSide) return;
+        Train train = (Train) (Object) this;
+        SignalControl.earlyTick(train);
     }
 
     @Inject(method = "tick", at = @At(value = "INVOKE",
@@ -187,6 +194,11 @@ abstract class TrainMixin implements TemporaryTrain {
             com.simibubi.create.Create.RAILWAYS.markTracksDirty();
     }
 
+    @Inject(method = {"detachFromTracks", "reattachToTracks"}, at = @At("RETURN"))
+    private void skyrail$tracksChanged(CallbackInfo callback) {
+        TrainRuntime.moved((Train) (Object) this);
+    }
+
     @WrapMethod(method = "tick")
     private void skyrail$tickRemoteDestination(Level level, Operation<Void> original) {
         Train train = (Train) (Object) this;
@@ -196,6 +208,7 @@ abstract class TrainMixin implements TemporaryTrain {
             original.call(level);
         }
         if (!level.isClientSide) {
+            TrainRuntime.moved(train);
             int gear = DriverCruise.gear(train);
             boolean claimable = !train.invalid && TemporaryTrains.isTemporary(this);
             if (gear == skyrail$lastGear && claimable == skyrail$lastClaimable) return;

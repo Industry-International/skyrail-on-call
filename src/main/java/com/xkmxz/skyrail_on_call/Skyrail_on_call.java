@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call;
 
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.block.RailDisplaySource;
 import com.xkmxz.skyrail_on_call.config.Config;
@@ -60,10 +61,13 @@ public final class Skyrail_on_call {
         NeoForge.EVENT_BUS.addListener(TrackConnections::loaded);
         NeoForge.EVENT_BUS.addListener(TrackConnections::tick);
         NeoForge.EVENT_BUS.addListener(TrackConnections::reset);
+        NeoForge.EVENT_BUS.addListener(TrainRuntime::start);
+        NeoForge.EVENT_BUS.addListener(TrainRuntime::beforeTick);
         NeoForge.EVENT_BUS.addListener(TemporaryTrains::tick);
         NeoForge.EVENT_BUS.addListener(TemporaryTrains::reset);
         NeoForge.EVENT_BUS.addListener(DriverCruise::tick);
         NeoForge.EVENT_BUS.addListener(DriverCruise::reset);
+        NeoForge.EVENT_BUS.addListener(TrainRuntime::stop);
         if (ModList.get().isLoaded("simurail") && ModList.get().isLoaded("sable")) {
             NeoForge.EVENT_BUS.addListener(PhysicsDriving::tick);
             NeoForge.EVENT_BUS.addListener(PhysicsDriving::reset);

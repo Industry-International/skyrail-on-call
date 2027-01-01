@@ -64,7 +64,7 @@ public record SignTrainRemoval(UUID token, UUID trainId, Component name, double 
         var journey = data.skyrail$journey();
         if (journey != null && journey.phase() == JourneyState.Phase.WAITING
             && !player.getUUID().equals(nearest.owner)) return Check.failed("delete_waiting");
-        if (CallDispatch.hasTickets(nearest.id) || !NavigationTrips.canRemoveAtSign(nearest))
+        if (CallDispatch.hasTickets(nearest) || !NavigationTrips.canRemoveAtSign(nearest))
             return Check.failed("delete_busy");
         var preview = new SignTrainRemoval(UUID.randomUUID(), nearest.id, nearest.name.copy(), Math.sqrt(best),
             sign, sign.track(), level.getGameTime() + 20 * 15);

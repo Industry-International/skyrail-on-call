@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.journey;
 
+import static com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime.components;
+
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.EdgePointType;
@@ -9,8 +11,6 @@ import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
 import com.xkmxz.skyrail_on_call.train.template.StationNameGroup.StationName;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -24,7 +24,6 @@ public final class StationStops {
     private static final double SAME_PLATFORM = 2.0;
     private static final int DOCK_RETRY_TICKS = 40;
     private static final String TEXT = "skyrail_on_call.station.";
-    private static final Map<Train, StationStops> STATES = new HashMap<>();
 
     record Stop(Vec3 position, Component name, @Nullable StationName localized, double distance,
                 @Nullable GlobalStation platform) {
@@ -65,7 +64,7 @@ public final class StationStops {
 
     static StationStops of(Train train) {
         UUID owner = TemporaryTrains.data(train).skyrail$claimant();
-        return STATES.compute(train, (key, value) -> value == null || !Objects.equals(value.claimant, owner)
+        return components().stops.compute(train, (key, value) -> value == null || !Objects.equals(value.claimant, owner)
             ? new StationStops(owner) : value);
     }
 
@@ -334,7 +333,7 @@ public final class StationStops {
     }
 
     static void tick(Set<Train> driving) {
-        STATES.entrySet().removeIf(entry -> {
+        components().stops.entrySet().removeIf(entry -> {
             Train train = entry.getKey();
             int gear = DriverCruise.gear(train);
             if (gear < 0) return true;
@@ -352,7 +351,7 @@ public final class StationStops {
     }
 
     static Component status(Train train, long now) {
-        var state = STATES.get(train);
+        var state = components().stops.get(train);
         if (state == null || !state.running) {
             return null;
         }
@@ -371,6 +370,6 @@ public final class StationStops {
     }
 
     static void reset() {
-        STATES.clear();
+        components().stops.clear();
     }
 }

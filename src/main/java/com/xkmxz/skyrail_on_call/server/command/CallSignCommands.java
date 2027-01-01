@@ -6,6 +6,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.BindingActions;
@@ -77,6 +78,8 @@ public final class CallSignCommands {
                         .then(packOptions(true, false)))))
             .then(Commands.literal("query")
                 .requires(source -> source.hasPermission(2))
+                .then(Commands.literal("performance")
+                    .executes(context -> performance(context.getSource())))
                 .then(Commands.literal("train")
                     .executes(context -> queryTrains(context.getSource(), DEFAULT_QUERY_RADIUS))
                     .then(Commands.argument("radius", IntegerArgumentType.integer(1, MAX_QUERY_RADIUS))
@@ -85,6 +88,15 @@ public final class CallSignCommands {
                     .executes(context -> querySigns(context.getSource(), DEFAULT_QUERY_RADIUS))
                     .then(Commands.argument("radius", IntegerArgumentType.integer(1, MAX_QUERY_RADIUS))
                         .executes(context -> querySigns(context.getSource(), IntegerArgumentType.getInteger(context, "radius")))))));
+    }
+
+    private static int performance(CommandSourceStack source) {
+        var index = TrainRuntime.index().statistics();
+        var bodies = TrainRuntime.components().bodyStatistics();
+        source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.performance",
+            index.trains(), index.temporary(), index.rebuilds(), index.updates(), index.protectionChecks(),
+            index.visited(), bodies.queries(), bodies.builds(), bodies.updates()), false);
+        return 1;
     }
 
     private static int help(CommandContext<CommandSourceStack> context) {
@@ -109,6 +121,7 @@ public final class CallSignCommands {
             sendHelp(source, "clear", "/skyrail clear <radius>");
         }
         if (skyrail.getChild("query").canUse(source)) {
+            sendHelp(source, "query_performance", "/skyrail query performance");
             sendHelp(source, "query_train", "/skyrail query train [radius]", DEFAULT_QUERY_RADIUS, MAX_QUERY_RADIUS);
             sendHelp(source, "query_sign", "/skyrail query sign [radius]", DEFAULT_QUERY_RADIUS, MAX_QUERY_RADIUS);
         }

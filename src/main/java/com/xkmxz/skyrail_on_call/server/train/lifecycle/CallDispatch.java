@@ -51,7 +51,7 @@ final class CallDispatch {
     private static final int PREFERRED_APPROACH = 48;
     private static final List<Call> QUEUE = new ArrayList<>();
     private static final Map<GlobalPos, Request> PENDING = new HashMap<>();
-    private static final Map<UUID, Tickets> APPROACHING = new HashMap<>();
+    private static final Map<Train, Tickets> APPROACHING = new HashMap<>();
     private static final TicketType<UUID> TICKET = TicketType.create("skyrail_call", UUID::compareTo);
 
     private record Candidate(TravellingPoint start, int arrivalSide, int distance, Set<ChunkPos> approach) {}
@@ -315,20 +315,20 @@ final class CallDispatch {
         var approaching = APPROACHING.entrySet().iterator();
         while (approaching.hasNext()) {
             var entry = approaching.next();
-            var train = Create.RAILWAYS.trains.get(entry.getKey());
-            var journey = train == null ? null : TemporaryTrains.data(train).skyrail$journey();
-            if (train == null || train.invalid || journey == null || journey.phase() != JourneyState.Phase.APPROACH) {
+            var train = entry.getKey();
+            var journey = TemporaryTrains.data(train).skyrail$journey();
+            if (Create.RAILWAYS.trains.get(train.id) != train || train.invalid || journey == null || journey.phase() != JourneyState.Phase.APPROACH) {
                 entry.getValue().close();
                 approaching.remove();
             }
         }
     }
 
-    static boolean hasTickets(UUID train) {
+    static boolean hasTickets(Train train) {
         return APPROACHING.containsKey(train);
     }
 
-    static void release(UUID train) {
+    static void release(Train train) {
         Tickets tickets = APPROACHING.remove(train);
         if (tickets != null) {
             tickets.close();
@@ -607,7 +607,7 @@ final class CallDispatch {
             if (result.train() != null) {
                 TemporaryTrains.data(result.train()).skyrail$occupancy(
                     new StationOccupancy(layout.min(), layout.max(), stop));
-                APPROACHING.put(result.train().id, tickets);
+                APPROACHING.put(result.train(), tickets);
                 tickets = new Tickets(level);
                 notifyCaller("approaching");
                 finished = true;

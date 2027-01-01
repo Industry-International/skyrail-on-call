@@ -9,6 +9,7 @@ import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.signal.SignalBoundary;
 import com.simibubi.create.content.trains.station.GlobalStation;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.callsign.BoundCallStops;
 import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
@@ -68,9 +69,9 @@ public final class CallJourney {
         }
         boolean controlling = hasDriver(train);
         if (journey.carriedPassenger() && !occupied && journey.phase() != Phase.EMPTY) {
-            change(journey, Phase.EMPTY, now);
+            change(train, journey, Phase.EMPTY, now);
         } else if (controlling && (occupied || !journey.carriedPassenger())) {
-            change(journey, Phase.MANUAL, now);
+            change(train, journey, Phase.MANUAL, now);
         }
 
         boolean mayExpire = false;
@@ -113,7 +114,7 @@ public final class CallJourney {
                         Vec3 origin = stop != null && stop.platform() != null
                             ? stop.point().getPosition(train.graph) : Vec3.atBottomCenterOf(journey.stop());
                         StationStops.of(train).leaveOrigin(origin, journey.direction());
-                        change(journey, occupied && !NavigationTrips.holdForBoarding(train) ? Phase.CRUISE : Phase.WAITING, now);
+                        change(train, journey, occupied && !NavigationTrips.holdForBoarding(train) ? Phase.CRUISE : Phase.WAITING, now);
                         var owner = train.owner;
                         var caller = owner == null ? null : server.getPlayerList().getPlayer(owner);
                         //noinspection resource
@@ -128,7 +129,7 @@ public final class CallJourney {
             }
             case WAITING, EMPTY -> {
                 if (occupied) {
-                    change(journey, Phase.CRUISE, now);
+                    change(train, journey, Phase.CRUISE, now);
                 } else {
                     mayExpire = train.speed == 0;
                 }
@@ -137,14 +138,14 @@ public final class CallJourney {
                 }
             }
             // 兼容更新前在上车等待阶段保存的列车。
-            case BOARDING -> change(journey, occupied ? Phase.CRUISE : Phase.WAITING, now);
+            case BOARDING -> change(train, journey, occupied ? Phase.CRUISE : Phase.WAITING, now);
             case CRUISE -> {
                 int direction = StationStops.reverses(train) ? -journey.direction() : journey.direction();
                 var front = front(train, train.speed * direction < 0 ? -direction : direction);
                 ServerLevel level = front.node1 == null ? null : server.getLevel(front.node1.getLocation().getDimension());
                 if (level != null) {
                     if (driveFromCab(train, level, direction, Config.maxCruiseSpeed()) == StopReason.DOCK_FAILED) {
-                        change(journey, Phase.MANUAL, now);
+                        change(train, journey, Phase.MANUAL, now);
                     }
                 } else {
                     drive(train, 0);
@@ -180,7 +181,7 @@ public final class CallJourney {
             var level = sign == null ? null : server.getLevel(sign.dimension());
             var link = level == null ? null : StationBindings.get(level).at(sign.pos());
             if (link == null) {
-                change(journey, Phase.EMPTY, now);
+                change(train, journey, Phase.EMPTY, now);
                 return;
             }
             platform = link.id();
@@ -593,9 +594,10 @@ public final class CallJourney {
         return false;
     }
 
-    private static void change(JourneyState journey, Phase next, long now) {
+    private static void change(Train train, JourneyState journey, Phase next, long now) {
         if (next != journey.phase()) {
             journey.enterPhase(next, now);
+            TrainRuntime.protectionChanged(train);
             Create.RAILWAYS.markTracksDirty();
         }
     }

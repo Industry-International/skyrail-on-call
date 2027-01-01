@@ -4,7 +4,7 @@
   "package": "com.xkmxz.skyrail_on_call.mixin",
   "compatibilityLevel": "JAVA_21",
   "plugin": "com.xkmxz.skyrail_on_call.mixin.tongdarailway.RailwayMixinPlugin",
-  "mixins": ["create.OrientedContraptionAccess", "create.StationDisassemblyMixin", "create.StationRemovalMixin", "create.CarriageAccess", "create.CarriageTravelMixin", "create.ContraptionAccess", "create.CarriageInteractionMixin", "create.CarriageClaimMixin", "create.CarriageDrivingMixin", "tongdarailway.RailwayFeatureMixin", "tongdarailway.OfficialRailwayFeatureMixin", "create.NavigationAccess", "create.NavigationMixin", "create.TrackGraphMixin", "create.TrainMixin", "simurail.PhysicsBogeyAxleMixin"],
+  "mixins": ["create.OrientedContraptionAccess", "create.StationDisassemblyMixin", "create.StationRemovalMixin", "create.CarriageAccess", "create.CarriageTravelMixin", "create.ContraptionAccess", "create.CarriageInteractionMixin", "create.CarriageClaimMixin", "create.CarriageDrivingMixin", "tongdarailway.RailwayFeatureMixin", "tongdarailway.OfficialRailwayFeatureMixin", "create.NavigationAccess", "create.NavigationMixin", "create.TrackGraphMixin", "create.RailwayManagerMixin", "create.TrainMixin", "simurail.PhysicsBogeyAxleMixin"],
   "client": ["client.KeyboardHandlerMixin", "client.ClientLanguageMixin"],
   "injectors": {"defaultRequire": 1}
 }

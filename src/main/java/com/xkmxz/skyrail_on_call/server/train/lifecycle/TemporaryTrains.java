@@ -5,6 +5,7 @@ import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasL
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.Create;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations.Station;
 import com.simibubi.create.content.contraptions.actors.trainControls.ControlsBlock;
 import com.simibubi.create.content.trains.entity.AddTrainPacket;
@@ -61,9 +62,9 @@ public final class TemporaryTrains {
 
     public static Train find(ServerLevel level, BlockPos signPos) {
         GlobalPos station = GlobalPos.of(level.dimension(), signPos);
-        for (Train train : Create.RAILWAYS.trains.values()) {
+        for (Train train : TrainRuntime.index().atStation(station)) {
             var data = data(train);
-            if (isTemporary(data) && station.equals(data.skyrail$station())
+            if (Create.RAILWAYS.trains.get(train.id) == train && isTemporary(data) && station.equals(data.skyrail$station())
                 && (data.skyrail$occupancy() == null || !data.skyrail$occupancy().released())) {
                 return train;
             }
@@ -437,8 +438,8 @@ public final class TemporaryTrains {
     public static List<LocatedTrain> locate(ServerLevel level, Vec3 center, int radius) {
         List<LocatedTrain> matches = new ArrayList<>();
         double maxDistanceSquared = (double) radius * radius;
-        for (Train train : Create.RAILWAYS.trains.values()) {
-            if (!isTemporary(data(train)) || train.invalid) {
+        for (Train train : TrainRuntime.index().inDimension(level.dimension())) {
+            if (!isTemporary(data(train)) || train.invalid || Create.RAILWAYS.trains.get(train.id) != train) {
                 continue;
             }
             LocatedTrain nearest = locateCarriage(train, level, center, maxDistanceSquared);
@@ -509,15 +510,15 @@ public final class TemporaryTrains {
     }
 
     public static void tick(ServerTickEvent.Post event) {
+        var context = TrainRuntime.beginPost(event.getServer());
         RailTraffic.cleanup();
-        //noinspection resource
-        long now = event.getServer().overworld().getGameTime();
+        long now = context.gameTime();
         long emptyTimeoutTicks = Config.emptyTimeoutTicks();
         List<Train> expired = new ArrayList<>();
         HashSet<Train> ridden = null;
-        for (Train train : Create.RAILWAYS.trains.values()) {
+        for (Train train : TrainRuntime.index().temporary()) {
             TemporaryTrain data = data(train);
-            if (!isTemporary(data) || train.invalid) continue;
+            if (!isTemporary(data) || train.invalid || Create.RAILWAYS.trains.get(train.id) != train) continue;
             if (NavigationTrips.collecting(train)) continue;
             JourneyState journey = data.skyrail$journey();
             if (journey != null && !CallJourney.validateBoarding(event.getServer(), train, data, journey, now)) continue;
@@ -537,7 +538,7 @@ public final class TemporaryTrains {
             }
             if (journey != null) {
                 if (journey.graphApproach() && journey.phase() == JourneyState.Phase.APPROACH
-                    && !CallDispatch.hasTickets(train.id)) {
+                    && !CallDispatch.hasTickets(train)) {
                     CallJourney.abortApproach(event.getServer(), train, journey, now);
                     if (data.skyrail$journey() == null) continue;
                 }
@@ -563,7 +564,7 @@ public final class TemporaryTrains {
             }
         }
         for (Train train : expired) {
-            if (!hasPassengers(train)) {
+            if (Create.RAILWAYS.trains.get(train.id) == train && !hasPassengers(train)) {
                 remove(train);
             }
         }
@@ -602,7 +603,8 @@ public final class TemporaryTrains {
     }
 
     public static void remove(Train train) {
-        CallDispatch.release(train.id);
+        CallDispatch.release(train);
+        if (Create.RAILWAYS.trains.get(train.id) != train) return;
         train.leaveStation();
         SignalControl.release(train);
         Create.RAILWAYS.removeTrain(train.id);
