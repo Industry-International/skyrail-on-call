@@ -36,6 +36,7 @@ import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -66,14 +67,21 @@ public final class TemporaryTrains {
 
     public static void bindCall(Train train, UUID caller, GlobalPos station, StationOccupancy occupancy) {
         var data = data(train);
+        UUID previousOwner = train.owner;
         train.owner = caller;
         data.skyrail$station(station);
         data.skyrail$occupancy(occupancy);
         data.skyrail$journey(null);
         data.skyrail$emptySince(-1);
         Create.RAILWAYS.markTracksDirty();
+        syncOwnerChange(train, previousOwner, "bind");
+    }
+
+    // 绑定和认领的附加存档字段不在 Create 的 AddTrainPacket 中。
+    public static void syncOwnerChange(Train train, @javax.annotation.Nullable UUID previousOwner, String event) {
+        if (Objects.equals(previousOwner, train.owner)) return;
         CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
-        TrainRuntime.broadcast("bind", train);
+        TrainRuntime.broadcast(event, train);
     }
 
     public static boolean hasTrain(ServerLevel level, BlockPos signPos) {

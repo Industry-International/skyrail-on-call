@@ -81,6 +81,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private boolean focusTrain = true;
     private Trip pendingSpawn;
     private CompoundTag snapshot = new CompoundTag();
+    private int snapshotRevision = -1;
+    private boolean awaitingSnapshot;
     private record StationRow(NavigationStations.Station station, String name, boolean available, CompoundTag tag) {}
     private final List<StationRow> stationRows = new ArrayList<>();
     private ListTag stationList = new ListTag();
@@ -128,7 +130,31 @@ public final class NavigationMenu extends AbstractContainerMenu {
     public boolean coordinatesAllowed() { return mode == Mode.PERSONAL || mode == Mode.ADMIN; }
     public boolean opensJourney() { return opensJourney; }
     public CompoundTag snapshot() { return snapshot; }
-    void receive(CompoundTag data) { snapshot = data; }
+
+    void receive(CompoundTag data) {
+        snapshot = data;
+        snapshotRevision = 0;
+        awaitingSnapshot = false;
+    }
+
+    boolean needsResync(NavigationPayload.Patch packet) {
+        if (awaitingSnapshot) return false;
+        if (snapshotRevision >= 0 && packet.base() == snapshotRevision) {
+            CompoundTag next = packet.delta().apply(snapshot);
+            if (NavigationRows.expand(snapshot, next)) {
+                snapshot = next;
+                snapshotRevision++;
+                return false;
+            }
+        }
+        awaitingSnapshot = true;
+        return true;
+    }
+
+    void requestSnapshot() {
+        // 合并重复请求，下一次正常同步时重新按当前权限生成快照。
+        snapshotRevision = -1;
+    }
 
     @Override
     @SuppressWarnings("resource")
@@ -857,8 +883,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
             next.putDouble("Distance", Math.abs(plan.path().distance));
             next.putLongArray("RouteCurves", !showTrip && callPlan != null ? callPlan.previewGeometry() : plan.geometry());
         }
-        if (!next.equals(snapshot)) {
-            NavigationPayload.send(player, containerId, snapshot, next);
+        if (snapshotRevision < 0 || !next.equals(snapshot)) {
+            snapshotRevision = NavigationPayload.send(player, containerId, snapshotRevision, snapshot, next);
             snapshot = next;
         }
     }

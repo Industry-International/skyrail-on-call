@@ -1,7 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.train.claim;
 
 import com.simibubi.create.Create;
-import com.simibubi.create.content.trains.entity.AddTrainPacket;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
@@ -14,7 +13,6 @@ import com.xkmxz.skyrail_on_call.train.template.BlueprintClaimCosts;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.UUID;
 import javax.annotation.Nullable;
-import net.createmod.catnip.platform.CatnipServices;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
@@ -90,10 +88,10 @@ public final class TrainClaims {
         }
         data.skyrail$journey(null);
         data.skyrail$emptySince(-1);
+        UUID previousOwner = train.owner;
         train.owner = owner.getUUID();
         Create.RAILWAYS.markTracksDirty();
-        CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
-        TrainRuntime.broadcast("claim", train);
+        TemporaryTrains.syncOwnerChange(train, previousOwner, "claim");
         actor.sendSystemMessage(message("claimed", train.name, owner.getDisplayName()));
         if (actor != owner) {
             owner.sendSystemMessage(message("claimed", train.name, owner.getDisplayName()));
@@ -140,12 +138,12 @@ public final class TrainClaims {
         var data = TemporaryTrains.data(train);
         data.skyrail$claimant(null);
         data.skyrail$markCommandSpawned();
+        UUID previousOwner = train.owner;
         train.owner = null;
         data.skyrail$emptySince(TemporaryTrains.hasPassengers(train) ? -1
             : player.server.overworld().getGameTime());
         Create.RAILWAYS.markTracksDirty();
-        CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
-        TrainRuntime.broadcast("release", train);
+        TemporaryTrains.syncOwnerChange(train, previousOwner, "release");
         player.sendSystemMessage(message("released", train.name));
         return true;
     }
