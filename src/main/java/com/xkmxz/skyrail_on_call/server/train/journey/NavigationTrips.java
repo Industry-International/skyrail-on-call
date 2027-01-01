@@ -364,6 +364,11 @@ public final class NavigationTrips {
             return instance != null && Create.RAILWAYS.trains.get(train) == instance ? instance : null;
         }
 
+        public boolean missingTrainOwnedBy(UUID owner) {
+            return instance != null && currentTrain() == null
+                && owner.equals(TemporaryTrains.data(instance).skyrail$claimant());
+        }
+
         private boolean available() {
             return train == null || currentTrain() != null;
         }

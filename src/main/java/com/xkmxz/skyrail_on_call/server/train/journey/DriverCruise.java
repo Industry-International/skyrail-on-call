@@ -172,6 +172,8 @@ public final class DriverCruise {
 
     public static void finishTick(TrainTickContext context) {
         var driving = components();
+        // 服务端的生命周期由 Minecraft 管理。
+        //noinspection AutoCloseableResource
         var server = context.server();
         int now = context.tick();
         SignalControl.finishTick();

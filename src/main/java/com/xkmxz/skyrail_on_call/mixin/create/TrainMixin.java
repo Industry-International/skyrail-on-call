@@ -201,6 +201,12 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
         TrainRuntime.moved((Train) (Object) this);
     }
 
+    // Create 会在一辆车的 Tick 内同时撞停两辆车，另一辆车的 Tick 无法捕获这次变化。
+    @Inject(method = "crash", at = @At("RETURN"))
+    private void skyrail$crashed(CallbackInfo callback) {
+        TrainRuntime.moved((Train) (Object) this);
+    }
+
     @Override
     public void skyrail$wheelMoved(ResourceKey<Level> dimension) {
         // 换边或跨维度时需要同时清理旧网格并更新维度归属。
@@ -214,7 +220,7 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
         Train train = (Train) (Object) this;
         var graph = train.graph;
         boolean invalid = train.invalid;
-        boolean waiting = train.navigation.waitingForSignal != null;
+        boolean waitingBeforeTick = train.navigation.waitingForSignal != null;
         if (train.navigation.destination instanceof RemoteTrackDestination destination) {
             destination.tick(train, () -> original.call(level));
         } else {
@@ -227,7 +233,8 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
                 TrainRuntime.components().moved(train, skyrail$movementDimension);
             }
             skyrail$moved = false;
-            if (waiting != (train.navigation.waitingForSignal != null)) TrainRuntime.signalChanged(train);
+            boolean waitingAfterTick = train.navigation.waitingForSignal != null;
+            if (waitingBeforeTick != waitingAfterTick) TrainRuntime.signalChanged(train);
             int gear = DriverCruise.gear(train);
             boolean claimable = !train.invalid && TemporaryTrains.isTemporary(this);
             if (gear == skyrail$lastGear && claimable == skyrail$lastClaimable) return;

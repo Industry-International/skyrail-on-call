@@ -368,12 +368,17 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private NavigationTrips.Trip trip(ServerPlayer player) {
         if (remoteJourney != null) return remoteJourney.retained() ? remoteJourney : null;
         if (displayedTrip != null && !displayedTrip.retained()) displayedTrip = null;
-        if (inspectedTrip != null) {
+        if (inspectedTrip != null && inspectedTrip.retained()) {
             var train = inspectedTrip.currentTrain();
-            if (inspectedTrip.retained() && (eligible(player, train) || !inspectedTrip.active() && mode == Mode.ADMIN))
+            if (eligible(player, train) || !inspectedTrip.active() && mode == Mode.ADMIN)
                 return inspectedTrip;
-            inspectedTrip = null;
+            if (mode == Mode.PERSONAL && train == null && inspectedTrip.missingTrainOwnedBy(player.getUUID())) {
+                // 列车移除与任务结算可能发生在不同阶段，等结算后再同步中断结果。
+                if (inspectedTrip.phase.equals("interrupted")) return inspectedTrip;
+                if (inspectedTrip.active()) return null;
+            }
         }
+        inspectedTrip = null;
         return registry() ? NavigationTrips.registryTrip(player) : NavigationTrips.get(player, origin, trainId);
     }
 

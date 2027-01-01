@@ -461,7 +461,22 @@ public final class RailTraffic {
         return horizon;
     }
 
-    private record Body(Train owner, Vec3 from, Vec3 to, Vec3 delta, double lengthSq) {
+    private static final class Body {
+        private final Train owner;
+        private final Vec3 from;
+        private final Vec3 to;
+        private final Vec3 delta;
+        private final double lengthSq;
+        private long lastReachQuery;
+
+        private Body(Train owner, Vec3 from, Vec3 to) {
+            this.owner = owner;
+            this.from = from;
+            this.to = to;
+            delta = to.subtract(from);
+            lengthSq = from.distanceToSqr(to);
+        }
+
         double distanceSquared(Vec3 point) {
             double t = lengthSq == 0 ? 0 : Math.clamp(point.subtract(from).dot(delta) / lengthSq, 0, 1);
             return point.distanceToSqr(from.add(delta.scale(t)));
@@ -481,6 +496,7 @@ public final class RailTraffic {
         private final Set<Train> uncertain = new HashSet<>();
         private final Set<Train> dirty = new HashSet<>();
         private final List<Body> oversized = new ArrayList<>();
+        private long reachQueries;
 
         private final TrainIndex order;
 
@@ -533,7 +549,7 @@ public final class RailTraffic {
         }
 
         private void add(Train train, Vec3 from, Vec3 to) {
-            var body = new Body(train, from, to, to.subtract(from), from.distanceToSqr(to));
+            var body = new Body(train, from, to);
             segments.computeIfAbsent(train, ignored -> new ArrayList<>()).add(body);
             index(body, true);
         }
@@ -628,13 +644,18 @@ public final class RailTraffic {
             int maxZ = BodyGrid.cell(origin.z + distance);
             // 长距离或稀疏场景直接遍历车体，避免大量空格查询。
             long area = (long) (maxX - minX + 1) * (maxZ - minZ + 1);
+            double distanceSquared = distance * distance;
             if (grid.oversized.isEmpty() && area <= grid.cells.size()) {
+                // 同一线段可能覆盖多个格子，每次搜索只检查一次。
+                long query = ++grid.reachQueries;
                 for (int x = minX; x <= maxX; x++) {
                     for (int z = minZ; z <= maxZ; z++) {
                         var bodies = grid.cells.get(BlockPos.asLong(x, 0, z));
                         if (bodies == null) continue;
                         for (var body : bodies) {
-                            if (include(body.owner) && body.distanceSquared(origin) <= distance * distance) return true;
+                            if (body.lastReachQuery == query) continue;
+                            body.lastReachQuery = query;
+                            if (include(body.owner) && body.distanceSquared(origin) <= distanceSquared) return true;
                         }
                     }
                 }
@@ -642,7 +663,7 @@ public final class RailTraffic {
             }
             for (var entry : grid.segments.entrySet()) {
                 if (!include(entry.getKey())) continue;
-                for (var body : entry.getValue()) if (body.distanceSquared(origin) <= distance * distance) return true;
+                for (var body : entry.getValue()) if (body.distanceSquared(origin) <= distanceSquared) return true;
             }
             return false;
         }
