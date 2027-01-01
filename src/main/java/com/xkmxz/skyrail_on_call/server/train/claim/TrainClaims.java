@@ -8,6 +8,7 @@ import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.train.state.ClaimCost;
 import com.xkmxz.skyrail_on_call.train.template.BlueprintClaimCosts;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
@@ -31,7 +32,7 @@ public final class TrainClaims {
     }
 
     public static long count(UUID player) {
-        return Create.RAILWAYS.trains.values().stream().filter(train -> isOwner(train, player)).count();
+        return TrainRuntime.index().claimedCount(player);
     }
 
     public static ClaimCost costFor(@Nullable Train train) {

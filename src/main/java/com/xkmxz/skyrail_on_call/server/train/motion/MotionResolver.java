@@ -5,6 +5,8 @@ import static com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime.compon
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney.StopReason;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
 import com.xkmxz.skyrail_on_call.server.train.safety.TrainSafety;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
@@ -43,9 +45,14 @@ public final class MotionResolver {
     }
 
     public static void beforeMovement(Train train, Level level) {
+        var timings = TrainRuntime.timings();
+        long start = System.nanoTime();
         RailTraffic.limitNavigation(train);
+        start = timings.record(Stage.TRAFFIC, start);
         SignalControl.beforeMovement(train);
+        start = timings.record(Stage.SIGNAL, start);
         TrainSafety.beforeMovement(train, level);
+        timings.record(Stage.SAFETY, start);
         apply(train, new MotionIntent(train.speed, train.targetSpeed));
     }
 

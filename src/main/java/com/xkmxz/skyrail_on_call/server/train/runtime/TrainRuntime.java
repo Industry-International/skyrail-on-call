@@ -8,6 +8,7 @@ import com.xkmxz.skyrail_on_call.server.train.lifecycle.LifecycleComponents;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrackConnections;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
 import com.xkmxz.skyrail_on_call.server.train.safety.TrainSafety;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
@@ -33,11 +34,16 @@ public final class TrainRuntime {
     private final MinecraftServer server;
     private final JourneyComponents components = new JourneyComponents();
     private final LifecycleComponents lifecycle = new LifecycleComponents();
+    private final TrainTimings timings = new TrainTimings();
     private final TrainIndex index = new TrainIndex();
     private final TrainTickContext context = new TrainTickContext();
 
     private TrainRuntime(MinecraftServer server) {
         this.server = server;
+    }
+
+    public static TrainTimings timings() {
+        return current.timings;
     }
 
     public static JourneyComponents components() {
@@ -81,7 +87,7 @@ public final class TrainRuntime {
     public static void beforeTick(ServerTickEvent.Pre event) {
         var runtime = current;
         if (event.getServer() != runtime.server) return;
-        runtime.components.clearBodies();
+        runtime.components.spatial.beginTick();
         runtime.index.beginTick(event.getServer().getTickCount());
     }
 
@@ -91,24 +97,37 @@ public final class TrainRuntime {
         var server = event.getServer();
         if (runtime.server != server) return;
         var context = runtime.context;
+        var timings = runtime.timings;
+        long start = System.nanoTime();
         context.update(server);
         try {
             TrackConnections.tick(server.getTickCount());
             if (runtime.index.refresh()) runtime.components.clearBodies();
             runtime.index.releaseRetired(runtime::detach);
+            start = timings.record(Stage.INDEX, start);
             TrainSafety.finishTick();
+            start = timings.record(Stage.SAFETY, start);
             RailTraffic.cleanup();
+            start = timings.record(Stage.TRAFFIC, start);
             TemporaryTrains.tick(context);
+            start = timings.record(Stage.LIFECYCLE, start);
             runtime.lifecycle.dispatch(context.gameTime());
+            start = timings.record(Stage.DISPATCH, start);
             NavigationTrips.tick(server, context.gameTime());
+            start = timings.record(Stage.NAVIGATION, start);
             DriverCruise.tick(server);
+            start = timings.record(Stage.DRIVING, start);
             SignalControl.finishTick();
+            start = timings.record(Stage.SIGNAL, start);
             StationStops.tick();
+            start = timings.record(Stage.STATION, start);
             DriverCruise.finishTick(context);
+            timings.record(Stage.DRIVING, start);
         } finally {
             // 移动后的巡航和行程仍要遵守本刻制动，下一刻重新探测。
             runtime.components.finishMotion();
             context.clear();
+            timings.finishTick();
         }
     }
 

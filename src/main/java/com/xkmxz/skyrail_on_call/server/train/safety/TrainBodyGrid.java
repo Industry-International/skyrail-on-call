@@ -21,7 +21,7 @@ import net.minecraft.world.phys.Vec3;
 // 格子只筛选候选。列车移动后按车替换旧段，冲突裁决仍按 Create 的顺序。
 public final class TrainBodyGrid {
     private final ResourceKey<Level> dimension;
-    private final boolean protectedOnly;
+    private boolean verify;
     private final Map<Train, List<Body>> segments = new HashMap<>();
     private final Long2ObjectOpenHashMap<List<Body>> cells = new Long2ObjectOpenHashMap<>();
     private final Set<Train> uncertain = new HashSet<>();
@@ -29,16 +29,15 @@ public final class TrainBodyGrid {
     private final List<Body> oversized = new ArrayList<>();
     private long reachQueries;
 
-    private final TrainIndex order;
+    private final TrainIndex index;
 
-    TrainBodyGrid(ResourceKey<Level> dimension, boolean protectedOnly, TrainIndex order) {
-        this.order = order;
+    private TrainBodyGrid(ResourceKey<Level> dimension, TrainIndex index) {
+        this.index = index;
         this.dimension = dimension;
-        this.protectedOnly = protectedOnly;
     }
 
-    void protectionChanged(Train train) {
-        dirty.add(train);
+    void beginTick() {
+        verify = true;
     }
 
     void invalidateExisting(Train train) {
@@ -46,8 +45,7 @@ public final class TrainBodyGrid {
     }
 
     void moved(Train train) {
-        if (!protectedOnly || segments.containsKey(train) || uncertain.contains(train)
-            || TrainProtection.isProtected(train)) dirty.add(train);
+        dirty.add(train);
     }
 
     private static int cell(double coordinate) {
@@ -86,10 +84,20 @@ public final class TrainBodyGrid {
         index(body, true);
     }
 
-    private void capture(Train train) {
+    private static boolean matches(List<Body> existing, int index, Vec3 from, Vec3 to) {
+        if (existing == null || index >= existing.size()) return false;
+        var body = existing.get(index);
+        return body.from.equals(from) && body.to.equals(to);
+    }
+
+    // 复核和建表走同一条路径，包括车厢间的连接段和跨维度断点。
+    private boolean capture(Train train, boolean compare) {
+        var existing = segments.get(train);
+        int next = 0;
+        boolean incomplete = false;
         if (train.invalid || train.graph == null) {
-            uncertain.add(train);
-            return;
+            if (!compare) uncertain.add(train);
+            return existing == null && uncertain.contains(train);
         }
         Vec3 previous = null;
         for (var car : train.carriages) {
@@ -98,28 +106,49 @@ public final class TrainBodyGrid {
             if (first.edge == null || last.edge == null || first.node1 == null || last.node1 == null
                 || first.edge.isInterDimensional() || last.edge.isInterDimensional()
                 || first.node1.getLocation().getDimension() != dimension || last.node1.getLocation().getDimension() != dimension) {
-                uncertain.add(train);
+                incomplete = true;
                 previous = null;
                 continue;
             }
             var from = first.getPosition(train.graph);
             var to = last.getPosition(train.graph);
-            if (previous != null) add(train, previous, from);
-            add(train, from, to);
+            if (compare) {
+                if (previous != null && !matches(existing, next++, previous, from)) return false;
+                if (!matches(existing, next++, from, to)) return false;
+            } else {
+                if (previous != null) add(train, previous, from);
+                add(train, from, to);
+            }
             previous = to;
         }
+        if (!compare && incomplete) uncertain.add(train);
+        if (!compare) return true;
+        return incomplete == uncertain.contains(train) && next == (existing == null ? 0 : existing.size());
     }
 
-    void update(Train train) {
+    private void update(Train train) {
         uncertain.remove(train);
         var old = segments.remove(train);
         if (old != null) for (var body : old) index(body, false);
         if (Create.RAILWAYS.trains.get(train.id) != train) return;
-        if (protectedOnly && !TrainProtection.isProtected(train)) return;
-        capture(train);
+        capture(train, false);
     }
 
-    void flush() {
+    // 每维度每刻首次查询时兜底检查直接改写轮点的情况，刻内移动由 Mixin 标记。
+    private void verifyPositions() {
+        for (var train : index.bodyCandidates()) {
+            if (!dirty.contains(train) && !capture(train, true)) dirty.add(train);
+        }
+        for (var train : segments.keySet()) {
+            if (Create.RAILWAYS.trains.get(train.id) != train) dirty.add(train);
+        }
+        for (var train : uncertain) {
+            if (Create.RAILWAYS.trains.get(train.id) != train) dirty.add(train);
+        }
+        verify = false;
+    }
+
+    private void flush() {
         for (var train : dirty) update(train);
         dirty.clear();
     }
@@ -149,7 +178,7 @@ public final class TrainBodyGrid {
             return point.distanceToSqr(from.add(delta.scale(t)));
         }
 
-        public boolean near(Vec3 point) {
+        boolean near(Vec3 point) {
             return distanceSquared(point) <= 6.25;
         }
     }
@@ -159,16 +188,19 @@ public final class TrainBodyGrid {
         private final Train self;
         public final ResourceKey<Level> dimension;
         private final boolean checkCreate;
+        private final boolean protectedOnly;
 
-        Obstacles(TrainBodyGrid grid, Train self) {
+        private Obstacles(TrainBodyGrid grid, Train self, boolean protectedOnly) {
+            this.protectedOnly = protectedOnly;
             this.grid = grid;
             this.self = self;
             dimension = grid.dimension;
             checkCreate = needsNativeCheck();
         }
 
+        // 两种查询共用几何数据，保护资格按查询时的驾驶和导航状态判断。
         private boolean include(Train train) {
-            return train != self && (!grid.protectedOnly || TrainProtection.isProtected(train));
+            return train != self && (!protectedOnly || grid.index.protectedCandidate(train));
         }
 
         private boolean needsNativeCheck() {
@@ -181,7 +213,7 @@ public final class TrainBodyGrid {
         }
 
         public boolean hasOthers() {
-            if (grid.protectedOnly) {
+            if (protectedOnly) {
                 for (var train : grid.segments.keySet()) if (include(train)) return true;
                 return false;
             }
@@ -212,15 +244,19 @@ public final class TrainBodyGrid {
                         for (var body : bodies) {
                             if (body.lastReachQuery == query) continue;
                             body.lastReachQuery = query;
-                            if (include(body.owner) && body.distanceSquared(origin) <= distanceSquared) return true;
+                            if (body.distanceSquared(origin) <= distanceSquared && include(body.owner)) return true;
                         }
                     }
                 }
                 return false;
             }
             for (var entry : grid.segments.entrySet()) {
-                if (!include(entry.getKey())) continue;
-                for (var body : entry.getValue()) if (body.distanceSquared(origin) <= distanceSquared) return true;
+                if (entry.getKey() == self) continue;
+                for (var body : entry.getValue()) {
+                    if (body.distanceSquared(origin) > distanceSquared) continue;
+                    if (include(body.owner)) return true;
+                    break;
+                }
             }
             return false;
         }
@@ -228,7 +264,7 @@ public final class TrainBodyGrid {
         public boolean onTrack(Vec3 point) {
             if (!grid.oversized.isEmpty()) return withinReach(point, 0.5);
             for (var body : grid.candidates(point)) {
-                if (include(body.owner) && body.distanceSquared(point) <= 0.25) return true;
+                if (body.distanceSquared(point) <= 0.25 && include(body.owner)) return true;
             }
             return false;
         }
@@ -248,7 +284,7 @@ public final class TrainBodyGrid {
 
         private Body firstBlocker(Vec3 point) {
             if (!grid.oversized.isEmpty()) {
-                for (var train : Create.RAILWAYS.trains.values()) {
+                for (var train : grid.index.bodyCandidates()) {
                     if (!include(train)) continue;
                     for (var body : grid.segments.getOrDefault(train, List.of())) if (body.near(point)) return body;
                 }
@@ -256,8 +292,8 @@ public final class TrainBodyGrid {
             }
             Body best = null;
             for (var body : grid.candidates(point)) {
-                if (!include(body.owner) || !body.near(point)) continue;
-                if (best == null || grid.order.rank(body.owner) < grid.order.rank(best.owner)) best = body;
+                if (!body.near(point) || !include(body.owner)) continue;
+                if (best == null || grid.index.rank(body.owner) < grid.index.rank(best.owner)) best = body;
             }
             return best;
         }
@@ -267,23 +303,25 @@ public final class TrainBodyGrid {
         return bodies(self, dimension, false);
     }
 
-    public static Obstacles bodies(Train self, ResourceKey<Level> dimension, boolean navigatingOnly) {
+    public static Obstacles bodies(Train self, ResourceKey<Level> dimension, boolean protectedOnly) {
         var index = TrainRuntime.index();
         var state = components().spatial;
         state.bodyQueries++;
-        var grids = navigatingOnly ? state.protectedBodies : state.bodies;
+        var grids = state.bodies;
         var grid = grids.get(dimension);
         if (grid == null) {
-            grid = new TrainBodyGrid(dimension, navigatingOnly, index);
-            var candidates = navigatingOnly ? index.protectedCandidates() : Create.RAILWAYS.trains.values();
-            for (var train : candidates) grid.capture(train);
+            grid = new TrainBodyGrid(dimension, index);
+            for (var train : index.bodyCandidates()) grid.capture(train, false);
             grids.put(dimension, grid);
             state.bodyBuilds++;
-        } else if (!grid.dirty.isEmpty()) {
+        } else if (grid.verify) {
+            grid.verifyPositions();
+        }
+        if (!grid.dirty.isEmpty()) {
             state.bodyUpdates += grid.dirty.size();
             grid.flush();
         }
-        return new Obstacles(grid, self);
+        return new Obstacles(grid, self, protectedOnly);
     }
 
 }

@@ -123,8 +123,9 @@ public final class RailTraffic {
         final ResourceKey<Level> dimension;
         final RemoteTrackDestination destination;
         private Long2ObjectOpenHashMap<List<Sample>> cells;
-        private double minX = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
-        private double maxX = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+        long order;
+        double minX = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
         final List<Sample> path = new ArrayList<>();
         double length;
 
@@ -208,8 +209,8 @@ public final class RailTraffic {
 
     public static void cleanup() {
         var traffic = components().traffic;
-        traffic.routes.entrySet().removeIf(entry -> !valid(entry.getKey(), entry.getValue())
-            || entry.getValue().destination == null && !traffic.cruising.contains(entry.getKey()));
+        traffic.routes.removeIf((train, route) -> !valid(train, route)
+            || route.destination == null && !traffic.cruising.contains(train));
         traffic.cruising.clear();
         for (var train : List.copyOf(traffic.dispatches.keySet())) {
             if (!traffic.routes.containsKey(train)) {
@@ -231,7 +232,7 @@ public final class RailTraffic {
     // Avoid a point inside the shared run, leaving both common approaches accessible.
     private static void planMeeting() {
         var traffic = components().traffic;
-        for (var train : List.copyOf(traffic.routes.keySet())) {
+        for (var train : traffic.routes.trains()) {
             var state = traffic.dispatches.get(train);
             var peer = state.oncoming;
             state.oncoming = null;
@@ -423,9 +424,9 @@ public final class RailTraffic {
         state.candidate = null;
         double start = progress(train, route);
         var trip = NavigationTrips.activeTrip(train);
-        for (var entry : components().traffic.routes.entrySet()) {
-            var other = entry.getKey();
-            var peer = entry.getValue();
+        var routes = components().traffic.routes;
+        for (var other : routes.nearby(route, state.yieldsTo)) {
+            var peer = routes.get(other);
             if (NavigationTrips.passingPair(trip, other)) continue;
             if (other == train || route.dimension != peer.dimension || !valid(other, peer)) continue;
             double peerTail = tail(other, peer);
@@ -465,9 +466,9 @@ public final class RailTraffic {
         for (var point : path) {
             if (bodies.blockingTrain(point) != null) return false;
         }
-        for (var entry : components().traffic.routes.entrySet()) {
-            var route = entry.getValue();
-            var train = entry.getKey();
+        var routes = components().traffic.routes;
+        for (var train : routes.nearby(level.dimension(), path)) {
+            var route = routes.get(train);
             if (level.dimension() != route.dimension || !valid(train, route)) continue;
             double cleared = tail(train, route);
             for (var point : path) {
@@ -492,9 +493,9 @@ public final class RailTraffic {
         for (var sample : route.path) {
             if (obstacles.blockingTrain(sample.point) != null) return false;
         }
-        for (var entry : components().traffic.routes.entrySet()) {
-            var other = entry.getKey();
-            var path = entry.getValue();
+        var routes = components().traffic.routes;
+        for (var other : routes.nearby(route, Set.of())) {
+            var path = routes.get(other);
             if (other == train || path.dimension != route.dimension || !valid(other, path)) continue;
             double cleared = tail(other, path);
             for (var sample : route.path) {

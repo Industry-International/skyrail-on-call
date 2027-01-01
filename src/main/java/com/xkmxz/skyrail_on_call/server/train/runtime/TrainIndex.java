@@ -22,8 +22,6 @@ public final class TrainIndex {
     private static final int VERIFY_INTERVAL = 200;
     private final Map<UUID, TrainState> states = new HashMap<>();
     private final Set<Train> retired = new HashSet<>();
-    private final Set<Train> protectedCandidates = new HashSet<>();
-    private final Set<Train> protectedView = Collections.unmodifiableSet(protectedCandidates);
     private final Map<Train, Integer> order = new HashMap<>();
     private final Bucket claimed = new Bucket();
     private final Map<UUID, Bucket> owners = new HashMap<>();
@@ -107,7 +105,6 @@ public final class TrainIndex {
                 var old = previous.train();
                 retired.add(old);
                 waiting.include(old, false);
-                protectedCandidates.remove(old);
             }
         }
         if (previous != null && previous.claimant() != null) {
@@ -180,6 +177,11 @@ public final class TrainIndex {
         return waiting.ordered();
     }
 
+    public int claimedCount(UUID owner) {
+        var bucket = owners.get(owner);
+        return bucket == null ? 0 : bucket.members.size();
+    }
+
     public List<Train> claimedBy(UUID owner) {
         var bucket = owner == null ? claimed : owners.get(owner);
         return bucket == null ? List.of() : bucket.ordered();
@@ -204,14 +206,23 @@ public final class TrainIndex {
         return bucket.ordered();
     }
 
+    public Iterable<Train> bodyCandidates() {
+        var trains = Create.RAILWAYS.trains;
+        visited += trains.size();
+        return trains.values();
+    }
+
+    public boolean protectedCandidate(Train train) {
+        protectionChecks++;
+        return TrainProtection.isProtected(train);
+    }
+
     public Set<Train> protectedCandidates() {
-        // 只在建立防撞网格时复核，避免安全判断依赖状态变更通知是否齐全。
-        protectedCandidates.clear();
+        var candidates = new HashSet<Train>();
         for (var train : Create.RAILWAYS.trains.values()) {
-            if (TrainProtection.isProtected(train)) protectedCandidates.add(train);
-            protectionChecks++;
+            if (protectedCandidate(train)) candidates.add(train);
         }
-        return protectedView;
+        return Collections.unmodifiableSet(candidates);
     }
 
     public record Statistics(int trains, int temporary, long rebuilds, long updates, long protectionChecks, long visited) {}

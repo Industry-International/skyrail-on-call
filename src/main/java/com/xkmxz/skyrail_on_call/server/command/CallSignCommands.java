@@ -13,11 +13,14 @@ import com.xkmxz.skyrail_on_call.server.callsign.BindingActions;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
@@ -93,10 +96,22 @@ public final class CallSignCommands {
     private static int performance(CommandSourceStack source) {
         var index = TrainRuntime.index().statistics();
         var bodies = TrainRuntime.components().bodyStatistics();
+        var routes = TrainRuntime.components().traffic.routes.statistics();
+        var timings = TrainRuntime.timings();
         source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.performance",
             index.trains(), index.temporary(), index.rebuilds(), index.updates(), index.protectionChecks(),
             index.visited(), bodies.queries(), bodies.builds(), bodies.updates()), false);
+        source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.routes",
+            routes.queries(), routes.candidates(), routes.possible()), false);
+        source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.timings", timings.ticks(),
+            timing(timings, Stage.INDEX), timing(timings, Stage.TRAFFIC), timing(timings, Stage.SIGNAL),
+            timing(timings, Stage.SAFETY), timing(timings, Stage.LIFECYCLE), timing(timings, Stage.DISPATCH),
+            timing(timings, Stage.NAVIGATION), timing(timings, Stage.DRIVING), timing(timings, Stage.STATION)), false);
         return 1;
+    }
+
+    private static String timing(TrainTimings timings, Stage stage) {
+        return String.format(Locale.ROOT, "%.1f/%.1f", timings.averageMicros(stage), timings.peakMicros(stage));
     }
 
     private static int help(CommandContext<CommandSourceStack> context) {
