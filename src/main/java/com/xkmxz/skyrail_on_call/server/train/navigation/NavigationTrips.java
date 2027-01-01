@@ -798,6 +798,7 @@ public final class NavigationTrips {
         }
         var run = navigation().collections().get(train.id);
         if (run != null && run.trip().instance == train && run.trip().plan.destination == destination) {
+            //noinspection resource
             var server = run.server();
             if (TrainIdentity.of(train) != TrainIdentity.TEMPORARY || !run.trip().plan.arrive(train)) {
                 cancelCollection(train);

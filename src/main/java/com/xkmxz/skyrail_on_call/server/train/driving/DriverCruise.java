@@ -120,7 +120,7 @@ public final class DriverCruise {
                     && !TemporaryTrains.hasPassengers(train))) {
                 return true;
             }
-            if (!MotionResolver.accepts(train, MotionSource.CRUISE)) return false;
+            if (MotionResolver.rejects(train, MotionSource.CRUISE)) return false;
             int direction = StationStops.reverses(train) ? -cruise.cabForward() : cruise.cabForward();
             int movingDirection = train.speed * direction < 0 ? -direction : direction;
             var front = CallJourney.front(train, movingDirection);

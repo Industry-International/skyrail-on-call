@@ -12,7 +12,6 @@ import com.xkmxz.skyrail_on_call.server.menu.TrainSettingsMenu;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.PhysicsTrainIdentity;
 import com.xkmxz.skyrail_on_call.server.train.network.PhysicsDrivePayload;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
-import dev.ryanhcode.sable.Sable;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;

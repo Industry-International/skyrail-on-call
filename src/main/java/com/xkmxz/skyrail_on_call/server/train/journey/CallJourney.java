@@ -320,7 +320,7 @@ public final class CallJourney {
     }
 
     public static StopReason driveFromCab(Train train, ServerLevel level, int direction, double speedLimit) {
-        if (!MotionResolver.accepts(train, MotionSource.CRUISE)) return StopReason.NONE;
+        if (MotionResolver.rejects(train, MotionSource.CRUISE)) return StopReason.NONE;
         if (train.graph == null || train.derailed || front(train, direction).edge == null) {
             MotionResolver.park(train);
             return StopReason.NO_TRACK;
@@ -341,7 +341,7 @@ public final class CallJourney {
 
     private static StopReason cruise(Train train, ServerLevel level, MotionSource source, int direction,
                                      double remaining, double speedLimit, @Nullable StationStops stops) {
-        if (!MotionResolver.accepts(train, source)) return StopReason.NONE;
+        if (MotionResolver.rejects(train, source)) return StopReason.NONE;
         if (stops != null && front(train, direction).edge != null
             && stops.waiting(train, level, direction, front(train, direction).getPosition(train.graph))) {
             MotionResolver.park(train);

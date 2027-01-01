@@ -75,10 +75,10 @@ public final class MotionResolver {
         clamp(train, train.speed, train.targetSpeed);
     }
 
-    public static boolean accepts(Train train, MotionSource source) {
+    public static boolean rejects(Train train, MotionSource source) {
         var state = components().motion.get(train);
-        return (state == null || state.authority.owner().accepts(source))
-            && MotionAuthority.automatic(train, components().navigation).accepts(source);
+        boolean ownerAllows = state == null || state.authority.owner().accepts(source);
+        return !(ownerAllows && MotionAuthority.automatic(train, components().navigation).accepts(source));
     }
 
     private static boolean apply(Train train, MotionIntent request) {
