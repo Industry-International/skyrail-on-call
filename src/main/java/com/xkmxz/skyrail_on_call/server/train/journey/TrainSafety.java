@@ -13,6 +13,7 @@ import net.minecraft.world.level.Level;
 /** 仅在服务端运行。预判使用车头副本，碰撞兜底使用 Create 实际检测到的列车。 */
 public final class TrainSafety {
     private static final int WARNING_DISTANCE = 64;
+    private static final double PROBE_STEP = 0.5;
 
     record Contact(Train other, int direction, long lastTick) {}
     record Warning(boolean stopped, long expires) {}
@@ -43,8 +44,7 @@ public final class TrainSafety {
             stop(train);
             return;
         }
-        if (train.speed == 0 || !Config.preventCollisions() || train.navigation.destination != null
-            || protectedTrain(train)) return;
+        if (train.speed == 0 || !Config.preventCollisions()) return;
 
         int direction = train.speed > 0 ? 1 : -1;
         var front = CallJourney.front(train, direction);
@@ -61,12 +61,13 @@ public final class TrainSafety {
         double distance = scan(train, front, direction, obstacles, horizon);
         if (distance > horizon) return;
         double room = distance - stop;
-        if (distance <= WARNING_DISTANCE) warn(train, level, room <= 0);
-        if (room <= 0) {
+        boolean stopped = room <= PROBE_STEP;
+        if (distance <= WARNING_DISTANCE) warn(train, level, stopped);
+        if (stopped) {
             stop(train);
             return;
         }
-        double limit = Math.sqrt(acceleration * acceleration + 2 * acceleration * room) - acceleration;
+        double limit = Math.min(room, Math.sqrt(acceleration * acceleration + 2 * acceleration * room) - acceleration);
         if (distance <= slow) limit = Math.min(limit, 0.5 * room / (slow - stop));
         if (speed > limit) train.speed = direction * limit;
         if (train.targetSpeed * direction > limit) train.targetSpeed = direction * limit;
@@ -75,16 +76,17 @@ public final class TrainSafety {
     private static double scan(Train train, TravellingPoint front, int direction,
                                RailTraffic.Obstacles obstacles, double horizon) {
         var probe = new TravellingPoint(front.node1, front.node2, front.edge, front.position, front.upsideDown);
-        // 仅无导航目的地时使用 control，沿驾驶员当前转向探测，不消费导航路径。
-        var selector = train.navigation.control(probe);
+        // 导航探测使用 Create 的路径副本，避免消耗实际行车路径。
+        var selector = train.navigation.destination == null
+            ? train.navigation.control(probe) : train.navigation.controlSignalScout();
         var dimension = front.node1.getLocation().getDimension();
         if (obstacles.onTrack(probe.getPosition(train.graph))) return 0;
-        for (double at = 0; at < horizon; at += 0.5) {
-            double step = Math.min(0.5, horizon - at);
+        for (double at = 0; at < horizon; at += PROBE_STEP) {
+            double step = Math.min(PROBE_STEP, horizon - at);
             double travelled = Math.abs(probe.travel(train.graph, direction * step, selector));
             if (probe.edge == null || probe.edge.isInterDimensional() || probe.node1 == null
                 || probe.node1.getLocation().getDimension() != dimension) break;
-            if (obstacles.onTrack(probe.getPosition(train.graph))) return at + travelled;
+            if (obstacles.onTrack(probe.getPosition(train.graph))) return at;
             if (travelled < step - 0.001) break;
         }
         return Double.POSITIVE_INFINITY;
