@@ -1,9 +1,11 @@
-package com.xkmxz.skyrail_on_call.server.train.journey;
+package com.xkmxz.skyrail_on_call.server.train.runtime;
 
 import com.simibubi.create.content.trains.entity.Train;
+import com.xkmxz.skyrail_on_call.server.train.driving.DriverCruise;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
-import com.xkmxz.skyrail_on_call.train.state.JourneyState;
+import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
+import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 
 /** 运行状态按需读取。驾驶员、巡航和导航可以同时存在。 */
 public final class TrainActivity {
@@ -33,16 +35,16 @@ public final class TrainActivity {
         return navigation(train) != Navigation.NONE;
     }
 
-    static boolean isApproaching(Train train) {
+    public static boolean isApproaching(Train train) {
         var journey = TemporaryTrains.data(train).skyrail$journey();
         return journey != null && journey.phase() == Phase.APPROACH;
     }
 
-    static boolean isCruising(Train train) {
+    public static boolean isCruising(Train train) {
         return isCruising(DriverCruise.gear(train), TemporaryTrains.data(train).skyrail$journey());
     }
 
-    static boolean isCruising(int gear, JourneyState journey) {
+    public static boolean isCruising(int gear, JourneyState journey) {
         return gear > 0 || journey != null && journey.phase() == Phase.CRUISE;
     }
 }

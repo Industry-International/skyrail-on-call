@@ -2,9 +2,8 @@ package com.xkmxz.skyrail_on_call.server.train.runtime;
 
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
-import com.xkmxz.skyrail_on_call.server.train.journey.JourneyComponents;
-import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
-import com.xkmxz.skyrail_on_call.server.train.journey.TrainProtection;
+import com.xkmxz.skyrail_on_call.server.train.safety.TrainProtection;
+import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -14,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
@@ -142,10 +142,10 @@ public final class TrainIndex {
         if (state.station() != null) stations.computeIfAbsent(state.station(), key -> new Bucket()).include(train, true);
     }
 
-    void releaseRetired(JourneyComponents components) {
+    void releaseRetired(Consumer<Train> detach) {
         if (retired.isEmpty()) return;
         for (var train : retired) {
-            if (registry.get(train.id) != train) components.detach(train);
+            if (registry.get(train.id) != train) detach.accept(train);
         }
         retired.clear();
     }

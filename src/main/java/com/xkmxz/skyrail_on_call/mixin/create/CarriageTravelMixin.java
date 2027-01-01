@@ -7,7 +7,7 @@ import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
-import com.xkmxz.skyrail_on_call.server.train.journey.MotionResolver;
+import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;

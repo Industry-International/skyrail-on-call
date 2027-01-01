@@ -1,19 +1,25 @@
 package com.xkmxz.skyrail_on_call.server.train.runtime;
 
 import com.simibubi.create.content.trains.entity.Train;
-import com.xkmxz.skyrail_on_call.server.train.journey.DriverCruise;
-import com.xkmxz.skyrail_on_call.server.train.journey.JourneyComponents;
-import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
-import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
+import com.xkmxz.skyrail_on_call.server.train.component.JourneyComponents;
+import com.xkmxz.skyrail_on_call.server.train.driving.DriverCruise;
+import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.LifecycleComponents;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrackConnections;
+import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.safety.TrainSafety;
+import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
+import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
 import java.util.UUID;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.world.level.Level;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.entity.EntityMountEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /** 与 Create 的服务端铁路管理器同生命周期。组件按实例稀疏存储，私有类型由各系统定义。 */
@@ -26,6 +32,7 @@ public final class TrainRuntime {
 
     private final MinecraftServer server;
     private final JourneyComponents components = new JourneyComponents();
+    private final LifecycleComponents lifecycle = new LifecycleComponents();
     private final TrainIndex index = new TrainIndex();
     private final TrainTickContext context = new TrainTickContext();
 
@@ -37,13 +44,32 @@ public final class TrainRuntime {
         return current.components;
     }
 
+    public static LifecycleComponents lifecycle() {
+        return current.lifecycle;
+    }
+
     public static void start(ServerAboutToStartEvent event) {
         current = new TrainRuntime(event.getServer());
+    }
+
+    public static void stopping(ServerStoppingEvent event) {
+        var runtime = current;
+        if (runtime.server != event.getServer()) return;
+        try {
+            runtime.lifecycle.close();
+        } finally {
+            runtime.components.close();
+        }
     }
 
     public static void stop(ServerStoppedEvent event) {
         if (current.server != event.getServer()) return;
         current = new TrainRuntime(null);
+    }
+
+    private void detach(Train train) {
+        lifecycle.detach(train);
+        components.detach(train);
     }
 
     public static void ridersChanged(EntityMountEvent event) {
@@ -67,13 +93,17 @@ public final class TrainRuntime {
         var context = runtime.context;
         context.update(server);
         try {
+            TrackConnections.tick(server.getTickCount());
             if (runtime.index.refresh()) runtime.components.clearBodies();
-            runtime.index.releaseRetired(runtime.components);
+            runtime.index.releaseRetired(runtime::detach);
+            TrainSafety.finishTick();
             RailTraffic.cleanup();
             TemporaryTrains.tick(context);
-            TemporaryTrains.dispatch(context.gameTime());
+            runtime.lifecycle.dispatch(context.gameTime());
             NavigationTrips.tick(server, context.gameTime());
             DriverCruise.tick(server);
+            SignalControl.finishTick();
+            StationStops.tick();
             DriverCruise.finishTick(context);
         } finally {
             // 移动后的巡航和行程仍要遵守本刻制动，下一刻重新探测。

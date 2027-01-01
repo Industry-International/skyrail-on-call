@@ -1,22 +1,28 @@
-package com.xkmxz.skyrail_on_call.server.train.journey;
+package com.xkmxz.skyrail_on_call.server.train.traffic;
 
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.TrackEdge;
-import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips.Plan;
-import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips.Trip;
+import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
+import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
+import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips.Plan;
+import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips.Trip;
+import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.navigation.RemoteTrackDestination;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
+import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.PriorityQueue;
 
 /** One temporary reverse leg. The trip keeps its original destination and arrival end. */
-final class PassingMove {
+public final class PassingMove {
     private static final int SEARCH_DISTANCE = 512;
     private static final int MARGIN = 8;
-    final Train peer;
-    final RemoteTrackDestination through;
-    final Plan retreat;
-    boolean parked;
+    private final Train peer;
+    private final RemoteTrackDestination through;
+    public final Plan retreat;
+    private boolean parked;
     private long nextCheck;
 
     private PassingMove(Train peer, RemoteTrackDestination through, Plan retreat) {
@@ -27,7 +33,7 @@ final class PassingMove {
 
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private static boolean eligible(Train train, Trip trip, Train peer) {
-        return trip != null && trip.plan != null && trip.passing == null && !NavigationTrips.heldForPassing(train)
+        return trip != null && trip.plan != null && !trip.isPassing() && !NavigationTrips.heldForPassing(train)
             && !train.invalid && !train.derailed && !train.carriages.isEmpty() && !TrainActivity.hasDriver(train)
             && train.navigation.destination == trip.plan.destination()
             && (train.navigation.waitingForSignal == null || SignalControl.blockers(train).containsKey(peer))
@@ -51,7 +57,7 @@ final class PassingMove {
         if (retreat == null) return false;
         if (retreat.destination().startAutomatic(train, retreat.path()) < 0) return false;
         trip.plan.destination().cancelReservation(train);
-        trip.passing = new PassingMove(peer, other.plan.destination(), retreat);
+        trip.beginPassing(new PassingMove(peer, other.plan.destination(), retreat));
         MotionResolver.stop(train);
         RailTraffic.register(train, retreat);
         Create.RAILWAYS.markTracksDirty();
@@ -108,7 +114,20 @@ final class PassingMove {
         return null;
     }
 
-    void tick(Train train, Trip trip, long now) {
+    public boolean holds(Train train) {
+        return !parked && peer == train && train.navigation.destination == through;
+    }
+
+    public boolean parked() {
+        return parked;
+    }
+
+    public void park(Train train) {
+        MotionResolver.park(train);
+        parked = true;
+    }
+
+    public void tick(Train train, Trip trip, long now) {
         if (!parked || now < nextCheck) return;
         nextCheck = now + 20;
         var original = trip.plan;
@@ -116,8 +135,7 @@ final class PassingMove {
             retreat.path().distance < 0, original.arrivalEnd());
         if (resume == null || resume.geometry().length == 0 || !RailTraffic.clearedForReturn(train, peer, resume)) return;
         if (resume.destination().startAutomatic(train, resume.path()) < 0) return;
-        trip.plan = resume;
-        trip.passing = null;
+        trip.resume(resume);
         RailTraffic.register(train, resume);
         Create.RAILWAYS.markTracksDirty();
     }

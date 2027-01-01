@@ -5,10 +5,6 @@ import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasL
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.Create;
-import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
-import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
-import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTickContext;
-import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations.Station;
 import com.simibubi.create.content.contraptions.actors.trainControls.ControlsBlock;
 import com.simibubi.create.content.trains.entity.AddTrainPacket;
 import com.simibubi.create.content.trains.entity.Carriage;
@@ -21,14 +17,19 @@ import com.simibubi.create.content.trains.track.ITrackBlock;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.TrainNames;
 import com.xkmxz.skyrail_on_call.mixin.create.CarriageAccess;
+import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations.Station;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
-import com.xkmxz.skyrail_on_call.train.state.JourneyState;
-import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
-import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
-import com.xkmxz.skyrail_on_call.server.train.journey.TrainStatus;
-import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
-import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
+import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainStatus;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTickContext;
+import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
+import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
+import com.xkmxz.skyrail_on_call.train.state.JourneyState;
+import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
+import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
@@ -43,14 +44,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.network.chat.Component;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import org.slf4j.Logger;
 
 public final class TemporaryTrains {
@@ -81,7 +80,7 @@ public final class TemporaryTrains {
     }
 
     public static boolean pending(GlobalPos station) {
-        return CallDispatch.pending(station);
+        return TrainRuntime.lifecycle().calls.pending(station);
     }
 
     public static boolean isCallStop(ServerLevel level, BlockPos track) {
@@ -97,19 +96,19 @@ public final class TemporaryTrains {
     }
 
     public static int queuePosition(GlobalPos station, UUID caller) {
-        return CallDispatch.position(station, caller);
+        return TrainRuntime.lifecycle().calls.position(station, caller);
     }
 
     public static boolean navigationPending(GlobalPos station, UUID caller) {
-        return CallDispatch.pending(station, caller);
+        return TrainRuntime.lifecycle().calls.pending(station, caller);
     }
 
     public static void cancelNavigationCall(GlobalPos station, UUID caller) {
-        CallDispatch.cancel(station, caller);
+        TrainRuntime.lifecycle().calls.cancel(station, caller);
     }
 
     public static String callNavigation(ServerPlayer player, GlobalPos station, BlockPos track, NavigationCall call) {
-        return CallDispatch.queue(player.serverLevel(), player, station, track, call.formation(), call.series(),
+        return TrainRuntime.lifecycle().calls.queue(player.serverLevel(), player, station, track, call.formation(), call.series(),
             call.arrivalSide(), call.reuseTarget());
     }
 
@@ -176,12 +175,12 @@ public final class TemporaryTrains {
         List<TrainTemplate> formation = series == null ? List.of() : series.sample();
         GlobalPos station = GlobalPos.of(level.dimension(), signPos);
         if (track != null) {
-            return new CallResult(CallDispatch.queue(level, caller, station, track, formation, series), null);
+            return new CallResult(TrainRuntime.lifecycle().calls.queue(level, caller, station, track, formation, series), null);
         }
         String failure = "no_platform_track";
         for (BlockPos candidate : nearbyCallTracks(level, signPos)) {
             if (!isCallStop(level, candidate)) continue;
-            String result = CallDispatch.queue(level, caller, station, candidate, formation, series);
+            String result = TrainRuntime.lifecycle().calls.queue(level, caller, station, candidate, formation, series);
             if (accepted(result)) return new CallResult(result, candidate);
             if ("call_busy".equals(result) || "already_called".equals(result)) {
                 return new CallResult(result, null);
@@ -287,7 +286,7 @@ public final class TemporaryTrains {
                         LOGGER.info("Skipped {} obstructed spawn placements for {} in {}; trying {}",
                             obstructed, series.id(), level.dimension().location(), placement.route().getFirst());
                     }
-                    return TrainPreparation.queue(level, player, () -> level.getServer().getPlayerList().getPlayer(player.getUUID()) == player
+                    return TrainRuntime.lifecycle().preparation.queue(level, player, () -> level.getServer().getPlayerList().getPlayer(player.getUUID()) == player
                         && player.serverLevel() == level, formation,
                         () -> {
                             if (track != null) {
@@ -523,7 +522,7 @@ public final class TemporaryTrains {
             }
             if (journey != null) {
                 if (journey.graphApproach() && journey.phase() == JourneyState.Phase.APPROACH
-                    && !CallDispatch.hasTickets(train)) {
+                    && !TrainRuntime.lifecycle().calls.hasTickets(train)) {
                     CallJourney.abortApproach(server, train, journey, now);
                     if (data.skyrail$journey() == null) continue;
                 }
@@ -555,19 +554,6 @@ public final class TemporaryTrains {
         }
     }
 
-    public static void dispatch(long now) {
-        CallDispatch.releaseCompleted();
-        CallDispatch.tick(now);
-        TrainPreparation.tick();
-    }
-
-    public static void reset(@SuppressWarnings("unused") ServerStoppingEvent event) {
-        RailTraffic.reset();
-        TrainPreparation.reset();
-        CallDispatch.reset();
-        NavigationTrips.reset();
-    }
-
     public static Train playerTrain(net.minecraft.server.level.ServerPlayer player) {
         if (player.getVehicle() instanceof CarriageContraptionEntity entity && entity.getCarriage() != null) {
             return entity.getCarriage().train;
@@ -590,7 +576,7 @@ public final class TemporaryTrains {
     }
 
     public static void remove(Train train) {
-        CallDispatch.release(train);
+        TrainRuntime.lifecycle().calls.release(train);
         if (Create.RAILWAYS.trains.get(train.id) != train) return;
         train.leaveStation();
         SignalControl.release(train);

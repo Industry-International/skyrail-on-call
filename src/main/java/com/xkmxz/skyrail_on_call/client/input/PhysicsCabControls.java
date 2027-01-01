@@ -1,8 +1,8 @@
 package com.xkmxz.skyrail_on_call.client.input;
 
-import static com.xkmxz.skyrail_on_call.server.train.journey.PhysicsDrivePayload.*;
+import static com.xkmxz.skyrail_on_call.server.train.network.PhysicsDrivePayload.*;
 
-import com.xkmxz.skyrail_on_call.server.train.journey.PhysicsDrivePayload;
+import com.xkmxz.skyrail_on_call.server.train.network.PhysicsDrivePayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.Input;

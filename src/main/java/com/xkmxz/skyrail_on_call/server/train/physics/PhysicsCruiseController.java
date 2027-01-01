@@ -1,4 +1,4 @@
-package com.xkmxz.skyrail_on_call.server.train.journey;
+package com.xkmxz.skyrail_on_call.server.train.physics;
 
 /** 每个驾驶会话独立计算，速度单位为格/秒，加速度单位为格/秒²。 */
 final class PhysicsCruiseController {

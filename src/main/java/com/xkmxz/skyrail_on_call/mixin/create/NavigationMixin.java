@@ -6,7 +6,7 @@ import com.simibubi.create.content.trains.entity.Navigation;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.TrackEdge;
 import com.simibubi.create.content.trains.graph.TrackNode;
-import com.xkmxz.skyrail_on_call.server.train.journey.RemoteTrackDestination;
+import com.xkmxz.skyrail_on_call.server.train.navigation.RemoteTrackDestination;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import java.util.Map;
 import org.spongepowered.asm.mixin.Mixin;

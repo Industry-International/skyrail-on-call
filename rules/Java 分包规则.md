@@ -11,7 +11,17 @@
 | `server.command` | `/skyrail` 命令树、命令权限和参数处理。 |
 | `server.callsign` | 叫车牌的服务端交互、选轨和放置校验。 |
 | `server.train.lifecycle` | 选轨、组装车厢、生成、查找、清除和空置回收。 |
-| `server.train.journey` | 推进进站、停车、巡航和手动接管状态。 |
+| `server.train.runtime` | 管理列车索引、活动与状态查询、每刻执行顺序和组件生命周期。 |
+| `server.train.component` | 按驾驶、导航、防撞、调度、信号和运动职责存储运行时组件。 |
+| `server.train.motion` | 合并运动请求与方向约束，裁决速度和轮对位移。 |
+| `server.train.safety` | 判断防撞资格，维护车体空间网格，执行预判和碰撞拦截。 |
+| `server.train.driving` | 处理驾驶台接管、挡位和自动巡航。 |
+| `server.train.physics` | 管理 SimuRail 物理驾驶组件、巡航控制和停站。 |
+| `server.train.navigation` | 管理导航任务、登记列车操作和远程轨道目标。 |
+| `server.train.traffic` | 处理路线冲突、交通调度和会车退让。 |
+| `server.train.signal` | 扫描信号、管理预留和红灯制动。 |
+| `server.train.network` | 注册和处理巡航、停站、物理驾驶数据包。 |
+| `server.train.journey` | 推进叫车行程，处理车站停靠和发车。 |
 | `server.train.claim` | 认领资格、扣费、归属、名额和删除。 |
 | `server.menu` | 组装认领菜单、处理点击并调用认领逻辑。当前客户端使用原版箱子界面。 |
 | `server.worldgen` | 站台生成时放置和绑定叫车牌。 |

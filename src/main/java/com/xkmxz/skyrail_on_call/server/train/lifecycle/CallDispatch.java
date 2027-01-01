@@ -4,22 +4,22 @@ import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasL
 
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.Create;
-import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations.Station;
-import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.EdgePointType;
 import com.simibubi.create.content.trains.graph.TrackGraph;
-import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.config.Config.Signal;
-import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
+import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations.Station;
+import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
-import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
+import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.StationOccupancy;
-import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
-import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import java.util.ArrayDeque;
@@ -49,10 +49,15 @@ final class CallDispatch {
     private static final int CANDIDATE_LOAD_TIMEOUT = 20 * 4;
     private static final int MIN_APPROACH = 24;
     private static final int PREFERRED_APPROACH = 48;
-    private static final List<Call> QUEUE = new ArrayList<>();
-    private static final Map<GlobalPos, Request> PENDING = new HashMap<>();
-    private static final Map<Train, Tickets> APPROACHING = new HashMap<>();
+    private final TrainPreparation preparation;
+    private final List<Call> queue = new ArrayList<>();
+    private final Map<GlobalPos, Request> pendingByStation = new HashMap<>();
+    private final Map<Train, Tickets> approachTickets = new HashMap<>();
     private static final TicketType<UUID> TICKET = TicketType.create("skyrail_call", UUID::compareTo);
+
+    CallDispatch(TrainPreparation preparation) {
+        this.preparation = preparation;
+    }
 
     private record Candidate(TravellingPoint start, int arrivalSide, int distance, Set<ChunkPos> approach) {}
 
@@ -84,55 +89,55 @@ final class CallDispatch {
         }
     }
 
-    static boolean pending(GlobalPos station) {
-        return QUEUE.stream().anyMatch(call -> call.station.equals(station));
+    boolean pending(GlobalPos station) {
+        return queue.stream().anyMatch(call -> call.station.equals(station));
     }
 
-    static boolean pending(GlobalPos station, UUID caller) {
-        return QUEUE.stream().anyMatch(call -> call.matches(station, caller));
+    boolean pending(GlobalPos station, UUID caller) {
+        return queue.stream().anyMatch(call -> call.matches(station, caller));
     }
 
-    static int position(GlobalPos station, UUID caller) {
+    int position(GlobalPos station, UUID caller) {
         int position = 0;
-        for (var call : QUEUE) {
-            if (PENDING.containsKey(call.station) && PENDING.get(call.station).call == call) continue;
+        for (var call : queue) {
+            if (pendingByStation.containsKey(call.station) && pendingByStation.get(call.station).call == call) continue;
             position++;
             if (call.matches(station, caller)) return position;
         }
         return 0;
     }
 
-    static void cancel(GlobalPos station, UUID caller) {
-        QUEUE.removeIf(call -> call.matches(station, caller));
-        var request = PENDING.get(station);
-        if (request != null && request.caller.equals(caller)) PENDING.remove(station).tickets.close();
+    void cancel(GlobalPos station, UUID caller) {
+        queue.removeIf(call -> call.matches(station, caller));
+        var request = pendingByStation.get(station);
+        if (request != null && request.caller.equals(caller)) pendingByStation.remove(station).tickets.close();
     }
 
-    static String queue(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos stop,
+    String queue(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos stop,
                         List<TrainTemplate> formation, TrainSeries series) {
         return queue(level, caller, station, stop, formation, series, 0, null);
     }
 
-    static String queue(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos stop,
+    String queue(ServerLevel level, ServerPlayer caller, GlobalPos station, BlockPos stop,
                         List<TrainTemplate> formation, TrainSeries series, int arrivalSide, Station reuseTarget) {
         UUID id = caller.getUUID();
         var existing = TemporaryTrains.find(level, station.pos());
-        if (existing != null && id.equals(existing.owner) && !NavigationTrips.idle(existing) || QUEUE.stream().anyMatch(call ->
+        if (existing != null && id.equals(existing.owner) && !NavigationTrips.idle(existing) || queue.stream().anyMatch(call ->
             call.caller.equals(id) && call.sharesStop(station, stop))) return "already_called";
-        if (QUEUE.size() >= 64) return "call_busy";
+        if (queue.size() >= 64) return "call_busy";
         var call = new Call(level, id, station, stop, formation, series, arrivalSide, reuseTarget,
             StationBindings.get(level).at(station.pos()), new SignalWait());
         String status = promote(call);
-        if ("call_queued".equals(status) || "preparing_call".equals(status)) QUEUE.add(call);
+        if ("call_queued".equals(status) || "preparing_call".equals(status)) queue.add(call);
         return status;
     }
 
-    private static String promote(Call call) {
-        for (var earlier : QUEUE) {
+    private String promote(Call call) {
+        for (var earlier : queue) {
             if (earlier == call) break;
             if (earlier.sharesStop(call.station, call.stop)) return "call_queued";
         }
-        if (PENDING.size() + APPROACHING.size() + NavigationTrips.pickupCount() >= Performance.DISPATCH_LIMIT.get()) return "call_queued";
+        if (pendingByStation.size() + approachTickets.size() + NavigationTrips.pickupCount() >= Performance.DISPATCH_LIMIT.get()) return "call_queued";
         var existing = TemporaryTrains.find(call.level, call.station.pos());
         if (existing != null && !NavigationTrips.idle(existing)) return "call_queued";
         var anchor = TrainPlacement.stopAnchor(call.level, call.station, call.stop);
@@ -171,7 +176,7 @@ final class CallDispatch {
         if (side != 0) candidates.removeIf(candidate -> candidate.arrivalSide() != requiredSide);
         if (candidates.isEmpty()) return "no_approach";
         candidates.sort(Comparator.comparingInt(candidate -> Math.abs(candidate.distance() - PREFERRED_APPROACH)));
-        PENDING.put(call.station, new Request(call, anchor, candidates, formation, series));
+        pendingByStation.put(call.station, new Request(call, anchor, candidates, formation, series));
         return "preparing_call";
     }
 
@@ -256,16 +261,16 @@ final class CallDispatch {
         }
     }
 
-    static void tick(long now) {
-        for (var iterator = QUEUE.iterator(); iterator.hasNext();) {
+    void tick(long now) {
+        for (var iterator = queue.iterator(); iterator.hasNext();) {
             var call = iterator.next();
             if (!call.signalWait.waiting || ++call.signalWait.ticks < Config.maxWaitTicks()) continue;
             iterator.remove();
-            var request = PENDING.get(call.station);
-            if (request != null && request.call == call) PENDING.remove(call.station).tickets.close();
+            var request = pendingByStation.get(call.station);
+            if (request != null && request.call == call) pendingByStation.remove(call.station).tickets.close();
             NavigationTrips.signalTimeout(call.level.getServer(), call.caller, call.station);
         }
-        var pending = PENDING.values().iterator();
+        var pending = pendingByStation.values().iterator();
         while (pending.hasNext()) {
             Request request = pending.next();
             try {
@@ -278,13 +283,13 @@ final class CallDispatch {
             }
             request.tickets.close();
             pending.remove();
-            if (!request.retry) QUEUE.remove(request.call);
+            if (!request.retry) queue.remove(request.call);
         }
         if (now % 20 != 0) return;
-        var waiting = QUEUE.iterator();
+        var waiting = queue.iterator();
         while (waiting.hasNext()) {
             var call = waiting.next();
-            var current = PENDING.get(call.station);
+            var current = pendingByStation.get(call.station);
             if (current != null && current.call == call) continue;
             var player = call.level.getServer().getPlayerList().getPlayer(call.caller);
             if (!call.active(player)) {
@@ -311,8 +316,8 @@ final class CallDispatch {
         }
     }
 
-    static void releaseCompleted() {
-        var approaching = APPROACHING.entrySet().iterator();
+    void releaseCompleted() {
+        var approaching = approachTickets.entrySet().iterator();
         while (approaching.hasNext()) {
             var entry = approaching.next();
             var train = entry.getKey();
@@ -324,26 +329,26 @@ final class CallDispatch {
         }
     }
 
-    static boolean hasTickets(Train train) {
-        return APPROACHING.containsKey(train);
+    boolean hasTickets(Train train) {
+        return approachTickets.containsKey(train);
     }
 
-    static void release(Train train) {
-        Tickets tickets = APPROACHING.remove(train);
+    void release(Train train) {
+        Tickets tickets = approachTickets.remove(train);
         if (tickets != null) {
             tickets.close();
         }
     }
 
-    static void reset() {
-        PENDING.values().forEach(request -> request.tickets.close());
-        APPROACHING.values().forEach(Tickets::close);
-        QUEUE.clear();
-        PENDING.clear();
-        APPROACHING.clear();
+    void close() {
+        pendingByStation.values().forEach(request -> request.tickets.close());
+        approachTickets.values().forEach(Tickets::close);
+        queue.clear();
+        pendingByStation.clear();
+        approachTickets.clear();
     }
 
-    private static final class Request {
+    private final class Request {
         private final ServerLevel level;
         private final UUID caller;
         private final GlobalPos station;
@@ -479,8 +484,8 @@ final class CallDispatch {
                 if ("called".equals(status) && clearApproach(candidate, placement)) {
                     call.signalWait.waiting = false;
                     signalBlocked = false;
-                    preparing = TrainPreparation.queue(level, player,
-                        () -> PENDING.get(station) == this && active(player),
+                    preparing = preparation.queue(level, player,
+                        () -> pendingByStation.get(station) == this && active(player),
                         formation, () -> {
                             var current = TrainPlacement.resolve(level, graph, candidate.start(), formation, layout);
                             return current != null && clearApproach(candidate, current) ? current : null;
@@ -598,7 +603,7 @@ final class CallDispatch {
 
         private void complete(TemporaryTrains.SpawnResult result) {
             preparing = false;
-            if (PENDING.get(station) != this) return;
+            if (pendingByStation.get(station) != this) return;
             //noinspection resource
             long elapsed = level.getServer().overworld().getGameTime() - preparationStarted;
             loadDeadline += elapsed;
@@ -607,7 +612,7 @@ final class CallDispatch {
             if (result.train() != null) {
                 TemporaryTrains.data(result.train()).skyrail$occupancy(
                     new StationOccupancy(layout.min(), layout.max(), stop));
-                APPROACHING.put(result.train(), tickets);
+                approachTickets.put(result.train(), tickets);
                 tickets = new Tickets(level);
                 notifyCaller("approaching");
                 finished = true;
@@ -678,6 +683,4 @@ final class CallDispatch {
             update(Set.of());
         }
     }
-
-    private CallDispatch() {}
 }

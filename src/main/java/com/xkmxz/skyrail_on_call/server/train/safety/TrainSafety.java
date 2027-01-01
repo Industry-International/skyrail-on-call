@@ -1,10 +1,14 @@
-package com.xkmxz.skyrail_on_call.server.train.journey;
+package com.xkmxz.skyrail_on_call.server.train.safety;
 
 import static com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime.components;
 
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
+import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.Level;
 
@@ -14,8 +18,8 @@ public final class TrainSafety {
     private static final double PROBE_STEP = 0.5;
     private static final double MOVEMENT_EPSILON = 1e-6;
 
-    record Contact(Train other, int direction, long lastTick) {}
-    record Warning(boolean stopped, long expires) {}
+    public record Contact(Train other, int direction, long lastTick) {}
+    public record Warning(boolean stopped, long expires) {}
 
     private TrainSafety() {}
 
@@ -23,13 +27,13 @@ public final class TrainSafety {
         return TrainProtection.isProtected(train);
     }
 
-    static boolean held(Train train) {
-        return components().contacts.containsKey(train) && Config.interceptCollisions() && protectedTrain(train);
+    public static boolean held(Train train) {
+        return components().safety.contacts.containsKey(train) && Config.interceptCollisions() && protectedTrain(train);
     }
 
-    static void beforeMovement(Train train, Level level) {
+    public static void beforeMovement(Train train, Level level) {
         if (!TrainActivity.onTrack(train) || train.carriages.isEmpty()) return;
-        var contact = components().contacts.get(train);
+        var contact = components().safety.contacts.get(train);
         if (contact != null && Config.interceptCollisions()
             && (TrainProtection.holdContact(train) || train.speed * contact.direction > 0)) {
             MotionResolver.hold(train, CallJourney.StopReason.TRAIN);
@@ -76,13 +80,13 @@ public final class TrainSafety {
     private static double distanceAhead(Train train, TravellingPoint front, int direction, double horizon,
                                         boolean protectedOnly, TravellingPoint follow, double movement) {
         if (front.edge == null || front.node1 == null || front.edge.isInterDimensional()) return Double.POSITIVE_INFINITY;
-        var obstacles = RailTraffic.bodies(train, front.node1.getLocation().getDimension(), protectedOnly);
+        var obstacles = TrainBodyGrid.bodies(train, front.node1.getLocation().getDimension(), protectedOnly);
         if (!obstacles.withinReach(front.getPosition(train.graph), horizon + 1)) return Double.POSITIVE_INFINITY;
         return scan(train, front, direction, obstacles, horizon, follow, movement);
     }
 
     private static double scan(Train train, TravellingPoint front, int direction,
-                               RailTraffic.Obstacles obstacles, double horizon, TravellingPoint follow, double movement) {
+                               TrainBodyGrid.Obstacles obstacles, double horizon, TravellingPoint follow, double movement) {
         var probe = new TravellingPoint(front.node1, front.node2, front.edge, front.position, front.upsideDown);
         // 导航探测使用 Create 的路径副本，避免消耗实际行车路径。
         // Create reports false when it has to fall back to the first exit. That exit is relevant
@@ -112,7 +116,7 @@ public final class TrainSafety {
     private static void warn(Train train, Level level, boolean stopped) {
         var server = level.getServer();
         if (server == null) return;
-        var previous = components().warnings.get(train);
+        var previous = components().safety.warnings.get(train);
         if (previous != null && previous.stopped == stopped) return;
         for (var carriage : train.carriages) {
             var entity = carriage.anyAvailableEntity();
@@ -123,7 +127,7 @@ public final class TrainSafety {
             if (player != null) {
                 player.displayClientMessage(Component.translatable(stopped
                     ? "skyrail_on_call.safety.stop" : "skyrail_on_call.safety.warn"), true);
-                components().warnings.put(train, new Warning(stopped, components().safetyTick + 20));
+                components().safety.warnings.put(train, new Warning(stopped, components().safety.safetyTick + 20));
             }
             return;
         }
@@ -137,18 +141,18 @@ public final class TrainSafety {
     }
 
     private static void contact(Train train, Train other) {
-        var previous = components().contacts.get(train);
+        var previous = components().safety.contacts.get(train);
         int direction = (int) Math.signum(train.speed);
         boolean continuing = previous != null && previous.other == other;
         if (continuing) direction = previous.direction;
-        components().contacts.put(train, new Contact(other, direction, components().safetyTick));
+        components().safety.contacts.put(train, new Contact(other, direction, components().safety.safetyTick));
         // 持续接触时允许驾驶员反向退出，避免每刻重复刹停导致无法脱离。
         if (TrainProtection.holdContact(train) || !continuing || train.speed * direction > 0) {
             MotionResolver.contact(train);
         }
     }
 
-    static double limitTravel(Train train, TravellingPoint point, double distance, TravellingPoint follow) {
+    public static double limitTravel(Train train, TravellingPoint point, double distance, TravellingPoint follow) {
         if (!TrainActivity.onTrack(train)
             || point.edge == null || point.edge.isInterDimensional() || !Config.preventCollisions()) return distance;
         // 车钩及转向架修正可使轮点在零速时挪动、反向移动或超出同向的基础位移。
@@ -168,18 +172,11 @@ public final class TrainSafety {
         return room <= PROBE_STEP ? 0 : direction * Math.min(Math.abs(distance), room);
     }
 
-    static void finishTick() {
-        var safety = components();
-        safety.contacts.values().removeIf(contact -> contact.lastTick < safety.safetyTick);
+    public static void finishTick() {
+        var safety = components().safety;
+        safety.contacts.values().removeIf(contact -> contact.lastTick < safety.safetyTick
+            || !TrainIdentity.isCurrent(contact.other));
         safety.safetyTick++;
         safety.warnings.values().removeIf(warning -> warning.expires <= safety.safetyTick);
-    }
-
-    static void reset() {
-        var safety = components();
-        safety.contacts.clear();
-        safety.finishMotion();
-        safety.warnings.clear();
-        safety.safetyTick = 0;
     }
 }

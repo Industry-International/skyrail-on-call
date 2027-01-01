@@ -1,6 +1,6 @@
-package com.xkmxz.skyrail_on_call.server.train.journey;
+package com.xkmxz.skyrail_on_call.server.train.physics;
 
-import static com.xkmxz.skyrail_on_call.server.train.journey.PhysicsDrivePayload.*;
+import static com.xkmxz.skyrail_on_call.server.train.network.PhysicsDrivePayload.*;
 
 import com.crystaelix.simurail.config.SimurailConfig;
 import com.crystaelix.simurail.content.bogey.PhysicsBogeyBlockEntity;
@@ -9,20 +9,17 @@ import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.menu.TrainSettingsMenu;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.PhysicsTrainIdentity;
+import com.xkmxz.skyrail_on_call.server.train.network.PhysicsDrivePayload;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
-import java.util.WeakHashMap;
-import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Vector3d;
@@ -33,13 +30,14 @@ public final class PhysicsDriving {
     private static final int FULL = 15;
     private static final int COAST_BRAKE = 3;
     private static final double INTERACTION_DISTANCE = 8;
-    private static final Map<UUID, Session> DRIVERS = new HashMap<>();
-    private static final Map<ServerSubLevel, PhysicsStationCruise> PREFERENCES = new WeakHashMap<>();
-    private static final Map<PhysicsBogeyBlockEntity, Float> VIRTUAL_RPM = new ConcurrentHashMap<>();
-    private static final Map<ServerSubLevel, Session> STOPPING = new HashMap<>();
+
+    private static PhysicsDrivingComponents physics() {
+        return TrainRuntime.components().physics;
+    }
+
     private static int nextSession;
 
-    private static final class Session {
+    static final class Session {
         final int id = ++nextSession;
         final ServerSubLevel vehicle;
         final BlockPos console;
@@ -57,7 +55,7 @@ public final class PhysicsDriving {
             this.console = console.immutable();
             this.forward = forward;
             this.bogeys = bogeys;
-            this.stations = PREFERENCES.computeIfAbsent(vehicle, ignored -> new PhysicsStationCruise());
+            this.stations = physics().preferences.computeIfAbsent(vehicle, ignored -> new PhysicsStationCruise());
             lastInput = vehicle.getLevel().getGameTime();
         }
 
@@ -76,7 +74,7 @@ public final class PhysicsDriving {
             for (var bogey : bogeys) {
                 if (bogey.isRemoved()) continue;
                 int alignment = bogey.getFacing() == forward ? 1 : -1;
-                if (!bogey.isUnpowered()) VIRTUAL_RPM.put(bogey, rpm);
+                if (!bogey.isUnpowered()) physics().virtualRpm.put(bogey, rpm);
                 bogey.setRemoteReverse(console, drive * alignment * Math.signum(bogey.getOptions().getStress()) < 0);
                 bogey.setRemoteStrengthOverride(console, strength);
                 bogey.setRemoteBrakeOverride(console, brake);
@@ -87,7 +85,7 @@ public final class PhysicsDriving {
 
         void clearOverrides() {
             for (var bogey : bogeys) {
-                VIRTUAL_RPM.remove(bogey);
+                physics().virtualRpm.remove(bogey);
                 if (!bogey.isRemoved()) bogey.removeRemoteController(console);
             }
         }
@@ -105,12 +103,12 @@ public final class PhysicsDriving {
         var level = player.serverLevel();
         var vehicle = PhysicsTrainIdentity.find(level, console);
         if (vehicle == null) return "skyrail_on_call.physics_console.unrecognized";
-        var current = DRIVERS.get(player.getUUID());
+        var current = physics().drivers.get(player.getUUID());
         if (current != null && current.vehicle == vehicle && current.console.equals(console)) {
             release(player.getUUID(), player);
             return "skyrail_on_call.physics_console.released";
         }
-        if (DRIVERS.values().stream().anyMatch(session -> session.vehicle == vehicle)) {
+        if (physics().drivers.values().stream().anyMatch(session -> session.vehicle == vehicle)) {
             return "skyrail_on_call.physics_console.occupied";
         }
         var bogeys = vehicle.getPlot().getLoadedChunks().stream()
@@ -125,15 +123,15 @@ public final class PhysicsDriving {
         var session = new Session(vehicle, console, forward, bogeys);
         if (!session.valid(player)) return "skyrail_on_call.physics_console.unrecognized";
         if (current != null) release(player.getUUID(), player);
-        var stopping = STOPPING.remove(vehicle);
+        var stopping = physics().stopping.remove(vehicle);
         if (stopping != null) stopping.clearOverrides();
-        DRIVERS.put(player.getUUID(), session);
+        physics().drivers.put(player.getUUID(), session);
         session.sync(player);
         return null;
     }
 
-    static void input(ServerPlayer player, PhysicsDrivePayload payload) {
-        var session = DRIVERS.get(player.getUUID());
+    public static void input(ServerPlayer player, PhysicsDrivePayload payload) {
+        var session = physics().drivers.get(player.getUUID());
         if (session == null || session.id != payload.session() || !session.valid(player)) return;
         int action = payload.action();
         if (action >= 0 && action <= MOVEMENT_MASK) {
@@ -160,13 +158,13 @@ public final class PhysicsDriving {
     }
 
     public static boolean canConfigure(ServerPlayer player, int sessionId) {
-        var session = DRIVERS.get(player.getUUID());
+        var session = physics().drivers.get(player.getUUID());
         return session != null && session.id == sessionId && session.valid(player);
     }
 
     public static boolean configure(ServerPlayer player, int sessionId, int seconds, boolean skip, boolean reverse) {
         if (!canConfigure(player, sessionId) || seconds < 1 || seconds > Config.MAX_STATION_STOP_SECONDS) return false;
-        var session = DRIVERS.get(player.getUUID());
+        var session = physics().drivers.get(player.getUUID());
         if (session.stations.reverse != reverse) session.cruise.reset();
         session.stations.configure(seconds, skip, reverse);
         player.displayClientMessage(Component.translatable("skyrail_on_call.station.saved"), true);
@@ -182,7 +180,7 @@ public final class PhysicsDriving {
     }
 
     public static void tick(ServerTickEvent.Post event) {
-        var iterator = DRIVERS.entrySet().iterator();
+        var iterator = physics().drivers.entrySet().iterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();
             var session = entry.getValue();
@@ -194,7 +192,7 @@ public final class PhysicsDriving {
                 drive(session, player);
             }
         }
-        STOPPING.values().removeIf(session -> {
+        physics().stopping.values().removeIf(session -> {
             //noinspection UnstableApiUsage
             if (session.vehicle.isRemoved() || session.vehicle.latestLinearVelocity.lengthSquared() < 0.01
                 || session.vehicle.getLevel().getGameTime() >= session.stopUntil) {
@@ -282,26 +280,19 @@ public final class PhysicsDriving {
     }
 
     private static void release(UUID driver, ServerPlayer player) {
-        stop(DRIVERS.remove(driver), player);
+        stop(physics().drivers.remove(driver), player);
     }
 
     private static void stop(Session session, ServerPlayer player) {
         session.stations.end();
         session.apply(0, 0, FULL, 0, 0);
         session.stopUntil = session.vehicle.getLevel().getGameTime() + 100;
-        STOPPING.put(session.vehicle, session);
+        physics().stopping.put(session.vehicle, session);
         if (player != null) PacketDistributor.sendToPlayer(player, new State(0, 0));
     }
 
-    public static void reset(@SuppressWarnings("unused") ServerStoppedEvent event) {
-        DRIVERS.clear();
-        PREFERENCES.clear();
-        STOPPING.clear();
-        VIRTUAL_RPM.clear();
-    }
-
     public static float axleDriveSpeed(PhysicsBogeyBlockEntity bogey) {
-        Float rpm = VIRTUAL_RPM.get(bogey);
+        Float rpm = physics().virtualRpm.get(bogey);
         return rpm == null ? bogey.getSpeed() : rpm;
     }
 

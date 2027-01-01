@@ -1,19 +1,24 @@
-package com.xkmxz.skyrail_on_call.server.train.journey;
+package com.xkmxz.skyrail_on_call.server.train.traffic;
 
 import static com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime.components;
 
-import com.simibubi.create.Create;
-import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
-import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
-import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIndex;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
-import com.xkmxz.skyrail_on_call.train.TrackGeometry;
+import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
+import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.navigation.RemoteTrackDestination;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
+import com.xkmxz.skyrail_on_call.server.train.safety.TrainBodyGrid;
+import com.xkmxz.skyrail_on_call.server.train.safety.TrainSafety;
+import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
+import com.xkmxz.skyrail_on_call.train.TrackGeometry;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import java.util.Comparator;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -32,8 +37,8 @@ public final class RailTraffic {
     private static final double RESUME_GAP = 32;
     private static final double MIN_LOOKAHEAD = 128;
 
-    static final class Dispatch {
-        final long order = components().sequence++;
+    public static final class Dispatch {
+        final long order = components().traffic.sequence++;
         final Set<Train> yieldsTo = new HashSet<>();
         final Set<Train> checkedDetours = new HashSet<>();
         final Set<Train> singleTrack = new HashSet<>();
@@ -52,15 +57,23 @@ public final class RailTraffic {
         int attempts;
         boolean loaded;
 
+        public void forget(Train train) {
+            yieldsTo.remove(train);
+            checkedDetours.remove(train);
+            singleTrack.remove(train);
+            if (oncoming == train) oncoming = null;
+            if (deferredPeer == train) deferredPeer = null;
+        }
+
         int priority() {
-            long age = blocker == null ? 0 : components().trafficTick - since;
+            long age = blocker == null ? 0 : components().traffic.trafficTick - since;
             return (loaded ? 1 : 0) + (int) Math.min(2, age / 600);
         }
 
         void update(Train other, Vec3 point) {
-            lastCheck = components().trafficTick;
+            lastCheck = components().traffic.trafficTick;
             if (blocker != other) {
-                since = components().trafficTick;
+                since = components().traffic.trafficTick;
             }
             blocker = other;
             obstruction = point;
@@ -69,7 +82,7 @@ public final class RailTraffic {
         void updateDependency(Train train) {
             var signals = SignalControl.blockers(train);
             if (physicalBlocker != blocker || !signals.equals(signalBlocks)) {
-                blockedSince = components().trafficTick;
+                blockedSince = components().traffic.trafficTick;
                 retryAt = 0;
                 attempts = 0;
                 physicalBlocker = blocker;
@@ -79,8 +92,8 @@ public final class RailTraffic {
 
         @SuppressWarnings("BooleanMethodIsAlwaysInverted")
         boolean ready(Train train) {
-            return (physicalBlocker != null || !signalBlocks.isEmpty()) && components().trafficTick - blockedSince >= 100
-                && components().trafficTick >= retryAt && Math.abs(train.speed) <= 0.01;
+            return (physicalBlocker != null || !signalBlocks.isEmpty()) && components().traffic.trafficTick - blockedSince >= 100
+                && components().traffic.trafficTick >= retryAt && Math.abs(train.speed) <= 0.01;
         }
 
         List<Train> dependencies() {
@@ -91,33 +104,22 @@ public final class RailTraffic {
     }
 
     private static final Comparator<Train> PRIORITY = Comparator
-        .comparingInt((Train train) -> components().dispatches.get(train).priority()).reversed()
-        .thenComparingLong(train -> components().dispatches.get(train).order);
+        .comparingInt((Train train) -> components().traffic.dispatches.get(train).priority()).reversed()
+        .thenComparingLong(train -> components().traffic.dispatches.get(train).order);
 
     private static Dispatch dispatch(Train train) {
-        return components().dispatches.computeIfAbsent(train, key -> {
+        return components().traffic.dispatches.computeIfAbsent(train, key -> {
             var state = new Dispatch();
             state.loaded = TemporaryTrains.hasPassengers(train);
             return state;
         });
     }
 
-    static void forget(Train train) {
-        components().dispatches.remove(train);
-        for (var state : components().dispatches.values()) {
-            state.yieldsTo.remove(train);
-            state.checkedDetours.remove(train);
-            state.singleTrack.remove(train);
-            if (state.oncoming == train) state.oncoming = null;
-            if (state.deferredPeer == train) state.deferredPeer = null;
-        }
-    }
-
     private RailTraffic() {}
 
     private record Sample(Vec3 point, Vec3 direction, double distance) {}
 
-    static final class Route {
+    public static final class Route {
         final ResourceKey<Level> dimension;
         final RemoteTrackDestination destination;
         private Long2ObjectOpenHashMap<List<Sample>> cells;
@@ -179,17 +181,17 @@ public final class RailTraffic {
         }
     }
 
-    static void register(Train train, NavigationTrips.Plan plan) {
+    public static void register(Train train, NavigationTrips.Plan plan) {
         TrainRuntime.protectionChanged(train);
-        components().routes.remove(train);
-        forget(train);
+        components().traffic.routes.remove(train);
+        components().traffic.forget(train);
         if (plan == null || plan.geometry().length == 0) return;
         dispatch(train);
-        components().routes.put(train, decode(plan));
+        components().traffic.routes.put(train, decode(plan));
     }
 
     private static Route decode(NavigationTrips.Plan plan) {
-        var route = new Route(plan.destination().edge.node1.getLocation().getDimension(), plan.destination());
+        var route = new Route(plan.destination().dimension(), plan.destination());
         var points = new ArrayList<Vec3>();
         for (var curve : TrackGeometry.decode(plan.geometry())) {
             points.clear();
@@ -205,18 +207,19 @@ public final class RailTraffic {
     }
 
     public static void cleanup() {
-        var traffic = components();
-        TrainSafety.finishTick();
+        var traffic = components().traffic;
         traffic.routes.entrySet().removeIf(entry -> !valid(entry.getKey(), entry.getValue())
             || entry.getValue().destination == null && !traffic.cruising.contains(entry.getKey()));
         traffic.cruising.clear();
         for (var train : List.copyOf(traffic.dispatches.keySet())) {
             if (!traffic.routes.containsKey(train)) {
-                forget(train);
+                traffic.forget(train);
                 continue;
             }
             var state = traffic.dispatches.get(train);
             if (traffic.trafficTick - state.lastCheck > 1) state.update(null, null);
+            if (state.blocker != null && !TrainIdentity.isCurrent(state.blocker)) state.update(null, null);
+            if (state.candidate != null && !TrainIdentity.isCurrent(state.candidate)) state.candidate = null;
             state.updateDependency(train);
             if (traffic.trafficTick % 20 == 0) state.loaded = TemporaryTrains.hasPassengers(train);
         }
@@ -227,7 +230,7 @@ public final class RailTraffic {
 
     // Avoid a point inside the shared run, leaving both common approaches accessible.
     private static void planMeeting() {
-        var traffic = components();
+        var traffic = components().traffic;
         for (var train : List.copyOf(traffic.routes.keySet())) {
             var state = traffic.dispatches.get(train);
             var peer = state.oncoming;
@@ -290,25 +293,15 @@ public final class RailTraffic {
         return null;
     }
 
-    public static void reset() {
-        var traffic = components();
-        SignalControl.reset();
-        TrainSafety.reset();
-        traffic.routes.clear();
-        traffic.dispatches.clear();
-        traffic.cruising.clear();
-        traffic.trafficTick = traffic.sequence = 0;
-    }
-
     public static boolean waiting(Train train) {
-        var state = components().dispatches.get(train);
+        var state = components().traffic.dispatches.get(train);
         return (state != null && state.blocker != null) || TrainSafety.held(train);
     }
 
     private record Visit(Train train, java.util.Iterator<Train> peers) {}
 
     private static void resolveCycles() {
-        var traffic = components();
+        var traffic = components().traffic;
         // 同时保留车身和信号依赖。仅当前搜索栈中的回边构成互锁。
         var seen = new HashSet<Train>();
         var path = new ArrayList<Visit>();
@@ -347,17 +340,17 @@ public final class RailTraffic {
     private static boolean unlock(List<Visit> cycle, Map<Train, Train> peers) {
         for (var visit : cycle) {
             var member = visit.train;
-            var state = components().dispatches.get(member);
+            var state = components().traffic.dispatches.get(member);
             if (!state.ready(member)) return false;
         }
         var members = new ArrayList<>(peers.keySet());
         members.sort(PRIORITY.reversed());
         for (var member : members) {
-            var state = components().dispatches.get(member);
-            state.retryAt = components().trafficTick + 100L * (1L << Math.min(3, state.attempts++));
+            var state = components().traffic.dispatches.get(member);
+            state.retryAt = components().traffic.trafficTick + 100L * (1L << Math.min(3, state.attempts++));
         }
         for (var member : members) {
-            var state = components().dispatches.get(member);
+            var state = components().traffic.dispatches.get(member);
             var sections = state.signalBlocks.getOrDefault(peers.get(member), Set.of());
             var point = sections.isEmpty() ? state.obstruction : null;
             if ((point != null || !sections.isEmpty())
@@ -376,7 +369,7 @@ public final class RailTraffic {
         return Math.max(0, route.length - Math.abs(train.navigation.distanceToDestination));
     }
 
-    static double span(Train train) {
+    public static double span(Train train) {
         double[] span = {0};
         train.forEachTravellingPointBackwards((wheel, spacing) -> span[0] += spacing);
         return span[0];
@@ -389,8 +382,8 @@ public final class RailTraffic {
     // Keep a grant once its holder is within braking range. A later passenger
     // or an aging request may win a distant crossing, never an occupied one.
     private static boolean yields(Train train, Train other, double ahead, double theirs) {
-        var self = components().dispatches.get(train);
-        var peer = components().dispatches.get(other);
+        var self = components().traffic.dispatches.get(train);
+        var peer = components().traffic.dispatches.get(other);
         // A grant at the opposite switch must not prevent entry into a free siding.
         if (!self.singleTrack.contains(other)) {
             if (theirs > RESUME_GAP && ahead <= RESUME_GAP) return false;
@@ -425,12 +418,12 @@ public final class RailTraffic {
     }
 
     private static double conflictDistance(Train train, Route route, double horizon) {
-        var state = components().dispatches.get(train);
+        var state = components().traffic.dispatches.get(train);
         state.obstruction = null;
         state.candidate = null;
         double start = progress(train, route);
         var trip = NavigationTrips.activeTrip(train);
-        for (var entry : components().routes.entrySet()) {
+        for (var entry : components().traffic.routes.entrySet()) {
             var other = entry.getKey();
             var peer = entry.getValue();
             if (NavigationTrips.passingPair(trip, other)) continue;
@@ -462,273 +455,17 @@ public final class RailTraffic {
         return horizon;
     }
 
-    private static final class Body {
-        private final Train owner;
-        private final Vec3 from;
-        private final Vec3 to;
-        private final Vec3 delta;
-        private final double lengthSq;
-        private long lastReachQuery;
-
-        private Body(Train owner, Vec3 from, Vec3 to) {
-            this.owner = owner;
-            this.from = from;
-            this.to = to;
-            delta = to.subtract(from);
-            lengthSq = from.distanceToSqr(to);
-        }
-
-        double distanceSquared(Vec3 point) {
-            double t = lengthSq == 0 ? 0 : Math.clamp(point.subtract(from).dot(delta) / lengthSq, 0, 1);
-            return point.distanceToSqr(from.add(delta.scale(t)));
-        }
-
-        boolean near(Vec3 point) {
-            return distanceSquared(point) <= 6.25;
-        }
-    }
-
-    // 格子只筛选候选。列车移动后按车替换旧段，冲突裁决仍按 Create 的顺序。
-    static final class BodyGrid {
-        private final ResourceKey<Level> dimension;
-        private final boolean protectedOnly;
-        private final Map<Train, List<Body>> segments = new HashMap<>();
-        private final Long2ObjectOpenHashMap<List<Body>> cells = new Long2ObjectOpenHashMap<>();
-        private final Set<Train> uncertain = new HashSet<>();
-        private final Set<Train> dirty = new HashSet<>();
-        private final List<Body> oversized = new ArrayList<>();
-        private long reachQueries;
-
-        private final TrainIndex order;
-
-        BodyGrid(ResourceKey<Level> dimension, boolean protectedOnly, TrainIndex order) {
-            this.order = order;
-            this.dimension = dimension;
-            this.protectedOnly = protectedOnly;
-        }
-
-        void protectionChanged(Train train) {
-            dirty.add(train);
-        }
-
-        void invalidateExisting(Train train) {
-            if (segments.containsKey(train) || uncertain.contains(train)) dirty.add(train);
-        }
-
-        void moved(Train train) {
-            if (!protectedOnly || segments.containsKey(train) || uncertain.contains(train)
-                || TrainProtection.isProtected(train)) dirty.add(train);
-        }
-
-        private static int cell(double coordinate) {
-            return (int) Math.floor(coordinate) >> 4;
-        }
-
-        private void index(Body body, boolean adding) {
-            if (body.lengthSq > 256 * 256) {
-                if (adding) oversized.add(body);
-                else oversized.remove(body);
-                return;
-            }
-            var from = body.from;
-            var to = body.to;
-            int minX = cell(Math.min(from.x, to.x) - 2.5);
-            int maxX = cell(Math.max(from.x, to.x) + 2.5);
-            int minZ = cell(Math.min(from.z, to.z) - 2.5);
-            int maxZ = cell(Math.max(from.z, to.z) + 2.5);
-            for (int x = minX; x <= maxX; x++) {
-                for (int z = minZ; z <= maxZ; z++) {
-                    long key = BlockPos.asLong(x, 0, z);
-                    if (adding) {
-                        cells.computeIfAbsent(key, ignored -> new ArrayList<>()).add(body);
-                    } else {
-                        var entries = cells.get(key);
-                        entries.remove(body);
-                        if (entries.isEmpty()) cells.remove(key);
-                    }
-                }
-            }
-        }
-
-        private void add(Train train, Vec3 from, Vec3 to) {
-            var body = new Body(train, from, to);
-            segments.computeIfAbsent(train, ignored -> new ArrayList<>()).add(body);
-            index(body, true);
-        }
-
-        private void capture(Train train) {
-            if (train.invalid || train.graph == null) {
-                uncertain.add(train);
-                return;
-            }
-            Vec3 previous = null;
-            for (var car : train.carriages) {
-                var first = car.getLeadingPoint();
-                var last = car.getTrailingPoint();
-                if (first.edge == null || last.edge == null || first.node1 == null || last.node1 == null
-                    || first.edge.isInterDimensional() || last.edge.isInterDimensional()
-                    || first.node1.getLocation().getDimension() != dimension || last.node1.getLocation().getDimension() != dimension) {
-                    uncertain.add(train);
-                    previous = null;
-                    continue;
-                }
-                var from = first.getPosition(train.graph);
-                var to = last.getPosition(train.graph);
-                if (previous != null) add(train, previous, from);
-                add(train, from, to);
-                previous = to;
-            }
-        }
-
-        void update(Train train) {
-            uncertain.remove(train);
-            var old = segments.remove(train);
-            if (old != null) for (var body : old) index(body, false);
-            if (Create.RAILWAYS.trains.get(train.id) != train) return;
-            if (protectedOnly && !TrainProtection.isProtected(train)) return;
-            capture(train);
-        }
-
-        void flush() {
-            for (var train : dirty) update(train);
-            dirty.clear();
-        }
-
-        private List<Body> candidates(Vec3 point) {
-            return cells.getOrDefault(BlockPos.asLong(cell(point.x), 0, cell(point.z)), List.of());
-        }
-    }
-
-    static final class Obstacles {
-        private final BodyGrid grid;
-        private final Train self;
-        private final ResourceKey<Level> dimension;
-        private final boolean checkCreate;
-
-        Obstacles(BodyGrid grid, Train self) {
-            this.grid = grid;
-            this.self = self;
-            dimension = grid.dimension;
-            checkCreate = needsNativeCheck();
-        }
-
-        private boolean include(Train train) {
-            return train != self && (!grid.protectedOnly || TrainProtection.isProtected(train));
-        }
-
-        private boolean needsNativeCheck() {
-            for (var body : grid.oversized) if (include(body.owner)) return true;
-            for (var train : grid.uncertain) {
-                if (include(train) && (train.invalid || train.graph == null || self != null && self.graph == train.graph))
-                    return true;
-            }
-            return false;
-        }
-
-        boolean hasOthers() {
-            if (grid.protectedOnly) {
-                for (var train : grid.segments.keySet()) if (include(train)) return true;
-                return false;
-            }
-            return grid.segments.size() > (grid.segments.containsKey(self) ? 1 : 0);
-        }
-
-        boolean mayCollide(Vec3 from, Vec3 to) {
-            if (checkCreate || from.distanceToSqr(to) > 1) return true;
-            for (var body : grid.candidates(from)) if (include(body.owner)) return true;
-            return false;
-        }
-
-        boolean withinReach(Vec3 origin, double distance) {
-            int minX = BodyGrid.cell(origin.x - distance);
-            int maxX = BodyGrid.cell(origin.x + distance);
-            int minZ = BodyGrid.cell(origin.z - distance);
-            int maxZ = BodyGrid.cell(origin.z + distance);
-            // 长距离或稀疏场景直接遍历车体，避免大量空格查询。
-            long area = (long) (maxX - minX + 1) * (maxZ - minZ + 1);
-            double distanceSquared = distance * distance;
-            if (grid.oversized.isEmpty() && area <= grid.cells.size()) {
-                // 同一线段可能覆盖多个格子，每次搜索只检查一次。
-                long query = ++grid.reachQueries;
-                for (int x = minX; x <= maxX; x++) {
-                    for (int z = minZ; z <= maxZ; z++) {
-                        var bodies = grid.cells.get(BlockPos.asLong(x, 0, z));
-                        if (bodies == null) continue;
-                        for (var body : bodies) {
-                            if (body.lastReachQuery == query) continue;
-                            body.lastReachQuery = query;
-                            if (include(body.owner) && body.distanceSquared(origin) <= distanceSquared) return true;
-                        }
-                    }
-                }
-                return false;
-            }
-            for (var entry : grid.segments.entrySet()) {
-                if (!include(entry.getKey())) continue;
-                for (var body : entry.getValue()) if (body.distanceSquared(origin) <= distanceSquared) return true;
-            }
-            return false;
-        }
-
-        boolean onTrack(Vec3 point) {
-            if (!grid.oversized.isEmpty()) return withinReach(point, 0.5);
-            for (var body : grid.candidates(point)) {
-                if (include(body.owner) && body.distanceSquared(point) <= 0.25) return true;
-            }
-            return false;
-        }
-
-        private Body firstBlocker(Vec3 point) {
-            if (!grid.oversized.isEmpty()) {
-                for (var train : Create.RAILWAYS.trains.values()) {
-                    if (!include(train)) continue;
-                    for (var body : grid.segments.getOrDefault(train, List.of())) if (body.near(point)) return body;
-                }
-                return null;
-            }
-            Body best = null;
-            for (var body : grid.candidates(point)) {
-                if (!include(body.owner) || !body.near(point)) continue;
-                if (best == null || grid.order.rank(body.owner) < grid.order.rank(best.owner)) best = body;
-            }
-            return best;
-        }
-    }
-
-    static Obstacles bodies(Train self, ResourceKey<Level> dimension) {
-        return bodies(self, dimension, false);
-    }
-
-    static Obstacles bodies(Train self, ResourceKey<Level> dimension, boolean navigatingOnly) {
-        var index = TrainRuntime.index();
-        var state = components();
-        state.bodyQueries++;
-        var grids = navigatingOnly ? state.protectedBodies : state.bodies;
-        var grid = grids.get(dimension);
-        if (grid == null) {
-            grid = new BodyGrid(dimension, navigatingOnly, index);
-            var candidates = navigatingOnly ? index.protectedCandidates() : Create.RAILWAYS.trains.values();
-            for (var train : candidates) grid.capture(train);
-            grids.put(dimension, grid);
-            state.bodyBuilds++;
-        } else if (!grid.dirty.isEmpty()) {
-            state.bodyUpdates += grid.dirty.size();
-            grid.flush();
-        }
-        return new Obstacles(grid, self);
-    }
-
     public static boolean canSpawn(ServerLevel level, List<Vec3> path) {
         return clearStop(level, path, null);
     }
 
     public static boolean clearStop(ServerLevel level, List<Vec3> path, Train selected) {
         if (path.isEmpty()) return true;
-        var bodies = bodies(selected, level.dimension());
+        var bodies = TrainBodyGrid.bodies(selected, level.dimension());
         for (var point : path) {
-            if (bodies.firstBlocker(point) != null) return false;
+            if (bodies.blockingTrain(point) != null) return false;
         }
-        for (var entry : components().routes.entrySet()) {
+        for (var entry : components().traffic.routes.entrySet()) {
             var route = entry.getValue();
             var train = entry.getKey();
             if (level.dimension() != route.dimension || !valid(train, route)) continue;
@@ -741,21 +478,21 @@ public final class RailTraffic {
     }
 
     static boolean onRoute(Train train, Vec3 point) {
-        var route = components().routes.get(train);
+        var route = components().traffic.routes.get(train);
         return route != null && valid(train, route)
             && route.conflict(new Sample(point, Vec3.ZERO, 0), progress(train, route)) != null;
     }
 
     static boolean clearForRetreat(Train train, Train peer, NavigationTrips.Plan plan) {
         var route = decode(plan);
-        var through = components().routes.get(peer);
+        var through = components().traffic.routes.get(peer);
         if (through == null || !valid(peer, through) || route.path.isEmpty()) return false;
         double parkedFrom = route.length - span(train) - 8;
-        var obstacles = bodies(train, route.dimension);
+        var obstacles = TrainBodyGrid.bodies(train, route.dimension);
         for (var sample : route.path) {
-            if (obstacles.firstBlocker(sample.point) != null) return false;
+            if (obstacles.blockingTrain(sample.point) != null) return false;
         }
-        for (var entry : components().routes.entrySet()) {
+        for (var entry : components().traffic.routes.entrySet()) {
             var other = entry.getKey();
             var path = entry.getValue();
             if (other == train || path.dimension != route.dimension || !valid(other, path)) continue;
@@ -770,23 +507,19 @@ public final class RailTraffic {
 
     static boolean clearedForReturn(Train train, Train peer, NavigationTrips.Plan plan) {
         var route = decode(plan);
-        var through = components().routes.get(peer);
+        var through = components().traffic.routes.get(peer);
         if (through != null && valid(peer, through)
             && entrance(route, 0, through, tail(peer, through), route.length) != null) return false;
-        var obstacles = bodies(train, route.dimension);
-        for (var entry : obstacles.grid.segments.entrySet()) {
-            if (entry.getKey() == train) continue;
-            for (var body : entry.getValue()) {
-                for (var sample : route.path) {
-                    if (body.owner != peer && sample.distance > RESUME_GAP) break;
-                    if (body.near(sample.point)) return false;
-                }
-            }
+        var obstacles = TrainBodyGrid.bodies(train, route.dimension);
+        for (var sample : route.path) {
+            if (sample.distance <= RESUME_GAP) {
+                if (obstacles.blockingTrain(sample.point) != null) return false;
+            } else if (obstacles.near(peer, sample.point)) return false;
         }
         return true;
     }
 
-    static void limitNavigation(Train train) {
+    public static void limitNavigation(Train train) {
         if (!(train.navigation.destination instanceof RemoteTrackDestination) || train.graph == null
             || train.carriages.isEmpty()) return;
         if (NavigationTrips.heldForPassing(train)) {
@@ -798,18 +531,18 @@ public final class RailTraffic {
         double maximum = speedLimit(train, direction, Math.abs(train.speed),
             Math.abs(train.navigation.distanceToDestination), null, null);
         var trip = NavigationTrips.activeTrip(train);
-        if (trip != null && trip.passing != null) maximum = Math.min(maximum, 0.25);
+        if (trip != null && trip.isPassing()) maximum = Math.min(maximum, 0.25);
         MotionResolver.limit(train, direction, maximum, CallJourney.StopReason.TRAIN);
     }
 
-    static double speedLimit(Train train, int direction, double speed, double remaining, Obstacles obstacles,
+    public static double speedLimit(Train train, int direction, double speed, double remaining, TrainBodyGrid.Obstacles obstacles,
                              SignalControl.Scan signals) {
         var front = CallJourney.front(train, direction);
         if (front.edge == null || front.node1 == null || front.edge.isInterDimensional()) return 0;
         boolean navigation = train.navigation.destination instanceof RemoteTrackDestination;
-        if (!navigation) components().cruising.add(train);
+        if (!navigation) components().traffic.cruising.add(train);
         var dimension = front.node1.getLocation().getDimension();
-        if (obstacles == null || obstacles.dimension != dimension) obstacles = bodies(train, dimension);
+        if (obstacles == null || obstacles.dimension != dimension) obstacles = TrainBodyGrid.bodies(train, dimension);
         double acceleration = Math.max(0.001, train.acceleration());
         double horizon = Math.max(MIN_LOOKAHEAD, speed * speed / (2 * acceleration) + speed + RESUME_GAP);
         if (!navigation && train.navigation.destination == null) {
@@ -822,11 +555,11 @@ public final class RailTraffic {
                     train, null, false, signals, at) != CallJourney.StopReason.NONE) break;
                 approach.add(from, probe.getPosition(train.graph));
             }
-            components().routes.put(train, approach);
+            components().traffic.routes.put(train, approach);
         }
         var state = dispatch(train);
         state.candidate = null;
-        var route = components().routes.get(train);
+        var route = components().traffic.routes.get(train);
         double clear = route != null && valid(train, route) ? conflictDistance(train, route, horizon) : horizon;
         if (obstacles.hasOthers()) {
             var scout = new TravellingPoint(front.node1, front.node2, front.edge, front.position, front.upsideDown);
@@ -835,9 +568,9 @@ public final class RailTraffic {
             double end = Math.min(clear, remaining + RESUME_GAP);
             for (double at = 0; at <= end; at += 1) {
                 var point = scout.getPosition(train.graph);
-                var body = obstacles.firstBlocker(point);
-                if (body != null) {
-                    state.candidate = body.owner;
+                var blocker = obstacles.blockingTrain(point);
+                if (blocker != null) {
+                    state.candidate = blocker;
                     state.obstruction = point;
                     clear = at;
                     break;

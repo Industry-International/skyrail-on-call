@@ -25,32 +25,32 @@ import net.minecraft.server.level.ServerPlayer;
 
 final class TrainPreparation {
     private static final Direction FORWARD = Direction.EAST;
-    private static final ArrayDeque<Request> REQUESTS = new ArrayDeque<>();
-    private static final LinkedHashMap<CacheKey, TemplateContraptions.Snapshot> CACHE =
+    private final ArrayDeque<Request> requests = new ArrayDeque<>();
+    private final LinkedHashMap<CacheKey, TemplateContraptions.Snapshot> cache =
         new LinkedHashMap<>(16, 0.75f, true);
-    private static final Map<CacheKey, CompletableFuture<CarriageDiskCache.Lookup>> LOOKUPS = new HashMap<>();
-    private static ExecutorService workers;
+    private final Map<CacheKey, CompletableFuture<CarriageDiskCache.Lookup>> lookups = new HashMap<>();
+    private ExecutorService workers;
 
     // A reloaded blueprint has a new structure instance, even if it retains its ID.
     private record CacheKey(ServerLevel level, TrainTemplate blueprint, Direction forward) {}
 
-    static boolean queue(ServerLevel level, ServerPlayer player, BooleanSupplier active, List<TrainTemplate> formation,
+    boolean queue(ServerLevel level, ServerPlayer player, BooleanSupplier active, List<TrainTemplate> formation,
                          Supplier<TrainPlacement> resolve, GlobalPos station, Supplier<JourneyState> journey,
                          TrainSeries series, Consumer<TemporaryTrains.SpawnResult> complete) {
-        if (REQUESTS.size() >= Performance.PREPARATIONS.get()) {
+        if (requests.size() >= Performance.PREPARATIONS.get()) {
             return false;
         }
-        REQUESTS.add(new Request(level, player, active, formation, resolve, station, journey, series, complete));
+        requests.add(new Request(level, player, active, formation, resolve, station, journey, series, complete));
         return true;
     }
 
-    static void tick() {
+    void tick() {
         trimCache();
-        if (REQUESTS.isEmpty()) return;
+        if (requests.isEmpty()) return;
         long deadline = System.nanoTime() + Performance.BUDGET.get() * 1_000_000L;
-        int turns = REQUESTS.size();
+        int turns = requests.size();
         while (turns-- > 0 && System.nanoTime() < deadline) {
-            Request request = REQUESTS.removeFirst();
+            Request request = requests.removeFirst();
             TemporaryTrains.SpawnResult result;
             try {
                 result = request.active.getAsBoolean() ? request.step(deadline) : failure("spawn_cancelled");
@@ -59,7 +59,7 @@ final class TrainPreparation {
                 result = failure("spawn_failed");
             }
             if (result == null) {
-                REQUESTS.addLast(request);
+                requests.addLast(request);
             } else {
                 request.copies.forEach(copy -> copy.cancel(false));
                 request.complete.accept(result);
@@ -67,17 +67,19 @@ final class TrainPreparation {
         }
     }
 
-    static void reset() {
-        REQUESTS.clear();
-        CACHE.clear();
-        LOOKUPS.clear();
+    void close() {
+        for (var request : requests) request.copies.forEach(copy -> copy.cancel(false));
+        lookups.values().forEach(lookup -> lookup.cancel(false));
+        requests.clear();
+        cache.clear();
+        lookups.clear();
         if (workers != null) {
             workers.shutdownNow();
             workers = null;
         }
     }
 
-    private static ExecutorService workers() {
+    private ExecutorService workers() {
         if (workers == null) {
             workers = Executors.newFixedThreadPool(2, Thread.ofPlatform().daemon().name("Skyrail blueprint ", 1).factory());
         }
@@ -88,7 +90,7 @@ final class TrainPreparation {
         return new TemporaryTrains.SpawnResult(status, null);
     }
 
-    private static final class Request {
+    private final class Request {
         private final ServerLevel level;
         private final ServerPlayer player;
         private final BooleanSupplier active;
@@ -154,23 +156,23 @@ final class TrainPreparation {
             while (copies.size() < formation.size()) {
                 var blueprint = formation.get(copies.size());
                 var key = new CacheKey(level, blueprint, FORWARD);
-                var snapshot = CACHE.get(key);
+                var snapshot = cache.get(key);
                 if (snapshot != null) {
                     copies.add(CompletableFuture.supplyAsync(snapshot::copy, workers()));
                     continue;
                 }
-                var lookup = LOOKUPS.get(key);
+                var lookup = lookups.get(key);
                 if (lookup == null) {
-                    if (LOOKUPS.size() >= Performance.PREPARATIONS.get()) {
-                        LOOKUPS.values().removeIf(CompletableFuture::isDone);
-                        if (LOOKUPS.size() >= Performance.PREPARATIONS.get()) return false;
+                    if (lookups.size() >= Performance.PREPARATIONS.get()) {
+                        lookups.values().removeIf(CompletableFuture::isDone);
+                        if (lookups.size() >= Performance.PREPARATIONS.get()) return false;
                     }
                     var input = CarriageDiskCache.input(level, blueprint, FORWARD);
-                    LOOKUPS.put(key, CompletableFuture.supplyAsync(() -> CarriageDiskCache.load(input), workers()));
+                    lookups.put(key, CompletableFuture.supplyAsync(() -> CarriageDiskCache.load(input), workers()));
                     return false;
                 }
                 if (!lookup.isDone()) return false;
-                LOOKUPS.remove(key);
+                lookups.remove(key);
                 var entry = lookup.join();
                 if (entry.snapshot() != null) {
                     // Validate the disk payload once before sharing it with the in-memory cache.
@@ -192,7 +194,7 @@ final class TrainPreparation {
                 }
                 var fresh = TemplateContraptions.snapshot(blueprint, level, FORWARD);
                 remember(key, fresh);
-                // 共享线程池由 reset() 统一关闭。
+                // 共享线程池由 close() 统一关闭。
                 //noinspection resource
                 workers().execute(() -> CarriageDiskCache.save(entry.file(), fresh));
                 return false;
@@ -201,14 +203,14 @@ final class TrainPreparation {
         }
     }
 
-    private static void remember(CacheKey key, TemplateContraptions.Snapshot snapshot) {
-        CACHE.put(key, snapshot);
+    private void remember(CacheKey key, TemplateContraptions.Snapshot snapshot) {
+        cache.put(key, snapshot);
         trimCache();
     }
 
-    private static void trimCache() {
+    private void trimCache() {
         int limit = Performance.SNAPSHOTS.get();
-        while (CACHE.size() > limit) CACHE.pollFirstEntry();
+        while (cache.size() > limit) cache.pollFirstEntry();
     }
 
     private static boolean sameWheels(TrainPlacement old, TrainPlacement current) {
@@ -225,6 +227,4 @@ final class TrainPreparation {
         }
         return true;
     }
-
-    private TrainPreparation() {}
 }

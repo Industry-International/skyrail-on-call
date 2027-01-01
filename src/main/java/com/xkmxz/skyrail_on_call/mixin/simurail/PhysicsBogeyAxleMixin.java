@@ -2,7 +2,7 @@ package com.xkmxz.skyrail_on_call.mixin.simurail;
 
 import com.crystaelix.simurail.content.bogey.PhysicsBogeyAxle;
 import com.crystaelix.simurail.content.bogey.PhysicsBogeyBlockEntity;
-import com.xkmxz.skyrail_on_call.server.train.journey.PhysicsDriving;
+import com.xkmxz.skyrail_on_call.server.train.physics.PhysicsDriving;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;

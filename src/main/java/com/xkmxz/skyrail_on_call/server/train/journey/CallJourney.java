@@ -2,26 +2,32 @@ package com.xkmxz.skyrail_on_call.server.train.journey;
 
 import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
 
-import com.simibubi.create.Create;
 import com.simibubi.create.AllBlocks;
+import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.signal.SignalBoundary;
 import com.simibubi.create.content.trains.station.GlobalStation;
-import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
+import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.callsign.BoundCallStops;
 import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
-import javax.annotation.Nullable;
-import net.minecraft.network.chat.Component;
-import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainPlacement;
-import com.xkmxz.skyrail_on_call.train.state.JourneyState;
+import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
+import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
+import com.xkmxz.skyrail_on_call.server.train.safety.TrainBodyGrid;
+import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
+import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
+import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.Vec3;
@@ -35,12 +41,12 @@ public final class CallJourney {
     private static final double MIN_ACCELERATION = 0.001;
     private static final int APPROACH_TIMEOUT = 20 * 120;
 
-    enum StopReason { NONE, SIGNAL, TRAIN, JUNCTION, TRACK_END, UNLOADED, BORDER, PORTAL, NO_TRACK, REVERSING, DOCK_FAILED }
+    public enum StopReason { NONE, SIGNAL, TRAIN, JUNCTION, TRACK_END, UNLOADED, BORDER, PORTAL, NO_TRACK, REVERSING, DOCK_FAILED }
 
     private record TrackAhead(double clearDistance, double distanceToCurve, StopReason reason,
                               StationStops.Stop stop) {}
 
-    record BoundStop(BlockPos track, Vec3 position, double distance) {}
+    public record BoundStop(BlockPos track, Vec3 position, double distance) {}
 
     public static final int MAX_APPROACH_DISTANCE = 256;
 
@@ -312,7 +318,7 @@ public final class CallJourney {
         return Double.POSITIVE_INFINITY;
     }
 
-    static StopReason driveFromCab(Train train, ServerLevel level, int direction, double speedLimit) {
+    public static StopReason driveFromCab(Train train, ServerLevel level, int direction, double speedLimit) {
         if (train.graph == null || train.derailed || front(train, direction).edge == null) {
             MotionResolver.park(train);
             return StopReason.NO_TRACK;
@@ -347,7 +353,7 @@ public final class CallJourney {
         double nextSpeed = Math.min(speedLimit, Math.abs(train.speed) + acceleration);
         double lookAhead = Math.clamp(nextSpeed * nextSpeed / (2 * acceleration) + nextSpeed + SCOUT_STEP,
             MIN_LOOK_AHEAD, MAX_LOOK_AHEAD);
-        var obstacles = RailTraffic.bodies(train, level.dimension());
+        var obstacles = TrainBodyGrid.bodies(train, level.dimension());
         var signals = new SignalControl.Scan(train, train.graph, direction, Double.isInfinite(remaining));
         TrackAhead ahead = scanTrack(train, level, direction, lookAhead, remaining, obstacles, signals,
             stops != null && !StationStops.skips(train) ? stops : null);
@@ -385,7 +391,7 @@ public final class CallJourney {
     }
 
     private static TrackAhead scanTrack(Train train, ServerLevel level, int direction, double lookAhead, double remaining,
-                                        RailTraffic.Obstacles obstacles, SignalControl.Scan signals,
+                                        TrainBodyGrid.Obstacles obstacles, SignalControl.Scan signals,
                                         @Nullable StationStops stops) {
         TravellingPoint front = front(train, direction);
         if (front.edge == null || front.edge.isInterDimensional()) {
@@ -497,7 +503,7 @@ public final class CallJourney {
         return new TrackAhead(clear, curve, reason, stop);
     }
 
-    static BoundStop boundStop(ServerLevel level, Vec3 from, Vec3 to) {
+    public static BoundStop boundStop(ServerLevel level, Vec3 from, Vec3 to) {
         Vec3 movement = to.subtract(from);
         double lengthSquared = movement.lengthSqr();
         if (lengthSquared <= 1e-9) {
@@ -521,7 +527,7 @@ public final class CallJourney {
         return null;
     }
 
-    static TravellingPoint front(Train train, int direction) {
+    public static TravellingPoint front(Train train, int direction) {
         return direction > 0 ? train.carriages.getFirst().getLeadingPoint()
             : train.carriages.getLast().getTrailingPoint();
     }
@@ -542,13 +548,13 @@ public final class CallJourney {
         return SignalControl.Passage.CLEAR;
     }
 
-    static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance,
+    public static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance,
                               @SuppressWarnings("SameParameterValue") @Nullable Train train,
                               @Nullable TravellingPoint.IEdgePointListener stations, boolean signals) {
         return advance(graph, scout, distance, train, stations, signals, null, 0);
     }
 
-    static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, @Nullable Train train,
+    public static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, @Nullable Train train,
                                       @Nullable TravellingPoint.IEdgePointListener stations, boolean signals,
                                       @Nullable SignalControl.Scan scan, double clear) {
         StopReason[] reason = {StopReason.NONE};

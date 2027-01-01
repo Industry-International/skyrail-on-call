@@ -1,9 +1,7 @@
-package com.xkmxz.skyrail_on_call.server.train.journey;
+package com.xkmxz.skyrail_on_call.server.train.navigation;
 
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
-import java.util.ArrayList;
-import org.apache.commons.lang3.mutable.MutableObject;
 import com.simibubi.create.content.trains.graph.DiscoveredPath;
 import com.simibubi.create.content.trains.graph.EdgePointType;
 import com.simibubi.create.content.trains.graph.TrackEdge;
@@ -11,10 +9,18 @@ import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.graph.TrackNode;
 import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
+import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
+import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
+import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
+import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
+import java.util.ArrayList;
 import java.util.UUID;
 import java.util.function.Supplier;
 import net.createmod.catnip.data.Couple;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import org.apache.commons.lang3.mutable.MutableObject;
 
 public final class RemoteTrackDestination extends GlobalStation {
     private static final ThreadLocal<Train> STARTING_AUTOMATIC = new ThreadLocal<>();
@@ -29,7 +35,7 @@ public final class RemoteTrackDestination extends GlobalStation {
     private final StationBindings bindings;
     private final StationBindings.Link link;
 
-    RemoteTrackDestination(TrackGraph graph, TrackEdge edge, TrackEdge reverse, double fraction) {
+    public RemoteTrackDestination(TrackGraph graph, TrackEdge edge, TrackEdge reverse, double fraction) {
         this(graph, edge, reverse, fraction, null, null);
     }
 
@@ -46,7 +52,11 @@ public final class RemoteTrackDestination extends GlobalStation {
         setLocation(Couple.create(edge.node1.getLocation(), edge.node2.getLocation()), edge.getLength() * fraction);
     }
 
-    boolean isOn(TrackGraph currentGraph) {
+    public ResourceKey<Level> dimension() {
+        return edge.node1.getLocation().getDimension();
+    }
+
+    public boolean isOn(TrackGraph currentGraph) {
         return isOn(currentGraph, link == null ? null : link.station(graph));
     }
 
@@ -182,7 +192,7 @@ public final class RemoteTrackDestination extends GlobalStation {
         return link == null || StationStops.arrive(train, link.station(graph));
     }
 
-    double startAutomatic(Train train, DiscoveredPath path) {
+    public double startAutomatic(Train train, DiscoveredPath path) {
         automatic = true;
         STARTING_AUTOMATIC.set(train);
         try {

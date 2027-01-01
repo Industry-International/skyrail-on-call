@@ -8,12 +8,15 @@ import com.simibubi.create.content.trains.graph.EdgePointType;
 import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
+import com.xkmxz.skyrail_on_call.server.train.driving.DriverCruise;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
+import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
 import com.xkmxz.skyrail_on_call.train.template.StationNameGroup.StationName;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.minecraft.network.chat.Component;
@@ -26,13 +29,13 @@ public final class StationStops {
     private static final int DOCK_RETRY_TICKS = 40;
     private static final String TEXT = "skyrail_on_call.station.";
 
-    record Stop(Vec3 position, Component name, @Nullable StationName localized, double distance,
+    public record Stop(Vec3 position, Component name, @Nullable StationName localized, double distance,
                 @Nullable GlobalStation platform) {
         Stop(Vec3 position, Component name, @Nullable StationName localized, double distance) {
             this(position, name, localized, distance, null);
         }
 
-        Stop(Vec3 position, Component name, double distance) {
+        public Stop(Vec3 position, Component name, double distance) {
             this(position, name, null, distance);
         }
 
@@ -40,7 +43,7 @@ public final class StationStops {
             return new Stop(position, name, localized, distance, platform);
         }
 
-        Component displayName() {
+        public Component displayName() {
             return localized == null ? name : localized.component(net.minecraft.core.RegistryAccess.EMPTY);
         }
     }
@@ -63,9 +66,9 @@ public final class StationStops {
         this.claimant = claimant;
     }
 
-    static StationStops of(Train train) {
+    public static StationStops of(Train train) {
         UUID owner = TemporaryTrains.data(train).skyrail$claimant();
-        return components().stops.compute(train, (key, value) -> value == null || !Objects.equals(value.claimant, owner)
+        return components().driving.stops.compute(train, (key, value) -> value == null || !Objects.equals(value.claimant, owner)
             ? new StationStops(owner) : value);
     }
 
@@ -126,7 +129,7 @@ public final class StationStops {
         return true;
     }
 
-    static void skip(ServerPlayer player, Train train) {
+    public static void skip(ServerPlayer player, Train train) {
         var state = of(train);
         if (!canRide(player, train) || !DriverCruise.allowsPassengerInput(player, train)
             || !TrainActivity.isCruising(train)) {
@@ -175,11 +178,11 @@ public final class StationStops {
         return true;
     }
 
-    boolean willStop() {
+    public boolean willStop() {
         return !skipNext;
     }
 
-    boolean accepts(Vec3 position) {
+    public boolean accepts(Vec3 position) {
         return bypassed == null || bypassed.position().distanceToSqr(position) > SAME_PLATFORM * SAME_PLATFORM;
     }
 
@@ -206,7 +209,7 @@ public final class StationStops {
         return train.speed == 0 && headAligned(train, platform);
     }
 
-    static boolean ensureDocked(Train train, GlobalStation platform) {
+    public static boolean ensureDocked(Train train, GlobalStation platform) {
         if (!parked(train, platform) || train.navigation.destination != null) return false;
         if (platform.getPresentTrain() == train) return true;
         var nearest = platform.getNearestTrain();
@@ -220,7 +223,7 @@ public final class StationStops {
         return platform.getPresentTrain() == train;
     }
 
-    static void releasePlatform(Train train, UUID platformId) {
+    public static void releasePlatform(Train train, UUID platformId) {
         if (platformId.equals(train.currentStation)) {
             train.leaveStation();
             Create.RAILWAYS.markTracksDirty();
@@ -231,7 +234,7 @@ public final class StationStops {
         }
     }
 
-    static boolean arrive(Train train, GlobalStation platform) {
+    public static boolean arrive(Train train, GlobalStation platform) {
         if (!parked(train, platform)) return false;
         var present = platform.getPresentTrain();
         if (present != null) return present == train;
@@ -309,7 +312,7 @@ public final class StationStops {
         return true;
     }
 
-    void leaveOrigin(Vec3 position, int direction) {
+    public void leaveOrigin(Vec3 position, int direction) {
         this.direction = direction;
         bypass(new Stop(position, Component.empty(), 0));
     }
@@ -332,8 +335,9 @@ public final class StationStops {
         skipNext = false;
     }
 
-    static void tick(Set<Train> driving) {
-        components().stops.entrySet().removeIf(entry -> {
+    public static void tick() {
+        var driving = components().driving.sessions.keySet();
+        components().driving.stops.entrySet().removeIf(entry -> {
             Train train = entry.getKey();
             int gear = DriverCruise.gear(train);
             if (gear < 0) return true;
@@ -350,8 +354,8 @@ public final class StationStops {
         });
     }
 
-    static Component status(Train train, long now) {
-        var state = components().stops.get(train);
+    public static Component status(Train train, long now) {
+        var state = components().driving.stops.get(train);
         if (state == null || !state.running) return null;
         var data = TemporaryTrains.data(train);
         if (!Objects.equals(state.claimant, data.skyrail$claimant())) return null;
@@ -367,9 +371,5 @@ public final class StationStops {
         }
         return state.upcoming == null ? null
             : Component.translatable(TEXT + "approach", state.upcoming.displayName());
-    }
-
-    static void reset() {
-        components().stops.clear();
     }
 }

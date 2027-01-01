@@ -4,7 +4,8 @@ import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
-import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import java.util.Objects;
 import java.util.UUID;
@@ -64,7 +65,7 @@ public record SignTrainRemoval(UUID token, UUID trainId, Component name, double 
         var journey = data.skyrail$journey();
         if (journey != null && journey.phase() == JourneyState.Phase.WAITING
             && !player.getUUID().equals(nearest.owner)) return Check.failed("delete_waiting");
-        if (CallDispatch.hasTickets(nearest) || !NavigationTrips.canRemoveAtSign(nearest))
+        if (TrainRuntime.lifecycle().calls.hasTickets(nearest) || !NavigationTrips.canRemoveAtSign(nearest))
             return Check.failed("delete_busy");
         var preview = new SignTrainRemoval(UUID.randomUUID(), nearest.id, nearest.name.copy(), Math.sqrt(best),
             sign, sign.track(), level.getGameTime() + 20 * 15);

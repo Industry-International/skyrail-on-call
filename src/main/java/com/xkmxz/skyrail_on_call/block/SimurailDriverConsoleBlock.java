@@ -1,7 +1,7 @@
 package com.xkmxz.skyrail_on_call.block;
 
 import com.mojang.serialization.MapCodec;
-import com.xkmxz.skyrail_on_call.server.train.journey.PhysicsDriving;
+import com.xkmxz.skyrail_on_call.server.train.physics.PhysicsDriving;
 import javax.annotation.Nonnull;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;

@@ -1,7 +1,7 @@
 package com.xkmxz.skyrail_on_call.mixin.create;
 
 import com.simibubi.create.content.trains.graph.TrackGraph;
-import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
+import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;

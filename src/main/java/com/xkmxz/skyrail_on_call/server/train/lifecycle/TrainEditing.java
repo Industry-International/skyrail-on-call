@@ -2,8 +2,8 @@ package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
 
-import com.simibubi.create.Create;
 import com.mojang.logging.LogUtils;
+import com.simibubi.create.Create;
 import com.simibubi.create.api.contraption.BlockMovementChecks;
 import com.simibubi.create.content.contraptions.AssemblyException;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
@@ -17,8 +17,9 @@ import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.track.ITrackBlock;
 import com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity;
 import com.xkmxz.skyrail_on_call.mixin.create.OrientedContraptionAccess;
-import com.xkmxz.skyrail_on_call.server.train.journey.MotionResolver;
-import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
+import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
+import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -28,7 +29,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.WeakHashMap;
 import net.createmod.catnip.platform.CatnipServices;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -46,10 +46,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
-import net.minecraft.world.phys.shapes.Shapes;
-import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.shapes.Shapes;
 
 public final class TrainEditing {
     private static final int LIFT = 3;
@@ -60,18 +60,16 @@ public final class TrainEditing {
     private static final TicketType<UUID> EDIT_TICKET = TicketType.create("skyrail_train_edit", UUID::compareTo, 2);
     private static final int EDIT_TICKET_DISTANCE = 2;
 
-    private static final Map<ServerLevel, Set<BlockPos>> ACTIVE_EDITORS = new WeakHashMap<>();
-
     public static void trackEditor(ServerLevel level, TrainEditorEntity editor) {
         if (editor.active()) {
-            ACTIVE_EDITORS.computeIfAbsent(level, key -> new HashSet<>()).add(editor.getBlockPos());
+            TrainRuntime.lifecycle().activeEditors.computeIfAbsent(level, key -> new HashSet<>()).add(editor.getBlockPos());
         } else {
             untrackEditor(level, editor);
         }
     }
 
     public static void untrackEditor(ServerLevel level, TrainEditorEntity editor) {
-        var editors = ACTIVE_EDITORS.get(level);
+        var editors = TrainRuntime.lifecycle().activeEditors.get(level);
         if (editors != null) editors.remove(editor.getBlockPos());
     }
 
@@ -187,7 +185,7 @@ public final class TrainEditing {
         TrainEditorEntity match = null;
         int carriage = -1;
         if (!level.getBlockState(reference).isAir()) {
-            for (var stationPos : ACTIVE_EDITORS.getOrDefault(level, Set.of())) {
+            for (var stationPos : TrainRuntime.lifecycle().activeEditors.getOrDefault(level, Set.of())) {
                 if (!hasLoadedChunk(level, stationPos)
                     || !(level.getBlockEntity(stationPos) instanceof TrainEditorEntity editor)
                     || !editor.active() || !editor.session().hasUUID("BlockOwnership")) continue;
