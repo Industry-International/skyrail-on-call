@@ -1,6 +1,129 @@
 # 列车 ECS 架构示意图
 
+## ECS 架构总览
+
+**实线**表示调用或事件触发，**虚线**表示数据传递，箭头指向接收方。橙色标出 Create 列车实体，蓝色表示系统与运行时入口，绿色表示组件、索引和共享状态。
+
+```mermaid
+flowchart TB
+    subgraph entity["实体与事件入口"]
+        Tick["NeoForge 服务端事件<br/>启动、Pre、Post、停止"]
+        Train["Create Train · UUID + 实例<br/>车厢、轨道、导航目标、速度<br/>认领信息、生成标记、JourneyState"]
+        Hooks["Create Mixins<br/>注册变更、驾驶、移动、碰撞"]
+        Train -->|原生更新| Hooks
+    end
+
+    Tick --> Runtime["TrainRuntime<br/>调度系统、释放旧实例、记录耗时"]
+    Hooks -->|注册、移动、信号与身份变化| Runtime
+    Train -.->|身份、任务与在轨状态| Query["TrainIdentity · TrainActivity<br/>TrainProtection"]
+    Runtime -->|刷新与复核| Index["TrainIndex<br/>UUID、车主、站点、维度、信号候选"]
+    Runtime -.->|本刻共享数据| Context["TrainTickContext<br/>时间与乘客信息"]
+
+    subgraph business["行程、导航与驾驶系统"]
+        Life["TemporaryTrains"] -->|推进行程| Journey["CallJourney"]
+        Cab["DriverCruise"] -->|驾驶台巡航| Journey
+        Nav["NavigationTrips"]
+        Stops["StationStops"]
+    end
+    Runtime -->|刻末调度| business
+    Index -.->|候选列车| Life
+    Context -.->|行程与驾驶提示| business
+    Runtime -->|派车与生成准备| Dispatch["LifecycleComponents.dispatch<br/>CallDispatch 与生成准备任务"]
+    Dispatch -->|查找已有列车| Life
+    Runtime -->|可选回调| Physics["PhysicsDriving"]
+    Physics -.->|动力、制动与转向| Bogey["Simurail 转向架"]
+
+    subgraph control["Create 列车的运动控制与安全系统"]
+        Resolve["MotionResolver<br/>移动前检查与请求裁决"]
+        Resolve -->|检查控制权| Auth["MotionAuthority<br/>当前控制者与自动来源"]
+        Resolve -->|交通限速| Traffic["RailTraffic"]
+        Resolve -->|信号检查| Signal["SignalControl"]
+        Resolve -->|防撞预判| Safety["TrainSafety"]
+        Traffic -->|启动退让| Passing["PassingMove"]
+        Passing -->|停车与等待| Resolve
+        Traffic -.->|通行上限| Limits["MotionConstraints<br/>双向速度与位移上限"]
+        Signal -.->|红灯与安全距离| Limits
+        Safety -.->|车距与接触状态| Limits
+        Limits -.->|限幅依据| Resolve
+    end
+    Hooks -->|玩家输入、移动前、轮对移动| Resolve
+    Hooks -->|实际碰撞| Safety
+    Query -.->|保护资格| Safety
+    Runtime -->|刻末清理与会车规划| Traffic
+    Journey -->|提交运动请求| Resolve
+    Nav -->|登记路线| Traffic
+    Nav -->|停车| Resolve
+    Resolve -.->|速度、目标速度、允许位移| Train
+
+    subgraph components["JourneyComponents 持有的运行时组件"]
+        DriveData["DrivingComponents<br/>会话、巡航与停站"]
+        NavData["NavigationComponents<br/>Trip 与 CollectionRun"]
+        RoadData["TrafficComponents<br/>RouteIndex 与让行关系"]
+        SignalData["SignalComponents<br/>扫描与预留"]
+        BodyData["BodyComponents · TrainBodyGrid<br/>SafetyComponents · 接触与警告"]
+        MotionData["MotionComponents<br/>控制权与本刻约束"]
+        PhysData["PhysicsDrivingComponents<br/>物理驾驶会话"]
+    end
+    Cab -.->|更新巡航| DriveData
+    Stops -.->|更新停站| DriveData
+    Nav -.->|更新任务| NavData
+    NavData -.->|会车状态| Auth
+    Traffic -.->|登记路线与阻塞关系| RoadData
+    Signal -.->|更新预留| SignalData
+    BodyData -.->|附近车体与已有接触| Safety
+    Safety -.->|记录接触与警告| BodyData
+    MotionData -.->|本刻控制者| Auth
+    MotionData -.->|按实例取约束| Limits
+    Physics -.->|更新会话| PhysData
+
+    classDef trainEntity fill:#ffedd5,stroke:#c2410c,color:#7c2d12
+    classDef systemNode fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef dataNode fill:#dcfce7,stroke:#15803d,color:#14532d
+    class Train trainEntity
+    class Hooks,Runtime,Query,Life,Journey,Cab,Nav,Stops,Dispatch,Physics,Resolve,Auth,Traffic,Signal,Safety,Passing systemNode
+    class Index,Context,Limits,DriveData,NavData,RoadData,SignalData,BodyData,MotionData,PhysData dataNode
+```
+
+以驾驶台巡航为例，沿 `DriverCruise → CallJourney → MotionResolver` 可以追踪速度请求。沿 `TrainSafety → MotionConstraints → MotionResolver` 可以找到同一辆车被限速的原因。实际碰撞由 `TrainMixin` 直接调用 `TrainSafety.intercept`，双方的接触记录会影响后续判断。
+
 [架构详解与验收步骤](列车ECS架构.md) · [自动调度与单线会车](自动调度与单线会车.md) · [返回文档导航](../README.md)
+
+## ECS 核心概念图
+
+以一辆正在巡航的列车为例。**实体**标识是哪辆车，**组件**保存这辆车的状态，**系统**读取这些状态并决定如何行驶。
+
+```mermaid
+flowchart TB
+    E["实体 Entity<br/>列车 A"]
+    subgraph Components["组件 Component · 这辆车有哪些状态"]
+        D["驾驶状态<br/>巡航挡位"]
+        S["安全信息<br/>附近车体与接触记录"]
+        M["运动状态<br/>速度与行驶方向"]
+    end
+    subgraph Systems["系统 System · 如何处理这些状态"]
+        Cruise["巡航系统"]
+        Safety["防撞系统"]
+        Motion["运动控制系统"]
+    end
+    E -->|关联| D
+    E -->|关联| S
+    E -->|关联| M
+    D -.->|当前挡位| Cruise
+    S -.->|车体位置与接触记录| Safety
+    M -.->|当前车速| Safety
+    Cruise -.->|期望速度| Motion
+    Safety -.->|安全上限| Motion
+    Motion -.->|更新车速| M
+
+    classDef trainEntity fill:#ffedd5,stroke:#c2410c,color:#7c2d12
+    classDef dataNode fill:#dcfce7,stroke:#15803d,color:#14532d
+    classDef systemNode fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    class E trainEntity
+    class D,S,M dataNode
+    class Cruise,Safety,Motion systemNode
+```
+
+沿虚线看一次减速过程。列车 A 追近前车时，防撞系统降低安全上限，运动控制系统据此下调车速。巡航挡位可以保持原值，车距恢复后，巡航系统继续按该挡位请求加速。
 
 ## 运行时与组件
 
