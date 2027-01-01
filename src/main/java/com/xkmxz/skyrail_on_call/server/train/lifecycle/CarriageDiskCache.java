@@ -1,7 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import com.mojang.logging.LogUtils;
-import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import com.xkmxz.skyrail_on_call.config.CacheDirectories;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import java.io.DataOutputStream;
@@ -28,7 +27,6 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.fml.ModList;
-import net.neoforged.fml.loading.FMLPaths;
 import org.slf4j.Logger;
 
 final class CarriageDiskCache {
@@ -69,15 +67,7 @@ final class CarriageDiskCache {
             var directory = CacheDirectories.trains();
             Files.createDirectories(directory);
             file = directory.resolve(hash + ".nbt");
-            Path legacy = legacyDirectory().resolve(file.getFileName());
-            Path source = file;
-            if (!Files.exists(file) && Files.isRegularFile(legacy, LinkOption.NOFOLLOW_LINKS)) {
-                try {
-                    Files.move(legacy, file);
-                } catch (IOException ignored) {
-                    if (!Files.exists(file)) source = legacy;
-                }
-            }
+            Path source = CacheDirectories.trainSource(file);
             if (Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS) && Files.size(source) <= MAX_FILE_BYTES) {
                 var tag = NbtIo.readCompressed(source, NbtAccounter.create(MAX_NBT_BYTES));
                 if (hash.equals(tag.getString("Key")) && tag.contains("Carriage", Tag.TAG_COMPOUND)
@@ -114,10 +104,6 @@ final class CarriageDiskCache {
         } catch (IOException | RuntimeException error) {
             LOGGER.debug("Could not write carriage cache {}", file, error);
         }
-    }
-
-    private static Path legacyDirectory() {
-        return FMLPaths.CONFIGDIR.get().resolve(Skyrail_on_call.ID).resolve("cache").resolve("carriages");
     }
 
     private static void touch(Path file) {

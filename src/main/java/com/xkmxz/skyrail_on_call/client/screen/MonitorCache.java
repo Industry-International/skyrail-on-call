@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
 import com.mojang.logging.LogUtils;
+import com.xkmxz.skyrail_on_call.config.CacheDirectories;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.State;
 import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.Sample;
 import io.netty.buffer.Unpooled;
@@ -38,7 +39,7 @@ final class MonitorCache {
             return;
         }
         var name = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
-        file = client.gameDirectory.toPath().resolve("skyrail_on_call/monitor").resolve(name + ".bin");
+        file = CacheDirectories.monitor().resolve(name + ".bin");
     }
 
     CompletableFuture<List<Sample>> load(State live) {
@@ -49,10 +50,11 @@ final class MonitorCache {
     }
 
     private List<Sample> read(State live) {
-        if (!Files.isRegularFile(file)) return List.of();
+        Path source = CacheDirectories.monitorSource(file);
+        if (!Files.isRegularFile(source)) return List.of();
         try {
-            if (Files.size(file) > 512_000) throw new IOException("Oversized monitor cache");
-            var buf = new FriendlyByteBuf(Unpooled.wrappedBuffer(Files.readAllBytes(file)));
+            if (Files.size(source) > 512_000) throw new IOException("Oversized monitor cache");
+            var buf = new FriendlyByteBuf(Unpooled.wrappedBuffer(Files.readAllBytes(source)));
             try {
                 var cached = State.CODEC.decode(buf);
                 if (cached.token() == 1 && !buf.isReadable() && cached.world().equals(live.world())
@@ -70,12 +72,12 @@ final class MonitorCache {
                 buf.release();
             }
         } catch (IOException | RuntimeException error) {
-            LogUtils.getLogger().warn("Skipping unreadable monitor cache {}", file, error);
+            LogUtils.getLogger().warn("Skipping unreadable monitor cache {}", source, error);
         }
         try {
-            Files.deleteIfExists(file);
+            Files.deleteIfExists(source);
         } catch (IOException error) {
-            LogUtils.getLogger().warn("Cannot discard monitor cache {}", file, error);
+            LogUtils.getLogger().warn("Cannot discard monitor cache {}", source, error);
         }
         return List.of();
     }
