@@ -1,0 +1,110 @@
+package com.xkmxz.skyrail_on_call.client.screen;
+
+import com.mojang.logging.LogUtils;
+import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.State;
+import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.Sample;
+import io.netty.buffer.Unpooled;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.level.storage.LevelResource;
+
+final class MonitorCache {
+    // 同一路径快速重开时，先完成上个界面的写入。
+    private static CompletableFuture<Void> pending = CompletableFuture.completedFuture(null);
+    private final Path file;
+
+    MonitorCache(Minecraft client) {
+        var server = client.getSingleplayerServer();
+        String key;
+        if (server != null) {
+            key = "local/" + server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
+        } else if (client.getConnection() != null
+            && client.getConnection().getConnection().getRemoteAddress() instanceof InetSocketAddress address) {
+            String ip = address.getAddress() == null ? address.getHostString() : address.getAddress().getHostAddress();
+            key = "remote/[" + ip + "]:" + address.getPort();
+        } else {
+            file = null;
+            return;
+        }
+        var name = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
+        file = client.gameDirectory.toPath().resolve("skyrail_on_call/monitor").resolve(name + ".bin");
+    }
+
+    CompletableFuture<List<Sample>> load(State live) {
+        if (file == null) return CompletableFuture.completedFuture(List.of());
+        var result = pending.thenApplyAsync(unused -> read(live), Util.ioPool());
+        pending = result.handle((value, error) -> null);
+        return result;
+    }
+
+    private List<Sample> read(State live) {
+        if (!Files.isRegularFile(file)) return List.of();
+        try {
+            if (Files.size(file) > 512_000) throw new IOException("Oversized monitor cache");
+            var buf = new FriendlyByteBuf(Unpooled.wrappedBuffer(Files.readAllBytes(file)));
+            try {
+                var cached = State.CODEC.decode(buf);
+                if (cached.token() == 1 && !buf.isReadable() && cached.world().equals(live.world())
+                    && cached.mask() == live.mask() && cached.seconds() == live.seconds() && cached.now() <= live.now()) {
+                    for (Sample sample : cached.samples()) {
+                        if (sample.time() > live.now() || sample.time() <= 0) throw new IOException("Invalid sample time");
+                        for (int i = 0; i < sample.means().length; i++) {
+                            if (!(sample.means()[i] >= 0 && sample.means()[i] <= sample.peaks()[i]
+                                && Float.isFinite(sample.peaks()[i]))) throw new IOException("Invalid timing");
+                        }
+                    }
+                    return cached.samples();
+                }
+            } finally {
+                buf.release();
+            }
+        } catch (IOException | RuntimeException error) {
+            LogUtils.getLogger().warn("Skipping unreadable monitor cache {}", file, error);
+        }
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException error) {
+            LogUtils.getLogger().warn("Cannot discard monitor cache {}", file, error);
+        }
+        return List.of();
+    }
+
+    void save(State live, List<Sample> samples) {
+        if (file == null) return;
+        var snapshot = new State(1, live.world(), live.now(), live.seconds(), live.mask(), samples);
+        pending = pending.thenRunAsync(() -> {
+            var buf = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                State.CODEC.encode(buf, snapshot);
+                Files.createDirectories(file.getParent());
+                var temp = file.resolveSibling(file.getFileName() + ".tmp");
+                try (var stream = Files.newOutputStream(temp)) {
+                    buf.readBytes(stream, buf.readableBytes());
+                }
+                try {
+                    Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException ignored) {
+                    Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (IOException error) {
+                LogUtils.getLogger().warn("Cannot save monitor cache {}", file, error);
+            } finally {
+                buf.release();
+            }
+        }, Util.ioPool()).exceptionally(error -> {
+            LogUtils.getLogger().warn("Monitor cache write failed", error);
+            return null;
+        });
+    }
+}

@@ -11,6 +11,11 @@ public final class TrainTimings {
     private final long[] peak = new long[current.length];
     private final long[][] samples = new long[current.length][WINDOW];
     private long ticks;
+    private final PerformanceHistory history = new PerformanceHistory();
+
+    public PerformanceHistory history() {
+        return history;
+    }
 
     public long record(Stage stage, long start) {
         long now = System.nanoTime();
@@ -18,7 +23,8 @@ public final class TrainTimings {
         return now;
     }
 
-    void finishTick() {
+    void finishTick(TrainIndex index) {
+        history.record(current, index);
         int slot = (int) (ticks++ % WINDOW);
         for (int i = 0; i < current.length; i++) {
             samples[i][slot] = current[i];

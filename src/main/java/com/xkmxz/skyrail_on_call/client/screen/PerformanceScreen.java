@@ -1,0 +1,326 @@
+package com.xkmxz.skyrail_on_call.client.screen;
+
+import static com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.TOTAL;
+
+import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Request;
+import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.State;
+import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.Sample;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
+import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import javax.annotation.Nonnull;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+public final class PerformanceScreen extends ConfigScreen {
+    private static final int TEAL = 0xff63dfc7;
+    private static final int AMBER = 0xffffc467;
+    private static final int TEXT = 0xfff4ebdc;
+    private static final int MUTED = 0xffabb8bd;
+    private static final int[] MINUTES = {1, 5, 15, 60, 180};
+    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
+    private static final Stage[] STAGES = Stage.values();
+    private static long sequence;
+
+    private final Screen parent;
+    private final TreeMap<Long, Sample> samples = new TreeMap<>();
+    private MonitorCache cache;
+    private CompletableFuture<List<Sample>> loading;
+    private State live;
+    private long pending;
+    private long nextRequest;
+    private long cursor;
+    private int selected = TOTAL;
+    private int range = 1;
+    private boolean timedOut;
+    private Sample[] columns;
+    private float chartMax;
+    private int barWidth;
+
+    public static Component titleText() {
+        return label("title");
+    }
+
+    private static Component label(String key, Object... args) {
+        return Component.translatable("skyrail_on_call.monitor." + key, args);
+    }
+
+    public PerformanceScreen(Screen parent) {
+        super(titleText());
+        this.parent = parent;
+    }
+
+    public static void receive(State packet) {
+        var client = Minecraft.getInstance();
+        if (packet.token() == 0) {
+            client.setScreen(new PerformanceScreen(null));
+        } else if (client.screen instanceof PerformanceScreen screen && packet.token() == screen.pending) {
+            screen.accept(packet);
+        }
+    }
+
+    private void accept(State packet) {
+        pending = 0;
+        timedOut = false;
+        boolean changed = live == null || !packet.world().equals(live.world()) || packet.mask() != live.mask()
+            || packet.seconds() != live.seconds() || packet.now() < live.now();
+        boolean wasOverview = overview();
+        live = packet;
+        if (changed) {
+            samples.clear();
+            cursor = 0;
+            selected = TOTAL;
+            if (packet.seconds() >= 0) loading = cache.load(packet);
+        } else {
+            merge(packet.samples());
+        }
+        nextRequest = Util.getMillis() + Math.clamp(packet.seconds(), 1, 5) * 1000L;
+        columns = null;
+        if (changed || wasOverview != overview()) rebuildWidgets();
+    }
+
+    private void merge(List<Sample> incoming) {
+        for (Sample sample : incoming) {
+            samples.put(sample.time(), sample);
+            cursor = Math.max(cursor, sample.time());
+        }
+        while (samples.size() > 3600) samples.pollFirstEntry();
+        if (!incoming.isEmpty()) cache.save(live, List.copyOf(samples.values()));
+    }
+
+    @Override
+    public void tick() {
+        if (minecraft == null || minecraft.screen != this || minecraft.player == null || minecraft.getConnection() == null) return;
+        if (loading != null) {
+            if (!loading.isDone()) return;
+            for (Sample sample : loading.getNow(List.of())) samples.put(sample.time(), sample);
+            loading = null;
+            merge(live.samples());
+            rebuildWidgets();
+        }
+        long now = Util.getMillis();
+        if (now < nextRequest || live != null && live.seconds() < 0) return;
+        timedOut = pending != 0;
+        pending = ++sequence;
+        nextRequest = now + 6000;
+        PacketDistributor.sendToServer(new Request(pending, cursor));
+    }
+
+    // OpenPencil 的 860 × 520 画板以 2:1 放入配置界面的设计坐标系。
+    private static final int X = (FRAME_WIDTH - 430) / 2;
+    private static final int Y = (FRAME_HEIGHT - 260) / 2;
+    private Sample hovered;
+
+    private boolean overview() {
+        return selected == TOTAL && !samples.isEmpty();
+    }
+
+    @Override
+    protected void layoutScreen() {
+        if (cache == null) cache = new MonitorCache(Minecraft.getInstance());
+        columns = null;
+        boolean home = overview();
+        control(756, home ? 8 : 12, 88, 40, label("back"), this::onClose);
+        control(home ? 570 : 608, home ? 8 : 82, home ? 170 : 228, home ? 40 : 38,
+            label(home ? "minutes" : "range", MINUTES[range]), () -> {
+                range = (range + 1) % MINUTES.length;
+                rebuildWidgets();
+            });
+        if (home) {
+            for (int i = 0; i < TOTAL; i++) {
+                if ((live.mask() & (1 << i)) == 0) continue;
+                int stage = i;
+                control(20 + i % 3 * 276, 282 + i / 3 * 48, 268, 42, module(i), () -> select(stage));
+            }
+        } else if (selected != TOTAL) {
+            control(24, 82, 246, 38, module(selected), () -> {
+                int next = selected;
+                do {
+                    next = (next + 1) % TOTAL;
+                } while ((live.mask() & (1 << next)) == 0);
+                select(next);
+            });
+        }
+    }
+
+    private void select(int stage) {
+        selected = stage;
+        rebuildWidgets();
+    }
+
+    private void control(int x, int y, int w, int h, Component name, Runnable action) {
+        addRenderableWidget(new ModConfigScreen.ConfigButton(X + x / 2, Y + y / 2, w / 2, h / 2, name, CARD, action, false) {
+            @Override
+            protected void renderWidget(@Nonnull GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+                if (isHoveredOrFocused())
+                    g.renderOutline(getX(), getY(), getWidth(), getHeight(), AMBER);
+            }
+        });
+    }
+
+    private Component module(int stage) {
+        return label(STAGES[stage].name().toLowerCase(Locale.ROOT));
+    }
+
+    @Override
+    public void onClose() {
+        if (selected != TOTAL) select(TOTAL);
+        else if (minecraft != null) minecraft.setScreen(parent);
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    private static String number(float value) {
+        return String.format(Locale.ROOT, value >= 1000 ? "%.0f" : "%.1f", value);
+    }
+
+    private static String clock(long time) {
+        return CLOCK.format(Instant.ofEpochMilli(time));
+    }
+
+    private void caption(GuiGraphics g, Component value, int x, int y, int width, int color) {
+        drawText(g, font, value, x, y, width, color, 1.7f, false);
+    }
+
+    @Override
+    public void render(@Nonnull GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        hovered = null;
+        super.render(g, mouseX, mouseY, partialTick);
+        if (hovered != null) {
+            g.renderComponentTooltip(font, List.of(Component.literal(clock(hovered.time())),
+                label("mean", number(hovered.means()[selected])), label("peak", number(hovered.peaks()[selected])),
+                label("trains", hovered.trains()), label("temporary", hovered.temporary())), mouseX, mouseY);
+        }
+    }
+
+    @Override
+    public void renderBackground(@Nonnull GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        g.pose().pushPose();
+        g.pose().translate(X, Y, 0);
+        g.pose().scale(0.5f, 0.5f, 1);
+        boolean home = overview();
+        g.fill(0, 0, 860, 520, 0xff181e23);
+        g.fill(0, 0, 860, home ? 58 : 64, 0xff303a40);
+        drawText(g, font, title, 24, home ? 16 : 19, 500, AMBER, 2.3f, true);
+        caption(g, label("back"), 780, home ? 20 : 23, 64, TEXT);
+        if (home) {
+            caption(g, label("minutes", MINUTES[range]), 590, 20, 142, TEXT);
+            dashboard(g);
+        } else {
+            g.fill(24, 82, 270, 120, 0xff43515a);
+            g.fill(608, 82, 836, 120, 0xff43515a);
+            caption(g, selected == TOTAL ? label("choose") : label("module", module(selected)), 40, 92, 220, TEXT);
+            caption(g, label("range", MINUTES[range]), 624, 92, 208, TEXT);
+            g.fill(24, 182, 836, 446, 0xff0f151a);
+            if (samples.isEmpty()) waiting(g);
+            else detail(g);
+        }
+        if (!samples.isEmpty()) chart(g, (mouseX - X) * 2, (mouseY - Y) * 2);
+        g.pose().popPose();
+    }
+
+    private void waiting(GuiGraphics g) {
+        String key = "waiting";
+        if (timedOut) key = "timeout";
+        else if (live != null && live.seconds() < 0) key = "denied";
+        else if (live != null && live.mask() == 0) key = "disabled";
+        else if (live != null && loading == null) key = "sampling";
+        Component message = label(key);
+        int x = Math.max(32, 430 - Math.round(font.width(styled(message, false)) * 0.85f));
+        caption(g, message, x, 306, 828 - x, MUTED);
+    }
+
+    private void dashboard(GuiGraphics g) {
+        Sample latest = samples.lastEntry().getValue();
+        for (int i = 0; i < 4; i++) {
+            int x = 20 + i * 206;
+            g.fill(x, 70, x + 200, 114, 0xff303a40);
+        }
+        caption(g, label("total", number(latest.means()[TOTAL])), 28, 84, 186, TEAL);
+        caption(g, label("maximum", number(latest.peaks()[TOTAL])), 234, 84, 186, AMBER);
+        caption(g, label("trains", latest.trains()), 440, 84, 186, TEXT);
+        caption(g, label("temporary", latest.temporary()), 646, 84, 186, TEXT);
+        g.fill(20, 126, 840, 270, 0xff0f151a);
+        float max = 0;
+        for (int i = 0; i < TOTAL; i++) max = Math.max(max, latest.means()[i]);
+        for (int i = 0; i < TOTAL; i++) {
+            if ((live.mask() & (1 << i)) == 0) continue;
+            int x = 20 + i % 3 * 276;
+            int y = 282 + i / 3 * 48;
+            g.fill(x, y, x + 268, y + 42, 0xff303a40);
+            caption(g, module(i), x + 10, y + 11, 145, TEXT);
+            caption(g, label("value", number(latest.means()[i])), x + 159, y + 11, 104, TEAL);
+            if (max > 0) g.fill(x, y + 39, x + Math.round(268 * latest.means()[i] / max), y + 42, TEAL);
+        }
+        caption(g, timedOut ? label("timeout") : label("interval", live.seconds()), 20, 486, 820, MUTED);
+    }
+
+    private void detail(GuiGraphics g) {
+        Sample latest = samples.lastEntry().getValue();
+        caption(g, label("mean", number(latest.means()[selected])), 26, 142, 232, TEAL);
+        caption(g, label("peak", number(latest.peaks()[selected])), 266, 142, 400, AMBER);
+        caption(g, Component.literal(clock(latest.time())), 742, 142, 100, MUTED);
+        var footer = label("detail", live.seconds(), latest.trains(), latest.temporary());
+        caption(g, timedOut ? label("timeout") : footer, 26, 486, 810, MUTED);
+    }
+
+    // 只在数据、窗口或选择变化后重算。多条记录落在同一像素时保留峰值最高的一条。
+    private void prepareChart(int pixels, long start, long span) {
+        columns = new Sample[pixels];
+        chartMax = 1;
+        barWidth = Math.clamp((int) (pixels * live.seconds() * 1000L / span) - 4, 1, 24);
+        for (Sample sample : samples.subMap(start, true, live.now(), true).values()) {
+            int column = (int) ((sample.time() - start) * (pixels - barWidth) / span);
+            float peak = sample.peaks()[selected];
+            if (columns[column] == null || peak >= columns[column].peaks()[selected]) columns[column] = sample;
+            chartMax = Math.max(chartMax, peak);
+        }
+    }
+
+    private void chart(GuiGraphics g, int mouseX, int mouseY) {
+        boolean home = overview();
+        int x = home ? 76 : 86;
+        int y = home ? 138 : 206;
+        int bottom = home ? 246 : 418;
+        int h = bottom - y;
+        int ticks = home ? 1 : 4;
+        long span = MINUTES[range] * 60_000L;
+        long start = live.now() - span;
+        if (columns == null) prepareChart(720, start, span);
+        for (int i = 0; i <= ticks; i++) {
+            int row = y + h * i / ticks;
+            if (!home) g.fill(82, row, 812, row + 1, 0xff344047);
+            var value = Component.literal(number(chartMax * (ticks - i) / ticks));
+            drawText(g, font, value, home ? 30 : 38, row - 7, 42, MUTED, 1.4f, false);
+        }
+        drawText(g, font, Component.literal(clock(start)), home ? 74 : 28, home ? 250 : 454, 94, MUTED, 1.4f, false);
+        drawText(g, font, Component.literal(clock(live.now())), home ? 735 : 756, home ? 250 : 454, 90, MUTED, 1.4f, false);
+        int nearest = Math.max(5, barWidth);
+        for (int i = 0; i < columns.length; i++) {
+            Sample sample = columns[i];
+            if (sample == null) continue;
+            int peak = Math.round(h * sample.peaks()[selected] / chartMax);
+            int mean = Math.round(h * sample.means()[selected] / chartMax);
+            g.fill(x + i, bottom - peak, x + i + barWidth, bottom, AMBER);
+            g.fill(x + i, bottom - mean, x + i + barWidth, bottom, TEAL);
+            int distance = Math.abs(x + i + barWidth / 2 - mouseX);
+            if (distance <= nearest && mouseY >= y && mouseY <= bottom) {
+                nearest = distance;
+                hovered = sample;
+            }
+        }
+        if (samples.lastKey() < start) caption(g, label("empty"), 330, y + h / 2, 440, MUTED);
+    }
+}

@@ -13,6 +13,7 @@ import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
+import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
@@ -82,7 +83,9 @@ public final class CallSignCommands {
             .then(Commands.literal("query")
                 .requires(source -> source.hasPermission(2))
                 .then(Commands.literal("performance")
-                    .executes(context -> performance(context.getSource())))
+                    .executes(context -> performance(context.getSource()))
+                    .then(Commands.literal("gui")
+                        .executes(context -> MonitorPayload.open(context.getSource().getPlayerOrException()))))
                 .then(Commands.literal("train")
                     .executes(context -> queryTrains(context.getSource(), DEFAULT_QUERY_RADIUS))
                     .then(Commands.argument("radius", IntegerArgumentType.integer(1, MAX_QUERY_RADIUS))
@@ -148,6 +151,8 @@ public final class CallSignCommands {
         }
         if (skyrail.getChild("query").canUse(source)) {
             sendHelp(source, "query_performance", "/skyrail query performance");
+            if (source.getEntity() instanceof ServerPlayer)
+                sendHelp(source, "monitor", "/skyrail query performance gui");
             sendHelp(source, "query_train", "/skyrail query train [radius]", DEFAULT_QUERY_RADIUS, MAX_QUERY_RADIUS);
             sendHelp(source, "query_sign", "/skyrail query sign [radius]", DEFAULT_QUERY_RADIUS, MAX_QUERY_RADIUS);
         }

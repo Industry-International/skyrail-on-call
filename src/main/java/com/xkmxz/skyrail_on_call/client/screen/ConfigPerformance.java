@@ -7,6 +7,7 @@ import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import java.util.EnumMap;
 import net.minecraft.network.chat.Component;
+import net.minecraft.client.Minecraft;
 
 final class ConfigPerformance {
     private enum Group {
@@ -56,6 +57,9 @@ final class ConfigPerformance {
     void render() {
         boolean editable = screen.editable();
         screen.heading(label("performance"), label(editable ? group.key + "_hint" : "readonly_hint"));
+        var client = Minecraft.getInstance();
+        screen.button(311, 33, 104, PerformanceScreen.titleText(), AMBER,
+            () -> client.setScreen(new PerformanceScreen(screen))).active = client.player != null;
         for (Group tab : Group.values()) {
             screen.button(96 + tab.ordinal() * 108, 72, 104, label(tab.key), tab == group ? AMBER : METAL, () -> {
                 if (group != tab) offset = 0;
