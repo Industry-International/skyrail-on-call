@@ -2,10 +2,10 @@ package com.xkmxz.skyrail_on_call.server.train.journey;
 
 import static com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime.components;
 
-import com.simibubi.create.Create;
 import com.simibubi.create.content.contraptions.actors.trainControls.ControlsBlock;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTickContext;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney.StopReason;
@@ -67,7 +67,7 @@ public final class DriverCruise {
         }
         Train train = entity.getCarriage().train;
         var data = TemporaryTrains.data(train);
-        if (data.skyrail$claimant() == null && !TemporaryTrains.isTemporary(data)) {
+        if (!TrainIdentity.from(data).isManaged()) {
             return;
         }
         var block = entity.getContraption().getBlocks().get(controls);
@@ -142,7 +142,7 @@ public final class DriverCruise {
             Session session = driving.sessions.get(train);
             var data = TemporaryTrains.data(train);
             var journey = data.skyrail$journey();
-            if (!isManaged(train) || !Objects.equals(cruise.claimant(), data.skyrail$claimant())
+            if (!TrainIdentity.isCurrentManaged(train) || !Objects.equals(cruise.claimant(), data.skyrail$claimant())
                 || (cruise.claimant() == null && (session == null || (journey != null && journey.carriedPassenger()))
                     && !TemporaryTrains.hasPassengers(train))) {
                 iterator.remove();
@@ -193,7 +193,7 @@ public final class DriverCruise {
     }
 
     public static int gear(Train train) {
-        if (train == null || !isManaged(train)) {
+        if (train == null || !TrainIdentity.isCurrentManaged(train)) {
             return -1;
         }
         Cruise cruise = components().cruises.get(train);
@@ -231,18 +231,12 @@ public final class DriverCruise {
         return null;
     }
 
-    static boolean isManaged(Train train) {
-        var data = TemporaryTrains.data(train);
-        return !train.invalid && Create.RAILWAYS.trains.get(train.id) == train
-            && (data.skyrail$claimant() != null || TemporaryTrains.isTemporary(data));
-    }
-
     private static double speedLimit(int gear) {
         return Config.maxCruiseSpeed() * gear / GEARS;
     }
 
     private static boolean isCurrent(Train train, Session session) {
-        return isManaged(train) && session.entity.getCarriage() != null
+        return TrainIdentity.isCurrentManaged(train) && session.entity.getCarriage() != null
             && session.entity.getCarriage().train == train
             && Objects.equals(session.claimant, TemporaryTrains.data(train).skyrail$claimant());
     }

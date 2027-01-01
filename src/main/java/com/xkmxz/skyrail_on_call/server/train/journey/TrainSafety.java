@@ -5,8 +5,6 @@ import static com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime.compon
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.xkmxz.skyrail_on_call.config.Config;
-import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
-import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.Level;
 
@@ -22,20 +20,7 @@ public final class TrainSafety {
     private TrainSafety() {}
 
     public static boolean protectedTrain(Train train) {
-        if (train.invalid || train.derailed || train.graph == null) return false;
-        var data = TemporaryTrains.data(train);
-        return data.skyrail$claimant() != null || TemporaryTrains.isTemporary(data) || navigating(train);
-    }
-
-    private static boolean navigating(Train train) {
-        if (train.navigation.destination != null || NavigationTrips.reserves(train)) return true;
-        var journey = TemporaryTrains.data(train).skyrail$journey();
-        return journey != null && journey.phase() == Phase.APPROACH;
-    }
-
-    // 自动驾驶保持停车，手动接管后允许沿碰撞的反方向退出。
-    private static boolean holdContact(Train train) {
-        return navigating(train) && !CallJourney.hasDriver(train);
+        return TrainProtection.isProtected(train);
     }
 
     static boolean held(Train train) {
@@ -44,10 +29,10 @@ public final class TrainSafety {
 
     public static void beforeMovement(Train train, Level level) {
         components().travelLimits.remove(train);
-        if (train.invalid || train.derailed || train.graph == null || train.carriages.isEmpty()) return;
+        if (!TrainActivity.onTrack(train) || train.carriages.isEmpty()) return;
         var contact = components().contacts.get(train);
         if (contact != null && Config.interceptCollisions()
-            && (holdContact(train) || train.speed * contact.direction > 0)) {
+            && (TrainProtection.holdContact(train) || train.speed * contact.direction > 0)) {
             stop(train);
             return;
         }
@@ -143,7 +128,7 @@ public final class TrainSafety {
     }
 
     public static boolean intercept(Train train, Train other) {
-        if (!Config.interceptCollisions() || !(protectedTrain(train) || protectedTrain(other))) return false;
+        if (!Config.interceptCollisions() || !TrainProtection.protectsPair(train, other)) return false;
         contact(train, other);
         contact(other, train);
         return true;
@@ -156,7 +141,7 @@ public final class TrainSafety {
         if (continuing) direction = previous.direction;
         components().contacts.put(train, new Contact(other, direction, components().safetyTick));
         // 持续接触时允许驾驶员反向退出，避免每刻重复刹停导致无法脱离。
-        if (holdContact(train) || !continuing || train.speed * direction > 0) {
+        if (TrainProtection.holdContact(train) || !continuing || train.speed * direction > 0) {
             // Create 已经移动了首节车厢，其余车厢仍需跟随它完成本刻位移。
             train.speed = 0;
             train.targetSpeed = 0;
@@ -181,7 +166,7 @@ public final class TrainSafety {
 
     public static double limitTravel(Train train, TravellingPoint point, double distance, TravellingPoint follow) {
         distance = limitTravel(train, distance);
-        if (distance == 0 || train.invalid || train.derailed || train.graph == null
+        if (distance == 0 || !TrainActivity.onTrack(train)
             || point.edge == null || point.edge.isInterDimensional() || !Config.preventCollisions()) return distance;
         // 车钩及转向架修正可使轮点在零速时挪动、反向移动或超出同向的基础位移。
         int direction = distance > 0 ? 1 : -1;

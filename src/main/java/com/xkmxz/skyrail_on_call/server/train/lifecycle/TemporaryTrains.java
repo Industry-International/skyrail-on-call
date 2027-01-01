@@ -5,6 +5,7 @@ import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasL
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.Create;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTickContext;
 import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations.Station;
@@ -431,7 +432,7 @@ public final class TemporaryTrains {
         List<LocatedTrain> matches = new ArrayList<>();
         double maxDistanceSquared = (double) radius * radius;
         for (Train train : TrainRuntime.index().inDimension(level.dimension())) {
-            if (!isTemporary(data(train)) || train.invalid || Create.RAILWAYS.trains.get(train.id) != train) {
+            if (!isTemporary(data(train)) || !TrainIdentity.isCurrent(train)) {
                 continue;
             }
             LocatedTrain nearest = locateCarriage(train, level, center, maxDistanceSquared);
@@ -481,12 +482,11 @@ public final class TemporaryTrains {
     }
 
     public static boolean isTemporary(TemporaryTrain train) {
-        return train.skyrail$claimant() == null && (train.skyrail$station() != null || train.skyrail$commandSpawned());
+        return TrainIdentity.from(train) == TrainIdentity.TEMPORARY;
     }
 
     public static boolean isSummoned(Train train) {
-        var data = data(train);
-        return !data.skyrail$templateId().isEmpty() || data.skyrail$station() != null || data.skyrail$commandSpawned();
+        return TrainIdentity.isSummoned(train);
     }
 
     public static void boarded(Train train) {
@@ -510,7 +510,7 @@ public final class TemporaryTrains {
         List<Train> expired = new ArrayList<>();
         for (Train train : temporary) {
             TemporaryTrain data = data(train);
-            if (!isTemporary(data) || train.invalid || Create.RAILWAYS.trains.get(train.id) != train) continue;
+            if (!isTemporary(data) || !TrainIdentity.isCurrent(train)) continue;
             if (NavigationTrips.collecting(train)) continue;
             JourneyState journey = data.skyrail$journey();
             if (journey != null && !CallJourney.validateBoarding(server, train, data, journey, now)) continue;

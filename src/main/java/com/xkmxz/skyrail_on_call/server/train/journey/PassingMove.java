@@ -28,7 +28,7 @@ final class PassingMove {
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private static boolean eligible(Train train, Trip trip, Train peer) {
         return trip != null && trip.plan != null && trip.passing == null && !NavigationTrips.heldForPassing(train)
-            && !train.invalid && !train.derailed && !train.carriages.isEmpty() && !CallJourney.hasDriver(train)
+            && !train.invalid && !train.derailed && !train.carriages.isEmpty() && !TrainActivity.hasDriver(train)
             && train.navigation.destination == trip.plan.destination()
             && (train.navigation.waitingForSignal == null || SignalControl.blockers(train).containsKey(peer))
             && trip.plan.destination().isOn(train.graph) && Math.abs(train.speed) <= 0.01;

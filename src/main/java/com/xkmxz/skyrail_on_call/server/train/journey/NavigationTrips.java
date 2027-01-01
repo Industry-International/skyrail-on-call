@@ -7,6 +7,7 @@ import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageBogey;
 import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.entity.CarriageContraption;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
@@ -70,11 +71,11 @@ public final class NavigationTrips {
 
     private static boolean idle(Train train, boolean allowWaiting) {
         var data = TemporaryTrains.data(train);
-        if (!TemporaryTrains.isTemporary(data) || train.invalid || train.derailed || train.graph == null
+        if (!TemporaryTrains.isTemporary(data) || !TrainActivity.onTrack(train)
             || train.carriages.isEmpty() || Math.abs(train.speed) > 0.001 || train.speedBeforeStall != null
-            || train.navigation.destination != null || train.runtime.getSchedule() != null
-            || reserves(train) || CallJourney.hasDriver(train)
-            || DriverCruise.gear(train) > 0 || TemporaryTrains.hasPassengers(train)) return false;
+            || TrainActivity.isNavigating(train) || train.runtime.getSchedule() != null
+            || TrainActivity.hasDriver(train) || DriverCruise.gear(train) > 0
+            || TemporaryTrains.hasPassengers(train)) return false;
         var journey = data.skyrail$journey();
         return journey == null || journey.phase() == Phase.EMPTY
             || allowWaiting && journey.phase() == Phase.WAITING
@@ -181,7 +182,7 @@ public final class NavigationTrips {
     }
 
     public static void interruptTemporary(Train train) {
-        if (!TemporaryTrains.isTemporary(TemporaryTrains.data(train))) return;
+        if (TrainIdentity.of(train) != TrainIdentity.TEMPORARY) return;
         cancelCollection(train);
         var trip = activeTrip(train);
         if (trip != null) {
@@ -235,8 +236,8 @@ public final class NavigationTrips {
             var player = server.getPlayerList().getPlayer(run.caller);
             if (trip.passing != null || heldForPassing(train) || RailTraffic.waiting(train)
                 || SignalControl.pauseTimeout(train)) trip.deadline++;
-            if (player == null || train.invalid || train.derailed || !TemporaryTrains.isTemporary(TemporaryTrains.data(train))
-                || now > trip.deadline || !trip.followingPlan(train) || CallJourney.hasDriver(train)) {
+            if (player == null || train.invalid || train.derailed || TrainIdentity.of(train) != TrainIdentity.TEMPORARY
+                || now > trip.deadline || !trip.followingPlan(train) || TrainActivity.hasDriver(train)) {
                 cancelCollection(train);
                 if (player != null) player.displayClientMessage(Component.translatable("skyrail_on_call.call_approach_failed"), true);
             } else if (trip.passing != null) {
@@ -387,7 +388,7 @@ public final class NavigationTrips {
         private boolean followingPlan(Train current) {
             if (current == null) return false;
             if (passing == null) return current.navigation.destination == plan.destination;
-            if (current.invalid || current.derailed || CallJourney.hasDriver(current)
+            if (current.invalid || current.derailed || TrainActivity.hasDriver(current)
                 || !plan.destination.isOn(current.graph) || !passing.retreat.destination.isOn(current.graph)) return false;
             return passing.parked ? current.navigation.destination == null && Math.abs(current.speed) < 0.01
                 : current.navigation.destination == passing.retreat.destination;
@@ -593,7 +594,7 @@ public final class NavigationTrips {
     }
 
     static void recordRemoteCall(ServerPlayer player, Train train, GlobalPos target, Plan plan, boolean wasPaused) {
-        if (TemporaryTrains.isTemporary(TemporaryTrains.data(train))) cancelCollection(train);
+        if (TrainIdentity.of(train) == TrainIdentity.TEMPORARY) cancelCollection(train);
         var name = Component.literal(target.pos().toShortString());
         var trip = new Trip(null, target, name, train, plan == null ? "arrived" : "travel",
             plan == null ? Long.MAX_VALUE : maxSignalDeadline(train));
@@ -625,7 +626,7 @@ public final class NavigationTrips {
                                    GlobalPos target, GlobalPos destinationSign, Component name, Plan approach,
                                    boolean administrator) {
         if (train == null || train.invalid || busy(player, train.id) || approach == null
-            || train.navigation.destination != null || CallJourney.hasDriver(train)
+            || train.navigation.destination != null || TrainActivity.hasDriver(train)
             || TemporaryTrains.hasPassengers(train) && TemporaryTrains.playerTrain(player) != train) return false;
         var data = TemporaryTrains.data(train);
         var journey = data.skyrail$journey();
@@ -691,7 +692,8 @@ public final class NavigationTrips {
     static boolean reroute(Train train, Vec3 blocked, java.util.Set<UUID> blockedGroups) {
         var trip = activeTrip(train);
         boolean interlocked = !blockedGroups.isEmpty();
-        if (trip == null || trip.passing != null || heldForPassing(train) || trip.plan == null || train.derailed || CallJourney.hasDriver(train)
+        if (trip == null || trip.passing != null || heldForPassing(train) || trip.plan == null
+            || train.derailed || TrainActivity.hasDriver(train)
             || (!interlocked && train.navigation.waitingForSignal != null) || train.navigation.destination != trip.plan.destination
             || !trip.plan.destination.isOn(train.graph)) return false;
         var old = trip.plan;
@@ -721,7 +723,7 @@ public final class NavigationTrips {
 
     private static boolean start(Train train, Plan plan) {
         if (plan == null || !plan.destination.isOn(train.graph) || plan.alreadyThere()
-            || train.navigation.destination != null || CallJourney.hasDriver(train)) return false;
+            || train.navigation.destination != null || TrainActivity.hasDriver(train)) return false;
         boolean paused = train.runtime.paused;
         train.runtime.paused = true;
         if (plan.destination.startAutomatic(train, plan.path) < 0) {
@@ -832,7 +834,7 @@ public final class NavigationTrips {
                 trip.bind(train);
                 invalidateIndexes(trip);
             }
-            if (!entry.getKey().equals(train.owner) || !TemporaryTrains.isTemporary(TemporaryTrains.data(train))) {
+            if (!entry.getKey().equals(train.owner) || TrainIdentity.of(train) != TrainIdentity.TEMPORARY) {
                 finish(player, trip, "interrupted");
                 continue;
             }
@@ -875,7 +877,7 @@ public final class NavigationTrips {
             return;
         }
         if (!authorized || pickup == null || !pickup.track().equals(trip.pickup.track()) || now > trip.deadline
-            || train.invalid || train.derailed || CallJourney.hasDriver(train)
+            || train.invalid || train.derailed || TrainActivity.hasDriver(train)
             || (trip.phase.equals("pickup") ? !trip.followingPlan(train)
                 : train.navigation.destination != null || Math.abs(train.speed) > 0.05)) {
             release(train, trip);
@@ -912,7 +914,7 @@ public final class NavigationTrips {
         var run = COLLECTIONS.get(train.id);
         if (run != null && run.trip.instance == train && run.trip.plan.destination == destination) {
             var server = run.server;
-            if (!TemporaryTrains.isTemporary(TemporaryTrains.data(train)) || !run.trip.plan.arrive(train)) {
+            if (TrainIdentity.of(train) != TrainIdentity.TEMPORARY || !run.trip.plan.arrive(train)) {
                 cancelCollection(train);
                 return;
             }

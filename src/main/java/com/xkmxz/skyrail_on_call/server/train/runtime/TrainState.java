@@ -9,7 +9,7 @@ import net.minecraft.core.GlobalPos;
 record TrainState(UUID id, Train train, boolean temporary, UUID claimant, GlobalPos station) {
     static TrainState capture(Train train, TrainState previous) {
         var data = TemporaryTrains.data(train);
-        boolean temporary = TemporaryTrains.isTemporary(data);
+        boolean temporary = TrainIdentity.from(data) == TrainIdentity.TEMPORARY;
         var claimant = data.skyrail$claimant();
         var station = data.skyrail$station();
         if (previous != null && previous.train == train && previous.temporary == temporary

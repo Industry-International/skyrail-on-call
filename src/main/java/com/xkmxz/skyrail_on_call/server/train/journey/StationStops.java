@@ -9,6 +9,7 @@ import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
 import com.xkmxz.skyrail_on_call.train.template.StationNameGroup.StationName;
 import java.util.Objects;
@@ -69,7 +70,7 @@ public final class StationStops {
     }
 
     public static boolean canRide(ServerPlayer player, Train train) {
-        return player.isAlive() && !player.isSpectator() && DriverCruise.isManaged(train)
+        return player.isAlive() && !player.isSpectator() && TrainIdentity.isCurrentManaged(train)
             && (DriverCruise.isDriving(player, train) || TemporaryTrains.playerTrain(player) == train);
     }
 
@@ -127,9 +128,8 @@ public final class StationStops {
 
     static void skip(ServerPlayer player, Train train) {
         var state = of(train);
-        var journey = TemporaryTrains.data(train).skyrail$journey();
         if (!canRide(player, train) || !DriverCruise.allowsPassengerInput(player, train)
-            || !(DriverCruise.gear(train) > 0 || journey != null && journey.phase() == Phase.CRUISE)) {
+            || !TrainActivity.isCruising(train)) {
             return;
         }
         if (state.holding != null) {
@@ -342,7 +342,7 @@ public final class StationStops {
             if (state.claimant == null && !driving.contains(train)
                 && (journey == null || journey.phase() == Phase.EMPTY || journey.phase() == Phase.MANUAL)
                 && !TemporaryTrains.hasPassengers(train)) return true;
-            if (gear == 0 && (journey == null || journey.phase() != Phase.CRUISE)) {
+            if (!TrainActivity.isCruising(gear, journey)) {
                 state.cancelStop();
                 state.running = false;
             }

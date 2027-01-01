@@ -32,7 +32,7 @@ public final class RegistryTrainControls {
         if (front.node1 == null || !dimension.equals(front.node1.getLocation().getDimension())) {
             return TrainClaims.message("remote_unavailable");
         }
-        if (TemporaryTrains.hasPassengers(train) || CallJourney.hasDriver(train)
+        if (TemporaryTrains.hasPassengers(train) || TrainActivity.hasDriver(train)
             || train.navigation.destination != null || NavigationTrips.busy(player, train.id)
             || NavigationTrips.holdForBoarding(train)) {
             return TrainClaims.message("remote_busy");

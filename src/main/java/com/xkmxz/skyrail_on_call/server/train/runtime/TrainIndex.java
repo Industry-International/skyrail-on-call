@@ -4,7 +4,7 @@ import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.server.train.journey.JourneyComponents;
 import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
-import com.xkmxz.skyrail_on_call.server.train.journey.TrainSafety;
+import com.xkmxz.skyrail_on_call.server.train.journey.TrainProtection;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -208,7 +208,7 @@ public final class TrainIndex {
         // 只在建立防撞网格时复核，避免安全判断依赖状态变更通知是否齐全。
         protectedCandidates.clear();
         for (var train : Create.RAILWAYS.trains.values()) {
-            if (TrainSafety.protectedTrain(train)) protectedCandidates.add(train);
+            if (TrainProtection.isProtected(train)) protectedCandidates.add(train);
             protectionChecks++;
         }
         return protectedView;

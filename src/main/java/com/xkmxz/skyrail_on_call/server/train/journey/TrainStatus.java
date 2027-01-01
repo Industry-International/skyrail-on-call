@@ -28,8 +28,9 @@ public final class TrainStatus {
     }
 
     public static Movement movement(Train train) {
-        boolean journey = NavigationTrips.reserves(train);
-        return new Movement(journey, journey || train.navigation.destination != null, occupied(train));
+        var navigation = TrainActivity.navigation(train);
+        return new Movement(navigation == TrainActivity.Navigation.SKYRAIL,
+            navigation != TrainActivity.Navigation.NONE, occupied(train));
     }
 
     public static boolean occupied(Train train) {

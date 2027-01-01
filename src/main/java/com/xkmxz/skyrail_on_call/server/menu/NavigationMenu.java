@@ -5,6 +5,8 @@ import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasL
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
+import com.xkmxz.skyrail_on_call.server.train.journey.TrainActivity;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
@@ -383,12 +385,12 @@ public final class NavigationMenu extends AbstractContainerMenu {
     }
 
     private boolean eligible(ServerPlayer player, Train train) {
-        if (train == null || train.invalid || train.derailed || train.graph == null || train.carriages.isEmpty()) return false;
+        if (train == null || !TrainActivity.onTrack(train) || train.carriages.isEmpty()) return false;
         var data = TemporaryTrains.data(train);
         return switch (trainSource) {
-            case CLAIMED -> mode == Mode.ADMIN ? data.skyrail$claimant() != null
+            case CLAIMED -> mode == Mode.ADMIN ? TrainIdentity.from(data) == TrainIdentity.CLAIMED
                 : player.getUUID().equals(data.skyrail$claimant());
-            case EXISTING -> mode == Mode.ADMIN && TemporaryTrains.isTemporary(data);
+            case EXISTING -> mode == Mode.ADMIN && TrainIdentity.from(data) == TrainIdentity.TEMPORARY;
             case NEW -> false;
         };
     }
@@ -544,8 +546,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             mapRequest = data.getInt("Request");
             mapAccepted = false;
         }
-        if (trainSource != Source.NEW && (!eligible(player, train) || NavigationTrips.reserves(train)
-            || train.navigation.destination != null)) return;
+        if (trainSource != Source.NEW && (!eligible(player, train) || TrainActivity.isNavigating(train))) return;
         var stations = NavigationStations.get(player);
         var dimension = navigationDimension(player, train);
         var pickupKey = NavigationStations.position(data.getCompound("Pickup"));
@@ -704,7 +705,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 pendingSpawn = trip;
             }
             if (focusTrain && showTrip && trip.active() && train != null && inspectedTrip == null) {
-                if (mode == Mode.ADMIN && TemporaryTrains.isTemporary(TemporaryTrains.data(train))) trainSource = Source.EXISTING;
+                if (mode == Mode.ADMIN && TrainIdentity.of(train) == TrainIdentity.TEMPORARY) trainSource = Source.EXISTING;
                 if (eligible(player, train)) trainId = train.id;
             }
             if (mode == Mode.PERSONAL) {

@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.menu;
 
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.TrainNames;
@@ -323,7 +324,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
     private boolean canPreview(ServerPlayer player, Train train) {
         if (train == null) return false;
         if (nearby()) return TrainClaims.isNearbyTemporary(player.serverLevel(), player.position(), train);
-        return TemporaryTrains.data(train).skyrail$claimant() != null
+        return TrainIdentity.of(train) == TrainIdentity.CLAIMED
             && (admin || TrainClaims.isOwner(train, player.getUUID()));
     }
 

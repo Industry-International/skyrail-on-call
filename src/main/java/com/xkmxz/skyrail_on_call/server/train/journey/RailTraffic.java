@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.server.train.journey;
 import static com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime.components;
 
 import com.simibubi.create.Create;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIndex;
 import com.simibubi.create.content.trains.entity.Train;
@@ -199,7 +200,7 @@ public final class RailTraffic {
     }
 
     private static boolean valid(Train train, Route route) {
-        return !train.invalid && Create.RAILWAYS.trains.get(train.id) == train
+        return TrainIdentity.isCurrent(train)
             && train.navigation.destination == route.destination;
     }
 
@@ -516,7 +517,7 @@ public final class RailTraffic {
 
         void moved(Train train) {
             if (!protectedOnly || segments.containsKey(train) || uncertain.contains(train)
-                || TrainSafety.protectedTrain(train)) dirty.add(train);
+                || TrainProtection.isProtected(train)) dirty.add(train);
         }
 
         private static int cell(double coordinate) {
@@ -584,7 +585,7 @@ public final class RailTraffic {
             var old = segments.remove(train);
             if (old != null) for (var body : old) index(body, false);
             if (Create.RAILWAYS.trains.get(train.id) != train) return;
-            if (protectedOnly && !TrainSafety.protectedTrain(train)) return;
+            if (protectedOnly && !TrainProtection.isProtected(train)) return;
             capture(train);
         }
 
@@ -612,7 +613,7 @@ public final class RailTraffic {
         }
 
         private boolean include(Train train) {
-            return train != self && (!grid.protectedOnly || TrainSafety.protectedTrain(train));
+            return train != self && (!grid.protectedOnly || TrainProtection.isProtected(train));
         }
 
         private boolean needsNativeCheck() {

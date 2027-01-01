@@ -67,7 +67,7 @@ public final class CallJourney {
             journey.markCarriedPassenger();
             Create.RAILWAYS.markTracksDirty();
         }
-        boolean controlling = hasDriver(train);
+        boolean controlling = TrainActivity.hasDriver(train);
         if (journey.carriedPassenger() && !occupied && journey.phase() != Phase.EMPTY) {
             change(train, journey, Phase.EMPTY, now);
         } else if (controlling && (occupied || !journey.carriedPassenger())) {
@@ -582,16 +582,6 @@ public final class CallJourney {
         train.targetSpeed = speed;
         train.manualTick = true;
         train.manualSteer = TravellingPoint.SteerDirection.NONE;
-    }
-
-    static boolean hasDriver(Train train) {
-        for (var carriage : train.carriages) {
-            var entity = carriage.anyAvailableEntity();
-            if (entity != null && entity.getControllingPlayer().isPresent()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static void change(Train train, JourneyState journey, Phase next, long now) {

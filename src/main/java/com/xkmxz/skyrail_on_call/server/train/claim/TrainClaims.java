@@ -6,6 +6,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
 import com.xkmxz.skyrail_on_call.train.state.ClaimCost;
 import com.xkmxz.skyrail_on_call.train.template.BlueprintClaimCosts;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
@@ -99,7 +100,7 @@ public final class TrainClaims {
     }
 
     public static boolean isNearbyTemporary(ServerLevel level, Vec3 center, Train train) {
-        return train != null && !train.invalid && TemporaryTrains.isTemporary(TemporaryTrains.data(train))
+        return train != null && !train.invalid && TrainIdentity.of(train) == TrainIdentity.TEMPORARY
             && train.carriages.stream().anyMatch(carriage -> {
                 var position = TemporaryTrains.position(train, carriage, level);
                 return position != null && position.distanceToSqr(center) <= RADIUS * RADIUS;
@@ -148,7 +149,7 @@ public final class TrainClaims {
 
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     private static boolean canManage(ServerPlayer player, Train train, boolean admin) {
-        return train != null && TemporaryTrains.data(train).skyrail$claimant() != null
+        return train != null && TrainIdentity.of(train) == TrainIdentity.CLAIMED
             && (admin ? player.hasPermissions(2) : isOwner(train, player.getUUID()));
     }
 
