@@ -22,15 +22,20 @@ public final class TrainSafety {
     private TrainSafety() {}
 
     public static boolean protectedTrain(Train train) {
-        return !train.invalid && !train.derailed && train.graph != null && hasProtectionSource(train);
+        if (train.invalid || train.derailed || train.graph == null) return false;
+        var data = TemporaryTrains.data(train);
+        return data.skyrail$claimant() != null || TemporaryTrains.isTemporary(data) || navigating(train);
     }
 
-    private static boolean hasProtectionSource(Train train) {
-        if (train.navigation.destination instanceof RemoteTrackDestination || NavigationTrips.reserves(train)) return true;
-        var data = TemporaryTrains.data(train);
-        var journey = data.skyrail$journey();
-        return journey != null && (journey.phase() == Phase.APPROACH || data.skyrail$station() != null
-            && (journey.phase() == Phase.WAITING || journey.phase() == Phase.BOARDING));
+    private static boolean navigating(Train train) {
+        if (train.navigation.destination != null || NavigationTrips.reserves(train)) return true;
+        var journey = TemporaryTrains.data(train).skyrail$journey();
+        return journey != null && journey.phase() == Phase.APPROACH;
+    }
+
+    // 自动驾驶保持停车，手动接管后允许沿碰撞的反方向退出。
+    private static boolean holdContact(Train train) {
+        return navigating(train) && !CallJourney.hasDriver(train);
     }
 
     static boolean held(Train train) {
@@ -42,15 +47,15 @@ public final class TrainSafety {
         if (train.invalid || train.derailed || train.graph == null || train.carriages.isEmpty()) return;
         var contact = components().contacts.get(train);
         if (contact != null && Config.interceptCollisions()
-            && (protectedTrain(train) || train.speed * contact.direction > 0)) {
+            && (holdContact(train) || train.speed * contact.direction > 0)) {
             stop(train);
             return;
         }
         if (!Config.preventCollisions()) return;
-        boolean navigating = train.navigation.destination != null || hasProtectionSource(train);
+        boolean protectedSelf = protectedTrain(train);
         int stop = Config.stopDistance();
         if (train.speed == 0) {
-            if (navigating && (distanceAhead(train, 1, stop + PROBE_STEP, false) <= stop + PROBE_STEP
+            if (protectedSelf && (distanceAhead(train, 1, stop + PROBE_STEP, false) <= stop + PROBE_STEP
                 || distanceAhead(train, -1, stop + PROBE_STEP, false) <= stop + PROBE_STEP)) stop(train);
             return;
         }
@@ -61,7 +66,7 @@ public final class TrainSafety {
         double braking = speed * speed / (2 * acceleration) + speed;
         int slow = Config.slowDistance();
         double horizon = Math.clamp(braking + stop, WARNING_DISTANCE, 512);
-        double distance = distanceAhead(train, direction, horizon, !navigating);
+        double distance = distanceAhead(train, direction, horizon, !protectedSelf);
         if (distance > horizon) return;
         double room = distance - stop;
         boolean stopped = room <= PROBE_STEP;
@@ -147,10 +152,11 @@ public final class TrainSafety {
     private static void contact(Train train, Train other) {
         var previous = components().contacts.get(train);
         int direction = Double.compare(train.speed, 0);
-        if (previous != null && previous.other == other) direction = previous.direction;
+        boolean continuing = previous != null && previous.other == other;
+        if (continuing) direction = previous.direction;
         components().contacts.put(train, new Contact(other, direction, components().safetyTick));
         // 持续接触时允许驾驶员反向退出，避免每刻重复刹停导致无法脱离。
-        if (protectedTrain(train) || previous == null || train.speed * direction > 0) {
+        if (holdContact(train) || !continuing || train.speed * direction > 0) {
             // Create 已经移动了首节车厢，其余车厢仍需跟随它完成本刻位移。
             train.speed = 0;
             train.targetSpeed = 0;
@@ -188,7 +194,7 @@ public final class TrainSafety {
             if (end > 0 && end < 1) return distance;
         }
 
-        boolean protectedOnly = train.navigation.destination == null && !hasProtectionSource(train);
+        boolean protectedOnly = !protectedTrain(train);
         double ahead = distanceAhead(train, point, direction, horizon, protectedOnly, follow, Math.abs(distance));
         double room = ahead - stop;
         return room <= PROBE_STEP ? 0 : direction * Math.min(Math.abs(distance), room);

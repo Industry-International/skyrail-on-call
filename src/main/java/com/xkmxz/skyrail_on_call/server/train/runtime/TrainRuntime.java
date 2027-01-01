@@ -106,7 +106,9 @@ public final class TrainRuntime {
 
     public static void changed(Train train) {
         var runtime = current;
-        if (runtime.onServer()) runtime.index.changed(train.id);
+        if (!runtime.onServer()) return;
+        runtime.index.changed(train.id);
+        runtime.components.protectionChanged(train);
     }
 
     public static void moved(Train train) {
