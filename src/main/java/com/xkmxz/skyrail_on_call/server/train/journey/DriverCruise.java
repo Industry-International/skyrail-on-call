@@ -172,16 +172,14 @@ public final class DriverCruise {
 
     public static void finishTick(TrainTickContext context) {
         var driving = components();
-        // 服务端的生命周期由 Minecraft 管理。
-        //noinspection AutoCloseableResource
-        var server = context.server();
+        var players = context.playerList();
         int now = context.tick();
         SignalControl.finishTick();
         StationStops.tick(driving.sessions.keySet());
         if (now % Config.Performance.PASSENGER_STATUS.get() == 0) {
             for (var player : context.passengerCandidates()) {
                 Train train = TemporaryTrains.playerTrain(player);
-                if (train == null || server.getPlayerList().getPlayer(player.getUUID()) != player
+                if (train == null || players.getPlayer(player.getUUID()) != player
                     || isDriving(player, train)) continue;
                 //noinspection resource
                 Component status = TrainStatus.passengerMessage(train, player.serverLevel().getGameTime());
@@ -190,7 +188,7 @@ public final class DriverCruise {
                 }
             }
         }
-        driving.sessions.forEach((train, session) -> showMode(server.getPlayerList().getPlayer(session.driver), session,
+        driving.sessions.forEach((train, session) -> showMode(players.getPlayer(session.driver), session,
             gear(train), now));
     }
 

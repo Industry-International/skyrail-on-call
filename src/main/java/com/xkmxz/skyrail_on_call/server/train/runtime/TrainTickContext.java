@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
 
 /** 仅在服务端 Post 阶段有效。首次需要乘车信息时才遍历在线玩家。 */
 public final class TrainTickContext {
@@ -35,6 +36,10 @@ public final class TrainTickContext {
 
     public MinecraftServer server() {
         return server;
+    }
+
+    public PlayerList playerList() {
+        return server.getPlayerList();
     }
 
     public int tick() {
