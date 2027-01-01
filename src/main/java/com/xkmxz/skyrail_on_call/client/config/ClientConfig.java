@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.client.config;
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import com.xkmxz.skyrail_on_call.client.screen.ModConfigScreen;
 import com.xkmxz.skyrail_on_call.client.screen.PerformanceScreen;
+import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.ModContainer;
@@ -29,6 +30,7 @@ public final class ClientConfig {
     }
 
     public ClientConfig(ModContainer container) {
+        GenerationPayload.setClientHandler(ModConfigScreen::receiveGeneration);
         MonitorPayload.setClientHandler(PerformanceScreen::receive);
         container.registerConfig(ModConfig.Type.CLIENT, SPEC, Skyrail_on_call.ID + "/client.toml");
         container.registerExtensionPoint(IConfigScreenFactory.class,

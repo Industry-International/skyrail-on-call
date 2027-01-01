@@ -13,6 +13,7 @@ import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
+import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings;
@@ -80,6 +81,10 @@ public final class CallSignCommands {
                             .executes(context -> spawnPhysics(context.getSource(), selectedTrack(context), TrainTemplates.selected()))
                             .then(packOptions(true, true)))
                         .then(packOptions(true, false)))))
+            .then(Commands.literal("config")
+                .requires(source -> source.hasPermission(2))
+                .then(Commands.literal("generation")
+                    .executes(context -> GenerationPayload.open(context.getSource().getPlayerOrException()))))
             .then(Commands.literal("query")
                 .requires(source -> source.hasPermission(2))
                 .then(Commands.literal("performance")
@@ -148,6 +153,9 @@ public final class CallSignCommands {
         }
         if (skyrail.getChild("clear").canUse(source)) {
             sendHelp(source, "clear", "/skyrail clear <radius>");
+        }
+        if (skyrail.getChild("config").canUse(source) && source.getEntity() instanceof ServerPlayer) {
+            sendHelp(source, "generation", "/skyrail config generation");
         }
         if (skyrail.getChild("query").canUse(source)) {
             sendHelp(source, "query_performance", "/skyrail query performance");

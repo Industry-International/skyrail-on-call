@@ -38,7 +38,9 @@ final class TemplateCommands {
 
     private static LiteralArgumentBuilder<CommandSourceStack> transferCommand(String action, boolean append) {
         String prefix = CapturedTemplates.TEMPORARY_PACK + ":";
-        return Commands.literal(action).then(Commands.argument("series", StringArgumentType.word())
+        return Commands.literal(action)
+            .requires(source -> append || !source.getServer().isDedicatedServer())
+            .then(Commands.argument("series", StringArgumentType.word())
             .suggests((context, builder) -> SharedSuggestionProvider.suggest(TrainTemplates.seriesIds().stream()
                 .filter(id -> id.startsWith(prefix)).map(id -> id.substring(prefix.length()))
                 .filter(id -> !TrainTemplates.DEFAULT_ID.equals(id)), builder))

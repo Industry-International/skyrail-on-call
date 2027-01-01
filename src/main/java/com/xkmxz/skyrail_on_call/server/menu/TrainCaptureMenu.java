@@ -155,9 +155,11 @@ public final class TrainCaptureMenu extends AbstractContainerMenu {
                 new net.minecraft.network.chat.ClickEvent(net.minecraft.network.chat.ClickEvent.Action.SUGGEST_COMMAND,
                     "/skyrail spawn pack " + destination + " " + id))));
             if (!pack.isEmpty()) return;
-            player.sendSystemMessage(TrainCapture.label("transfer_series").copy().withStyle(style -> style.withClickEvent(
-                new net.minecraft.network.chat.ClickEvent(net.minecraft.network.chat.ClickEvent.Action.SUGGEST_COMMAND,
-                    "/skyrail template temporary export " + id + " "))));
+            if (!player.server.isDedicatedServer()) {
+                player.sendSystemMessage(TrainCapture.label("transfer_series").copy().withStyle(style -> style.withClickEvent(
+                    new net.minecraft.network.chat.ClickEvent(net.minecraft.network.chat.ClickEvent.Action.SUGGEST_COMMAND,
+                        "/skyrail template temporary export " + id + " "))));
+            }
             player.sendSystemMessage(TrainCapture.label("append_series").copy().withStyle(style -> style.withClickEvent(
                 new net.minecraft.network.chat.ClickEvent(net.minecraft.network.chat.ClickEvent.Action.SUGGEST_COMMAND,
                     "/skyrail template temporary append " + id + " "))));

@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
+import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Entry;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.net.URI;
 import java.util.ArrayList;
@@ -21,6 +22,19 @@ final class SeriesDependenciesScreen extends ConfigScreen {
     private final List<Row> rows = new ArrayList<>();
     private final Component status;
     private int page;
+    private boolean remote;
+
+    SeriesDependenciesScreen(Screen parent, Entry entry) {
+        super(label("dependencies_title", Component.literal(entry.name())));
+        this.parent = parent;
+        remote = true;
+        status = label("remote_source").copy().append(" · ").append(entry.id());
+        for (String line : entry.dependencies().lines().toList()) {
+            boolean present = line.startsWith("✓ ");
+            rows.add(new Row(Component.literal(line), label(present ? "remote_present" : "remote_missing"),
+                present ? GREEN : 0xFFFF9184, null));
+        }
+    }
 
     SeriesDependenciesScreen(Screen parent, String id) {
         this(parent, TrainTemplates.groupLabel(id, null), TrainTemplates.requiredMods(id),
@@ -88,7 +102,7 @@ final class SeriesDependenciesScreen extends ConfigScreen {
         configFrame(g);
         drawNavigation(g, parent instanceof ModConfigScreen config ? config.section() : "assets");
         text(g, font, label("title"), 10, 7, 250, INK);
-        text(g, font, label("local_config"), 373, 7, 35, INK);
+        text(g, font, label(remote ? "remote" : "local_config"), 373, 7, 35, INK);
         text(g, font, Component.literal("Esc"), 411, 7, 17, INK);
         text(g, font, title, 97, 37, 317, TEXT);
         text(g, font, status, 97, 53, 317, MUTED);

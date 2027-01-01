@@ -6,6 +6,8 @@ import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.client.config.ClientConfig;
 import com.xkmxz.skyrail_on_call.config.TrainGeneration;
+import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Result;
+import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.State;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries.CarriageRange;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import com.mojang.logging.LogUtils;
@@ -63,6 +65,7 @@ public final class ModConfigScreen extends ConfigScreen {
     private final Map<String, Integer> inactivePackWeights = new LinkedHashMap<>();
     private Map<String, Component> choices = Map.of();
     private Page page = Page.OVERVIEW;
+    private RemoteGeneration remote;
     private ConfigAssets assets;
     private ConfigAssets editorImport;
     private ConfigNames names;
@@ -92,6 +95,20 @@ public final class ModConfigScreen extends ConfigScreen {
         this.parent = parent;
     }
 
+    @SuppressWarnings("resource")
+    public static void receiveGeneration(State state) {
+        var client = Minecraft.getInstance();
+        if (state.result() == Result.OPEN) {
+            var screen = new ModConfigScreen(client.screen);
+            screen.page = Page.GENERATION;
+            client.setScreen(screen);
+        } else if (client.screen instanceof ModConfigScreen screen && screen.remote != null
+            && screen.remote.receive(state, screen.packs, screen.groups)) {
+            if (state.result() == Result.READY) screen.inactivePackWeights.clear();
+            if (screen.page == Page.GENERATION) screen.redraw();
+        }
+    }
+
     @Override
     protected void layoutScreen() {
         if (names == null) {
@@ -100,6 +117,10 @@ public final class ModConfigScreen extends ConfigScreen {
             assets = new ConfigAssets(this);
             editorImport = new ConfigAssets(this);
             templates = new ConfigTemplateEditor(this);
+            if (minecraft != null && minecraft.level != null && !minecraft.hasSingleplayerServer()) {
+                remote = new RemoteGeneration();
+                choices = remote.choices();
+            }
             if (editable()) {
                 var saved = Config.settings();
                 timeout = Integer.toString(saved.emptySeconds());
@@ -115,6 +136,7 @@ public final class ModConfigScreen extends ConfigScreen {
                 packs.putAll(saved.generation().packs());
                 groups.putAll(saved.generation().groups());
             }
+            if (page == Page.GENERATION) openGeneration();
         }
         redraw();
     }
@@ -122,7 +144,7 @@ public final class ModConfigScreen extends ConfigScreen {
     boolean editable() {
         //noinspection resource
         Minecraft minecraft = game();
-        return Config.isLoaded() && (minecraft.level == null || minecraft.hasSingleplayerServer());
+        return remote == null && Config.isLoaded() && (minecraft.level == null || minecraft.hasSingleplayerServer());
     }
 
     void chooseZip(Component title, Path suggestion, Consumer<Path> onSelected) {
@@ -171,7 +193,8 @@ public final class ModConfigScreen extends ConfigScreen {
         }
         positionCategories();
         caption(title, 10, 7, 250, INK);
-        caption(label(page == Page.KEYS ? "local" : editable() ? "local_config" : "readonly"),
+        caption(label(page == Page.GENERATION && remote != null ? "remote"
+            : page == Page.KEYS ? "local" : editable() ? "local_config" : "readonly"),
             366, 7, 34, INK);
         caption(Component.literal("Esc"), 412, 7, 16, INK);
         boolean threeButtons = page == Page.TEMPLATES || page == Page.PERFORMANCE || page == Page.SAFETY || signalSettings;
@@ -215,7 +238,8 @@ public final class ModConfigScreen extends ConfigScreen {
         page = entry;
         feedback = Component.empty();
         treeOffset = 0;
-        if (editable() && (entry == Page.GENERATION || entry == Page.ASSETS)) refreshChoices();
+        if (entry == Page.GENERATION) openGeneration();
+        if (editable() && entry == Page.ASSETS) refreshChoices();
         if (editable() && entry == Page.STATIONS) stationNames.refresh();
         redraw();
     }
@@ -348,7 +372,7 @@ public final class ModConfigScreen extends ConfigScreen {
             caption(label(target.key), px + 7, py + 5, 130, TEXT);
             caption(Component.literal("›"), px + 140, py + 5, 9, AMBER);
             caption(label(target.key + "_summary"), px + 7, py + 17, 140, MUTED);
-            caption(label(target.key + "_source"), px + 7, py + 28, 140, AMBER);
+            caption(label(target == Page.GENERATION && remote != null ? "remote_source" : target.key + "_source"), px + 7, py + 28, 140, AMBER);
         }
         int thumb = 168 * 4 / (overviewMaxOffset() + 4);
         int offset = overviewMaxOffset() == 0 ? 0 : (168 - thumb) * overviewOffset / overviewMaxOffset();
@@ -649,10 +673,40 @@ public final class ModConfigScreen extends ConfigScreen {
 
     private TrainGeneration generationDraft() { return new TrainGeneration(packs, groups); }
 
+    @Override
+    public void tick() {
+        super.tick();
+        if (remote != null && remote.timedOut() && page == Page.GENERATION) redraw();
+    }
+
+    private void openGeneration() {
+        if (remote != null) {
+            if (!remote.ready() && !remote.busy()) remote.refresh();
+        } else if (editable()) refreshChoices();
+    }
+
+    private boolean generationReady() {
+        return remote == null ? editable() : remote.ready();
+    }
+
     private void generation() {
         caption(label("generation_title"), 97, 37, 317, TEXT);
-        actions(label("apply"), this::save, editable());
-        if (!editable()) {
+        if (remote != null) {
+            caption(label("remote_source"), 229, 58, 135, AMBER);
+            button(369, 54, 48, label("remote_refresh"), METAL, () -> {
+                remote.refresh();
+                redraw();
+            }).active = !remote.busy();
+            actions(label("apply"), () -> {
+                remote.apply(generationDraft());
+                redraw();
+            }, remote.canApply());
+            if (!remote.ready()) {
+                notice(80, remote.status(), label("remote_only"));
+                return;
+            }
+        } else actions(label("apply"), this::save, editable());
+        if (!generationReady()) {
             notice(73, label("unavailable_values"), label("server_hint"));
             return;
         }
@@ -665,7 +719,7 @@ public final class ModConfigScreen extends ConfigScreen {
         caption(label(enableTab ? "pack_toggle" : "global_chance"), 356, 76, 61, MUTED);
         Map<String, List<String>> tree = new LinkedHashMap<>();
         choices.keySet().forEach(id -> tree.computeIfAbsent(TrainGeneration.packOf(id), key -> new ArrayList<>()).add(id));
-        var missing = TrainTemplates.unavailableSeries();
+        var missing = remote == null ? TrainTemplates.unavailableSeries() : remote.missing();
         missing.forEach(id -> tree.computeIfAbsent(TrainGeneration.packOf(id), key -> new ArrayList<>()).add(id));
         var probabilities = generationDraft().probabilities(choices.keySet());
         chances = probabilities;
@@ -695,7 +749,7 @@ public final class ModConfigScreen extends ConfigScreen {
         }
         if (enableTab) caption(label("enabled_summary", probabilities.size(), choices.size()), left, bar + 3, 187, MUTED);
         else if (!probabilities.isEmpty()) caption(label("chance_total"), 347, bar + 3, 68, AMBER);
-        footerNote(label(enableTab ? probabilities.isEmpty() ? "empty_pool" : "enable_footer" : "probability_footer"));
+        if (remote == null) footerNote(label(enableTab ? probabilities.isEmpty() ? "empty_pool" : "enable_footer" : "probability_footer"));
         if (!enableTab) caption(label(probabilities.isEmpty() ? "empty_pool" : "active_groups", probabilities.size()),
             left, bar + 3, available - 120, probabilities.isEmpty() ? AMBER : MUTED);
         if (rows.size() <= pageSize) return;
@@ -717,12 +771,14 @@ public final class ModConfigScreen extends ConfigScreen {
     private void packRow(String pack, List<String> ids, int py) {
         int controls = enableTab ? 132 : 199;
         var expand = button(left, py, right - left - controls - 3, Component.literal(expanded.contains(pack) ? "▾ " : "▸ ")
-            .append(TrainTemplates.packLabel(pack)), BRONZE, () -> {
+            .append(remote == null ? TrainTemplates.packLabel(pack) : remote.packLabel(pack)), BRONZE, () -> {
                 if (!expanded.add(pack)) expanded.remove(pack);
                 redraw();
             });
-        var dependencies = ConfigLabels.packDependencies(pack);
-        if (!dependencies.getSiblings().isEmpty()) expand.describe(dependencies);
+        if (remote == null) {
+            var dependencies = ConfigLabels.packDependencies(pack);
+            if (!dependencies.getSiblings().isEmpty()) expand.describe(dependencies);
+        } else if (!pack.isEmpty()) expand.describe(Component.literal(pack));
         if (ids.isEmpty()) {
             caption(label("missing_series"), right - 123, py + 4, 122, AMBER);
             return;
@@ -737,6 +793,7 @@ public final class ModConfigScreen extends ConfigScreen {
         int weight = packs.getOrDefault(pack, 0);
         var mode = button(right - 199, py, 60, label(weight > 0 ? "pack_mode" : "direct_mode"),
             weight > 0 ? AMBER : METAL, () -> {
+                if (remote != null) remote.edited();
                 if (weight > 0) {
                     inactivePackWeights.put(pack, weight);
                     packs.remove(pack);
@@ -750,6 +807,7 @@ public final class ModConfigScreen extends ConfigScreen {
     }
 
     private void bulk(List<String> ids, boolean enabled) {
+        if (remote != null) remote.edited();
         ids.forEach(id -> groups.put(id, Math.abs(groups.getOrDefault(id, 1)) * (enabled ? 1 : -1)));
         redraw();
     }
@@ -759,24 +817,27 @@ public final class ModConfigScreen extends ConfigScreen {
         row(left + 7, py - 3, 1, 13, RULE);
         row(left + 7, py + 7, 8, 1, RULE);
         row(left + 16, py, right - left - 16, 18, CARD);
-        var label = TrainTemplates.groupLabel(id, choices.get(id));
+        var entry = remote == null ? null : remote.group(id);
+        var label = entry == null ? TrainTemplates.groupLabel(id, choices.get(id)) : Component.literal(entry.name());
         caption(label, left + 22, py + 4, enableTab ? 162 : 95, TEXT);
-        if (TrainTemplates.unavailableSeries().contains(id)) {
-            button(right - 100, py, 99, label("dependencies"), AMBER,
-                () -> game().setScreen(new SeriesDependenciesScreen(this, id)));
-            return;
-        }
+        boolean missing = remote == null ? TrainTemplates.unavailableSeries().contains(id) : remote.missing().contains(id);
+        boolean dependencies = entry == null ? !TrainTemplates.requiredMods(id).isEmpty() : !entry.dependencies().isEmpty();
         int value = groups.getOrDefault(id, -1);
-        if (TrainTemplates.requiredMods(id).isEmpty() && !enableTab) {
+        if (missing || dependencies) {
+            int x = missing ? right - 100 : right - (enableTab ? 132 : 198);
+            button(x, py, missing ? 99 : 60, label("dependencies"), missing ? AMBER : BRONZE,
+                () -> game().setScreen(entry == null ? new SeriesDependenciesScreen(this, id)
+                    : new SeriesDependenciesScreen(this, entry)));
+            if (missing) return;
+        } else if (!enableTab && entry != null) {
+            caption(label("carriage_count", entry.carriages()), 222, py + 4, 58, MUTED);
+        } else if (!enableTab) {
             var series = TrainTemplates.selection(id);
             if (series != null) {
                 int min = series.formation().stream().mapToInt(CarriageRange::min).sum();
                 int max = series.formation().stream().mapToInt(CarriageRange::max).sum();
                 caption(label("carriage_count", min == max ? "" + min : min + "–" + max), 222, py + 4, 58, MUTED);
             }
-        } else if (!TrainTemplates.requiredMods(id).isEmpty()) {
-            button(right - (enableTab ? 132 : 198), py, 60, label("dependencies"), BRONZE,
-                () -> game().setScreen(new SeriesDependenciesScreen(this, id)));
         }
         if (enableTab) {
             button(right - 69, py, 68, label(value > 0 ? "on" : "off"), value > 0 ? AMBER : METAL,
@@ -789,6 +850,7 @@ public final class ModConfigScreen extends ConfigScreen {
 
     private void weight(int py, java.util.function.IntSupplier value, java.util.function.IntConsumer change) {
         button(right - 129, py, 14, Component.literal("−"), METAL, () -> {
+            if (remote != null) remote.edited();
             change.accept(Math.max(1, value.getAsInt() - 1));
             redraw();
         });
@@ -796,6 +858,7 @@ public final class ModConfigScreen extends ConfigScreen {
             try {
                 int weight = Integer.parseInt(text);
                 if (weight < 1 || weight > TrainGeneration.MAX_WEIGHT) return;
+                if (remote != null) remote.edited();
                 change.accept(weight);
                 chances = generationDraft().probabilities(choices.keySet());
 
@@ -805,6 +868,7 @@ public final class ModConfigScreen extends ConfigScreen {
         });
         field.setFilter(text -> text.chars().allMatch(ch -> ch >= '0' && ch <= '9'));
         button(right - 74, py, 14, Component.literal("+"), METAL, () -> {
+            if (remote != null) remote.edited();
             change.accept(Math.min(TrainGeneration.MAX_WEIGHT, value.getAsInt() + 1));
             redraw();
         });
@@ -845,7 +909,7 @@ public final class ModConfigScreen extends ConfigScreen {
             redraw();
             return true;
         }
-        if (vertical != 0 && page == Page.GENERATION && editable() && mx >= left && mx <= right && my >= body && my < footer()) {
+        if (vertical != 0 && page == Page.GENERATION && generationReady() && mx >= left && mx <= right && my >= body && my < footer()) {
             scrollTree(vertical > 0 ? -1 : 1);
             return true;
         }
@@ -890,7 +954,10 @@ public final class ModConfigScreen extends ConfigScreen {
         drawCategoryScroll(graphics, categoryOffset);
         for (var box : panels) graphics.fill(box.x, box.y, box.x + box.width, box.y + box.height, box.color);
         for (var line : captions) text(graphics, font, line.text, line.x, line.y, line.width, line.color);
-        if (page == Page.GENERATION && !enableTab && editable()) {
+        if (page == Page.GENERATION && remote != null && remote.ready()) {
+            text(graphics, font, remote.status(), 9, 257, 305, INK);
+        }
+        if (page == Page.GENERATION && !enableTab && generationReady()) {
             visibleChances.forEach((py, ids) -> {
                 double chance = ids.stream().mapToDouble(id -> chances.getOrDefault(id, 0d)).sum();
                 text(graphics, font, Component.literal(String.format(java.util.Locale.ROOT, "%.1f%%", chance * 100)),

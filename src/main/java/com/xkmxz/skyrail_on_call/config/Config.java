@@ -297,9 +297,21 @@ public final class Config {
         CLAIM_COST_ITEM.set(settings.costItem().toString());
         CLAIM_COST_COUNT.set(settings.costCount());
         STATION_MODE.set(settings.stationMode());
-        PACK_WEIGHTS.set(TrainGeneration.encode(settings.generation().packs()));
-        ENABLED_GROUPS.set(TrainGeneration.encode(settings.generation().groups()));
-        SPEC.save();
+        saveGeneration(settings.generation());
+    }
+
+    public static void saveGeneration(TrainGeneration generation) {
+        var previousPacks = PACK_WEIGHTS.get();
+        var previousGroups = ENABLED_GROUPS.get();
+        try {
+            PACK_WEIGHTS.set(TrainGeneration.encode(generation.packs()));
+            ENABLED_GROUPS.set(TrainGeneration.encode(generation.groups()));
+            SPEC.save();
+        } catch (RuntimeException failure) {
+            PACK_WEIGHTS.set(previousPacks);
+            ENABLED_GROUPS.set(previousGroups);
+            throw failure;
+        }
     }
 
     public static double maxCruiseSpeed() {
