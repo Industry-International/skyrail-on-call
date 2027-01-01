@@ -7,7 +7,9 @@ import com.xkmxz.skyrail_on_call.server.train.journey.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.journey.RailTraffic;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import java.util.UUID;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.Level;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.event.entity.EntityMountEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
@@ -16,6 +18,10 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /** 与 Create 的服务端铁路管理器同生命周期。组件按实例稀疏存储，私有类型由各系统定义。 */
 public final class TrainRuntime {
+    public interface Motion {
+        void skyrail$wheelMoved(ResourceKey<Level> dimension);
+    }
+
     private static volatile TrainRuntime current = new TrainRuntime(null);
 
     private final MinecraftServer server;
@@ -92,6 +98,7 @@ public final class TrainRuntime {
         var registered = runtime.index.indexed(id);
         if (previous != null && previous != registered) runtime.components.registryChanged(previous);
         if (registered != null) {
+            runtime.index.signalChanged(registered);
             runtime.index.moved(registered);
             runtime.components.registryChanged(registered);
         }
@@ -107,6 +114,11 @@ public final class TrainRuntime {
         if (!runtime.onServer()) return;
         runtime.index.moved(train);
         runtime.components.moved(train);
+    }
+
+    public static void signalChanged(Train train) {
+        var runtime = current;
+        if (runtime.onServer()) runtime.index.signalChanged(train);
     }
 
     public static void protectionChanged(Train train) {

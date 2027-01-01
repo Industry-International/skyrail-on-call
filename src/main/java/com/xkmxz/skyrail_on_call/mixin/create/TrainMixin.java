@@ -41,7 +41,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @SuppressWarnings("unused")
 @Mixin(value = Train.class, remap = false)
-abstract class TrainMixin implements TemporaryTrain {
+abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
+    @Unique private boolean skyrail$moved;
+    @Unique private ResourceKey<Level> skyrail$movementDimension;
     @Unique private boolean skyrail$commandSpawned;
     @Unique private int skyrail$lastGear = Integer.MIN_VALUE;
     @Unique private boolean skyrail$lastClaimable;
@@ -199,16 +201,33 @@ abstract class TrainMixin implements TemporaryTrain {
         TrainRuntime.moved((Train) (Object) this);
     }
 
+    @Override
+    public void skyrail$wheelMoved(ResourceKey<Level> dimension) {
+        // 换边或跨维度时需要同时清理旧网格并更新维度归属。
+        if (!skyrail$moved) skyrail$movementDimension = dimension;
+        else if (skyrail$movementDimension != dimension) skyrail$movementDimension = null;
+        skyrail$moved = true;
+    }
+
     @WrapMethod(method = "tick")
     private void skyrail$tickRemoteDestination(Level level, Operation<Void> original) {
         Train train = (Train) (Object) this;
+        var graph = train.graph;
+        boolean invalid = train.invalid;
+        boolean waiting = train.navigation.waitingForSignal != null;
         if (train.navigation.destination instanceof RemoteTrackDestination destination) {
             destination.tick(train, () -> original.call(level));
         } else {
             original.call(level);
         }
         if (!level.isClientSide) {
-            TrainRuntime.moved(train);
+            if (graph != train.graph || invalid != train.invalid || skyrail$moved && skyrail$movementDimension == null) {
+                TrainRuntime.moved(train);
+            } else if (skyrail$moved) {
+                TrainRuntime.components().moved(train, skyrail$movementDimension);
+            }
+            skyrail$moved = false;
+            if (waiting != (train.navigation.waitingForSignal != null)) TrainRuntime.signalChanged(train);
             int gear = DriverCruise.gear(train);
             boolean claimable = !train.invalid && TemporaryTrains.isTemporary(this);
             if (gear == skyrail$lastGear && claimable == skyrail$lastClaimable) return;

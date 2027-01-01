@@ -5,6 +5,7 @@ import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasL
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
@@ -387,8 +388,16 @@ public final class NavigationMenu extends AbstractContainerMenu {
         };
     }
 
+    private List<Train> sourceTrains(ServerPlayer player) {
+        return switch (trainSource) {
+            case CLAIMED -> TrainRuntime.index().claimedBy(mode == Mode.ADMIN ? null : player.getUUID());
+            case EXISTING -> TrainRuntime.index().temporary();
+            case NEW -> List.of();
+        };
+    }
+
     private List<Train> candidates(ServerPlayer player) {
-        return Create.RAILWAYS.trains.values().stream().filter(train -> eligible(player, train))
+        return sourceTrains(player).stream().filter(train -> eligible(player, train))
             .sorted(Comparator.comparing((Train train) -> train.name.getString()).thenComparing(train -> train.id))
             .toList();
     }
@@ -696,7 +705,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             if (mode == Mode.PERSONAL) {
                 next.putBoolean("PersonalTrainSelected", personalTrainSelected);
                 next.putBoolean("HasPersonalTrains", personalTrainSelected
-                    || Create.RAILWAYS.trains.values().stream().anyMatch(candidate -> eligible(player, candidate)));
+                    || sourceTrains(player).stream().anyMatch(candidate -> eligible(player, candidate)));
             }
             next.putBoolean("CanChooseStations", trainSource == Source.NEW || eligible(player, Create.RAILWAYS.trains.get(trainId)));
             next.putInt("TrainSource", trainSource.ordinal());

@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackGraph;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
 import com.xkmxz.skyrail_on_call.server.train.journey.TrainSafety;
 import net.minecraft.world.level.Level;
@@ -30,6 +31,15 @@ abstract class CarriageTravelMixin {
             var carriage = (Carriage) (Object) this;
             distance = TrainSafety.braking(carriage.train) ? 0 : SignalControl.limitTravel(carriage.train, point, distance);
         }
-        return original.call(point, graph, distance, selector, signals, turns, portals);
+        var edge = point.edge;
+        double position = point.position;
+        double travelled = original.call(point, graph, distance, selector, signals, turns, portals);
+        if (!level.isClientSide && (edge != point.edge || position != point.position)) {
+            var carriage = (Carriage) (Object) this;
+            var dimension = edge == point.edge && edge != null && !edge.isInterDimensional() && point.node1 != null
+                ? point.node1.getLocation().getDimension() : null;
+            ((TrainRuntime.Motion) carriage.train).skyrail$wheelMoved(dimension);
+        }
+        return travelled;
     }
 }

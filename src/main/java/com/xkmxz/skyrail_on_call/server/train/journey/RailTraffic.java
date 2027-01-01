@@ -480,7 +480,7 @@ public final class RailTraffic {
         private final Long2ObjectOpenHashMap<List<Body>> cells = new Long2ObjectOpenHashMap<>();
         private final Set<Train> uncertain = new HashSet<>();
         private final Set<Train> dirty = new HashSet<>();
-        private int oversized;
+        private final List<Body> oversized = new ArrayList<>();
 
         private final TrainIndex order;
 
@@ -494,6 +494,10 @@ public final class RailTraffic {
             dirty.add(train);
         }
 
+        void invalidateExisting(Train train) {
+            if (segments.containsKey(train)) dirty.add(train);
+        }
+
         void moved(Train train) {
             if (!protectedOnly || segments.containsKey(train) || uncertain.contains(train)) dirty.add(train);
         }
@@ -504,7 +508,8 @@ public final class RailTraffic {
 
         private void index(Body body, boolean adding) {
             if (body.lengthSq > 256 * 256) {
-                oversized += adding ? 1 : -1;
+                if (adding) oversized.add(body);
+                else oversized.remove(body);
                 return;
             }
             var from = body.from;
@@ -594,6 +599,7 @@ public final class RailTraffic {
         }
 
         private boolean needsNativeCheck() {
+            for (var body : grid.oversized) if (include(body.owner)) return true;
             for (var train : grid.uncertain) {
                 if (include(train) && (train.invalid || train.graph == null || self != null && self.graph == train.graph))
                     return true;
@@ -602,16 +608,38 @@ public final class RailTraffic {
         }
 
         boolean hasOthers() {
+            if (grid.protectedOnly) {
+                for (var train : grid.segments.keySet()) if (include(train)) return true;
+                return false;
+            }
             return grid.segments.size() > (grid.segments.containsKey(self) ? 1 : 0);
         }
 
         boolean mayCollide(Vec3 from, Vec3 to) {
-            if (checkCreate || from.distanceToSqr(to) > 1 || grid.oversized > 0) return true;
+            if (checkCreate || from.distanceToSqr(to) > 1) return true;
             for (var body : grid.candidates(from)) if (include(body.owner)) return true;
             return false;
         }
 
         boolean withinReach(Vec3 origin, double distance) {
+            int minX = BodyGrid.cell(origin.x - distance);
+            int maxX = BodyGrid.cell(origin.x + distance);
+            int minZ = BodyGrid.cell(origin.z - distance);
+            int maxZ = BodyGrid.cell(origin.z + distance);
+            // 长距离或稀疏场景直接遍历车体，避免大量空格查询。
+            long area = (long) (maxX - minX + 1) * (maxZ - minZ + 1);
+            if (grid.oversized.isEmpty() && area <= grid.cells.size()) {
+                for (int x = minX; x <= maxX; x++) {
+                    for (int z = minZ; z <= maxZ; z++) {
+                        var bodies = grid.cells.get(BlockPos.asLong(x, 0, z));
+                        if (bodies == null) continue;
+                        for (var body : bodies) {
+                            if (include(body.owner) && body.distanceSquared(origin) <= distance * distance) return true;
+                        }
+                    }
+                }
+                return false;
+            }
             for (var entry : grid.segments.entrySet()) {
                 if (!include(entry.getKey())) continue;
                 for (var body : entry.getValue()) if (body.distanceSquared(origin) <= distance * distance) return true;
@@ -620,7 +648,7 @@ public final class RailTraffic {
         }
 
         boolean onTrack(Vec3 point) {
-            if (grid.oversized > 0) return withinReach(point, 0.5);
+            if (!grid.oversized.isEmpty()) return withinReach(point, 0.5);
             for (var body : grid.candidates(point)) {
                 if (include(body.owner) && body.distanceSquared(point) <= 0.25) return true;
             }
@@ -628,7 +656,7 @@ public final class RailTraffic {
         }
 
         private Body firstBlocker(Vec3 point) {
-            if (grid.oversized > 0) {
+            if (!grid.oversized.isEmpty()) {
                 for (var train : Create.RAILWAYS.trains.values()) {
                     if (!include(train)) continue;
                     for (var body : grid.segments.getOrDefault(train, List.of())) if (body.near(point)) return body;

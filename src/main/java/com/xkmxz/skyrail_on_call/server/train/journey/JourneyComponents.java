@@ -48,8 +48,27 @@ public final class JourneyComponents {
     }
 
     public void moved(Train train) {
-        if (!bodies.isEmpty()) for (var grid : bodies.values()) grid.moved(train);
-        if (!protectedBodies.isEmpty()) for (var grid : protectedBodies.values()) grid.moved(train);
+        if (bodies.isEmpty() && protectedBodies.isEmpty()) return;
+        // 旧维度需要删除离开的线段，新维度需要捕获刚进入的车体。
+        for (var grid : bodies.values()) grid.invalidateExisting(train);
+        for (var grid : protectedBodies.values()) grid.invalidateExisting(train);
+        if (train.graph == null || train.invalid) return;
+        ResourceKey<Level> previous = null;
+        for (var car : train.carriages) {
+            var node = car.getLeadingPoint().node1;
+            if (node == null) continue;
+            var dimension = node.getLocation().getDimension();
+            if (dimension == previous) continue;
+            previous = dimension;
+            moved(train, dimension);
+        }
+    }
+
+    public void moved(Train train, ResourceKey<Level> dimension) {
+        var grid = bodies.get(dimension);
+        if (grid != null) grid.moved(train);
+        var safe = protectedBodies.get(dimension);
+        if (safe != null) safe.moved(train);
     }
 
     public void registryChanged(Train train) {

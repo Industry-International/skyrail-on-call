@@ -66,6 +66,11 @@ public final class SignalControl {
         return nativeWait(train) || scan != null && scan.passage == Passage.WAIT && scan.waitTicks > 0;
     }
 
+    public static boolean hasWaitCandidate(Train train) {
+        var scan = components().scans.get(train);
+        return train.navigation.waitingForSignal != null || scan != null && scan.stopped;
+    }
+
     public static boolean waitingAt(Train train, UUID boundary, boolean side) {
         if (nativeWait(train)) {
             var wait = train.navigation.waitingForSignal;
@@ -231,17 +236,21 @@ public final class SignalControl {
     public static void release(Train train) {
         var scan = components().scans.remove(train);
         if (scan != null) scan.withdraw();
+        TrainRuntime.signalChanged(train);
     }
 
     static void finishTick() {
-        components().scans.values().removeIf(scan -> {
+        var scans = components().scans.values().iterator();
+        while (scans.hasNext()) {
+            var scan = scans.next();
             if (scan.refreshed) {
                 scan.refreshed = false;
-                return false;
+                continue;
             }
             scan.withdraw();
-            return true;
-        });
+            scans.remove();
+            if (scan.stopped) TrainRuntime.signalChanged(scan.train);
+        }
     }
 
     static void reset() {
@@ -787,6 +796,7 @@ public final class SignalControl {
                 components().scans.put(train, this);
                 publish();
             }
+            if (stopped || previous != null && previous.stopped) TrainRuntime.signalChanged(train);
         }
 
         private void invalidate() {

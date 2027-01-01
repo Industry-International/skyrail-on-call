@@ -8,6 +8,7 @@ import com.simibubi.create.content.trains.signal.SignalBoundary;
 import com.simibubi.create.content.trains.signal.SignalEdgeGroup;
 import com.simibubi.create.content.trains.station.GlobalStation;
 import com.simibubi.create.content.trains.station.StationBlockEntity;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.train.journey.TrainStatus;
 import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
@@ -140,7 +141,7 @@ public final class RailDisplayData {
 
     public static Component waitingTrain(@SuppressWarnings("unused") ServerLevel level, BlockEntity source) {
         var section = section(source);
-        return section == null ? text("unavailable") : names(Create.RAILWAYS.trains.values(),
+        return section == null ? text("unavailable") : names(TrainRuntime.index().waiting(),
             train -> TrainStatus.waitingAt(train, section.boundary.id, section.side));
     }
 
@@ -159,7 +160,7 @@ public final class RailDisplayData {
         var section = section(source);
         if (section == null) return text("unavailable");
         var details = Component.empty();
-        for (var train : Create.RAILWAYS.trains.values()) {
+        for (var train : TrainRuntime.index().waiting()) {
             if (!TrainStatus.waitingAt(train, section.boundary.id, section.side)) continue;
             var detail = TrainStatus.waitReason(train);
             if (detail == null) continue;

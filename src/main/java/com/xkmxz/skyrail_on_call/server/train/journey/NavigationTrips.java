@@ -251,8 +251,10 @@ public final class NavigationTrips {
 
     public static Trip get(ServerPlayer player, GlobalPos origin, UUID train) {
         Trip trip = TRIPS.get(player.getUUID());
-        return trip != null && trip.available() && (origin != null ? origin.equals(trip.origin) : train != null && train.equals(trip.train))
-            ? trip : null;
+        if (trip == null || trip.active() && !trip.available()) return null;
+        // 原叫车牌可继续展示中断结果，同 UUID 的新车不能继承旧行程。
+        if (origin != null) return origin.equals(trip.origin) ? trip : null;
+        return train != null && train.equals(trip.train) && trip.available() ? trip : null;
     }
 
     public static Train boardingClaimedTrain(GlobalPos sign, BlockPos track) {

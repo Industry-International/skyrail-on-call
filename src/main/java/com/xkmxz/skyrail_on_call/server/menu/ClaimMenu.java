@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.menu;
 
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.TrainNames;
 import com.xkmxz.skyrail_on_call.server.train.claim.TrainClaims;
@@ -301,7 +302,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
         List<Train> trains = nearby()
             ? TemporaryTrains.locate(player.serverLevel(), player.position(), TrainClaims.RADIUS).stream()
                 .map(TemporaryTrains.LocatedTrain::train).toList()
-            : Create.RAILWAYS.trains.values().stream()
+            : TrainRuntime.index().claimedBy(admin ? null : player.getUUID()).stream()
                 .filter(train -> canPreview(player, train))
                 .sorted(Comparator.comparing((Train train) -> train.name.getString()).thenComparing(train -> train.id))
                 .toList();
@@ -347,7 +348,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
     }
 
     private static Component quota(ServerPlayer player) {
-        return TrainClaims.message("quota", TrainClaims.count(player.getUUID()), Config.claimLimit());
+        return TrainClaims.message("quota", TrainRuntime.index().claimedBy(player.getUUID()).size(), Config.claimLimit());
     }
 
     private static ItemStack icon(Component name, List<Component> lore) {

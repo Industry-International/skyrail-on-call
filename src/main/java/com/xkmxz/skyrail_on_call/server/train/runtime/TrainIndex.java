@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.server.train.runtime;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.server.train.journey.JourneyComponents;
+import com.xkmxz.skyrail_on_call.server.train.journey.SignalControl;
 import com.xkmxz.skyrail_on_call.server.train.journey.TrainSafety;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,6 +26,9 @@ public final class TrainIndex {
     private final Set<Train> protectedCandidates = new HashSet<>();
     private final Set<Train> protectedView = Collections.unmodifiableSet(protectedCandidates);
     private final Map<Train, Integer> order = new HashMap<>();
+    private final Bucket claimed = new Bucket();
+    private final Map<UUID, Bucket> owners = new HashMap<>();
+    private final Bucket waiting = new Bucket();
     private final Bucket temporary = new Bucket();
     private final Map<GlobalPos, Bucket> stations = new HashMap<>();
     private final Map<ResourceKey<Level>, Bucket> dimensions = new HashMap<>();
@@ -70,7 +74,7 @@ public final class TrainIndex {
     }
 
     void protectionChanged(Train train) {
-        if (train != null) protectionChanges.add(train);
+        if (train != null && registry != null && registry.get(train.id) == train) protectionChanges.add(train);
     }
 
     void moved(Train train) {
@@ -107,10 +111,17 @@ public final class TrainIndex {
             if (previous != null) {
                 var old = previous.train();
                 retired.add(old);
+                waiting.include(old, false);
                 protectionChanges.remove(old);
                 protectedCandidates.remove(old);
             }
             protectionChanged(train);
+        }
+        if (previous != null && previous.claimant() != null) {
+            claimed.include(previous.train(), false);
+            var owner = owners.get(previous.claimant());
+            owner.include(previous.train(), false);
+            if (owner.members.isEmpty()) owners.remove(previous.claimant());
         }
         if (previous != null && previous.temporary()) {
             var old = previous.train();
@@ -128,6 +139,10 @@ public final class TrainIndex {
             return;
         }
         states.put(id, state);
+        if (state.claimant() != null) {
+            claimed.include(train, true);
+            owners.computeIfAbsent(state.claimant(), key -> new Bucket()).include(train, true);
+        }
         if (!state.temporary()) return;
         temporary.include(train, true);
         moved(train);
@@ -154,12 +169,28 @@ public final class TrainIndex {
         }
         for (var train : trains.values()) {
             changed(train.id);
+            signalChanged(train);
             protectionChanged(train);
         }
         verify = false;
         rebuilds++;
         visited += trains.size();
         return true;
+    }
+
+    void signalChanged(Train train) {
+        if (registry != null && registry.get(train.id) == train) {
+            waiting.include(train, SignalControl.hasWaitCandidate(train));
+        }
+    }
+
+    public List<Train> waiting() {
+        return waiting.ordered();
+    }
+
+    public List<Train> claimedBy(UUID owner) {
+        var bucket = owner == null ? claimed : owners.get(owner);
+        return bucket == null ? List.of() : bucket.ordered();
     }
 
     public List<Train> temporary() {
