@@ -9,8 +9,9 @@ import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -19,10 +20,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public final class MonitorPayload {
     private static final UUID EMPTY = new UUID(0, 0);
-    private static Consumer<State> receiver = state -> {};
+    private static BiConsumer<State, Boolean> receiver = (state, resumed) -> {};
 
     public record Request(long token, long after) implements CustomPacketPayload {
         private static final Type<Request> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
@@ -32,6 +34,40 @@ public final class MonitorPayload {
 
         @Override
         public @Nonnull Type<Request> type() {
+            return TYPE;
+        }
+    }
+
+    public record Resume(long token, UUID world, long now, int seconds, int mask, long after) implements CustomPacketPayload {
+        public static final Type<Resume> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+            Skyrail_on_call.ID, "monitor_resume"));
+        private static final StreamCodec<FriendlyByteBuf, Resume> CODEC = StreamCodec.ofMember(Resume::write,
+            buf -> new Resume(buf.readVarLong(), buf.readUUID(), buf.readLong(), buf.readInt(), buf.readInt(), buf.readLong()));
+
+        private void write(FriendlyByteBuf buf) {
+            buf.writeVarLong(token);
+            buf.writeUUID(world);
+            buf.writeLong(now);
+            buf.writeInt(seconds);
+            buf.writeInt(mask);
+            buf.writeLong(after);
+        }
+
+        @Override
+        public @Nonnull Type<Resume> type() {
+            return TYPE;
+        }
+    }
+
+    // 用通道区分命中和全量回退，两者都复用原有响应编码。
+    public record Resumed(State state) implements CustomPacketPayload {
+        public static final Type<Resumed> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+            Skyrail_on_call.ID, "monitor_resumed"));
+        private static final StreamCodec<FriendlyByteBuf, Resumed> CODEC = StreamCodec.of(
+            (buf, packet) -> State.CODEC.encode(buf, packet.state), buf -> new Resumed(State.CODEC.decode(buf)));
+
+        @Override
+        public @Nonnull Type<Resumed> type() {
             return TYPE;
         }
     }
@@ -92,7 +128,7 @@ public final class MonitorPayload {
         }
     }
 
-    public static void setClientHandler(Consumer<State> handler) {
+    public static void setClientHandler(BiConsumer<State, Boolean> handler) {
         receiver = handler;
     }
 
@@ -106,20 +142,34 @@ public final class MonitorPayload {
         var registrar = event.registrar("1");
         registrar.playToClient(State.TYPE, Channel.HISTORY_STATE.measure(State.CODEC,
             state -> state.samples().isEmpty() ? Channel.HISTORY_EMPTY : Channel.HISTORY_STATE),
-            (packet, context) -> receiver.accept(packet));
+            (packet, context) -> receiver.accept(packet, false));
         registrar.playToServer(Request.TYPE, Channel.HISTORY_REQUEST.measure(Request.CODEC,
-            request -> request.after() == 0 ? Channel.HISTORY_INITIAL : Channel.HISTORY_REQUEST), (request, context) -> {
-            if (!(context.player() instanceof ServerPlayer player) || request.token() == 0) return;
-            var history = TrainRuntime.timings().history();
-            if (!history.allowRequest(player)) return;
-            if (!player.hasPermissions(2)) {
-                context.reply(new State(request.token(), EMPTY, 0, -1, 0, List.of()));
-                return;
-            }
-            long now = System.currentTimeMillis();
-            long after = request.after() > now ? 0 : request.after();
-            context.reply(new State(request.token(), MonitorWorld.id(player.server), now, history.seconds(),
-                history.mask(), history.since(after)));
-        });
+            request -> request.after() == 0 ? Channel.HISTORY_INITIAL : Channel.HISTORY_REQUEST),
+            (request, context) -> reply(context, request.token(), request.after(), null));
+        var optional = registrar.optional();
+        optional.playToServer(Resume.TYPE, Channel.HISTORY_INITIAL.measure(Resume.CODEC),
+            (request, context) -> reply(context, request.token(), request.after(), request));
+        optional.playToClient(Resumed.TYPE, Channel.HISTORY_STATE.measure(Resumed.CODEC,
+            packet -> packet.state.samples().isEmpty() ? Channel.HISTORY_EMPTY : Channel.HISTORY_STATE),
+            (packet, context) -> receiver.accept(packet.state, true));
+    }
+
+    private static void reply(IPayloadContext context, long token, long after, @Nullable Resume resume) {
+        if (!(context.player() instanceof ServerPlayer player) || token == 0) return;
+        var history = TrainRuntime.timings().history();
+        if (!history.allowRequest(player)) return;
+        if (!player.hasPermissions(2)) {
+            context.reply(new State(token, EMPTY, 0, -1, 0, List.of()));
+            return;
+        }
+        long now = System.currentTimeMillis();
+        history.discardFutureHistory(now);
+        UUID world = MonitorWorld.id(player.server);
+        boolean matched = resume != null && player.connection.hasChannel(Resumed.TYPE)
+            && world.equals(resume.world()) && resume.seconds() == history.seconds() && resume.mask() == history.mask()
+            && after > 0 && after <= resume.now() && resume.now() <= now && history.containsSample(after);
+        if (after > now || resume != null && !matched) after = 0;
+        var state = new State(token, world, now, history.seconds(), history.mask(), history.since(after));
+        context.reply(matched ? new Resumed(state) : state);
     }
 }

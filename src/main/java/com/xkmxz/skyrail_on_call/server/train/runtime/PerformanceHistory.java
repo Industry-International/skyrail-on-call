@@ -41,6 +41,16 @@ public final class PerformanceHistory {
         return seconds;
     }
 
+    // 时钟回退后，首个请求可能早于下一次采样。
+    public void discardFutureHistory(long now) {
+        if (!samples.isEmpty() && samples.getLast().time() > now) samples.clear();
+    }
+
+    public boolean containsSample(long time) {
+        if (samples.isEmpty() || time < samples.getFirst().time() || time > samples.getLast().time()) return false;
+        return samples.getLast().time() == time || samples.stream().anyMatch(sample -> sample.time() == time);
+    }
+
     public List<Sample> since(long time) {
         if (samples.isEmpty() || samples.getLast().time() <= time) return List.of();
         return samples.stream().filter(sample -> sample.time() > time).toList();

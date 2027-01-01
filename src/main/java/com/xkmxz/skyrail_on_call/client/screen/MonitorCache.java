@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.client.screen;
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.config.CacheDirectories;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.State;
+import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory;
 import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.Sample;
 import io.netty.buffer.Unpooled;
 import java.io.IOException;
@@ -15,6 +16,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import javax.annotation.Nullable;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.FriendlyByteBuf;
@@ -42,44 +44,63 @@ final class MonitorCache {
         file = CacheDirectories.monitor().resolve(name + ".bin");
     }
 
-    CompletableFuture<List<Sample>> load(State live) {
-        if (file == null) return CompletableFuture.completedFuture(List.of());
-        var result = pending.thenApplyAsync(unused -> read(live), Util.ioPool());
-        pending = result.handle((value, error) -> null);
+    CompletableFuture<State> load() {
+        if (file == null) return CompletableFuture.completedFuture(null);
+        var result = pending.thenApplyAsync(unused -> read(), Util.ioPool()).exceptionally(error -> {
+            LogUtils.getLogger().warn("Monitor cache read failed", error);
+            return null;
+        });
+        pending = result.thenAccept(unused -> {});
         return result;
     }
 
-    private List<Sample> read(State live) {
+    @Nullable
+    private State read() {
         Path source = CacheDirectories.monitorSource(file);
-        if (!Files.isRegularFile(source)) return List.of();
+        if (!Files.isRegularFile(source)) return null;
         try {
             if (Files.size(source) > 512_000) throw new IOException("Oversized monitor cache");
             var buf = new FriendlyByteBuf(Unpooled.wrappedBuffer(Files.readAllBytes(source)));
             try {
                 var cached = State.CODEC.decode(buf);
-                if (cached.token() == 1 && !buf.isReadable() && cached.world().equals(live.world())
-                    && cached.mask() == live.mask() && cached.seconds() == live.seconds() && cached.now() <= live.now()) {
-                    for (Sample sample : cached.samples()) {
-                        if (sample.time() > live.now() || sample.time() <= 0) throw new IOException("Invalid sample time");
-                        for (int i = 0; i < sample.means().length; i++) {
-                            if (!(sample.means()[i] >= 0 && sample.means()[i] <= sample.peaks()[i]
-                                && Float.isFinite(sample.peaks()[i]))) throw new IOException("Invalid timing");
-                        }
-                    }
-                    return cached.samples();
+                if (buf.isReadable() || cached.token() != 1 || cached.seconds() <= 0 || cached.samples().isEmpty()
+                    || (cached.mask() & (1 << PerformanceHistory.TOTAL)) == 0
+                    || cached.mask() >>> PerformanceHistory.SERIES != 0) {
+                    throw new IOException("Invalid monitor cache header");
                 }
+                long previous = 0;
+                for (Sample sample : cached.samples()) {
+                    if (sample.time() <= previous || sample.time() > cached.now()
+                        || sample.temporary() < 0 || sample.temporary() > sample.trains()) {
+                        throw new IOException("Invalid monitor sample");
+                    }
+                    previous = sample.time();
+                    for (int i = 0; i < sample.means().length; i++) {
+                        if (!(sample.means()[i] >= 0 && sample.means()[i] <= sample.peaks()[i]
+                            && Float.isFinite(sample.peaks()[i]))) throw new IOException("Invalid timing");
+                    }
+                }
+                return cached;
             } finally {
                 buf.release();
             }
         } catch (IOException | RuntimeException error) {
             LogUtils.getLogger().warn("Skipping unreadable monitor cache {}", source, error);
+            delete(source);
+            return null;
         }
+    }
+
+    void discard() {
+        if (file != null) pending = pending.thenRunAsync(() -> delete(file), Util.ioPool());
+    }
+
+    private static void delete(Path source) {
         try {
             Files.deleteIfExists(source);
-        } catch (IOException error) {
+        } catch (IOException | SecurityException error) {
             LogUtils.getLogger().warn("Cannot discard monitor cache {}", source, error);
         }
-        return List.of();
     }
 
     void save(State live, List<Sample> samples) {

@@ -3,6 +3,8 @@ package com.xkmxz.skyrail_on_call.client.screen;
 import static com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.TOTAL;
 
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Request;
+import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Resume;
+import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Resumed;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.State;
 import com.xkmxz.skyrail_on_call.server.train.network.TrafficPayload;
 import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.Sample;
@@ -32,15 +34,18 @@ public final class PerformanceScreen extends ConfigScreen {
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
     private static final Stage[] STAGES = Stage.values();
     private static long sequence;
+    // 快速重开或切页时仍遵守服务端共享的 500 ms 限频。
+    private static long earliestRequest;
 
     private final Screen parent;
     private final TreeMap<Long, Sample> samples = new TreeMap<>();
     private MonitorCache cache;
-    private CompletableFuture<List<Sample>> loading;
+    private CompletableFuture<State> loading;
+    private State cached;
+    private boolean supportsResume;
     private State live;
     private long pending;
     private long nextRequest;
-    private long cursor;
     private int selected = TOTAL;
     private int range = 1;
     private boolean timedOut;
@@ -66,12 +71,12 @@ public final class PerformanceScreen extends ConfigScreen {
         this.parent = parent;
     }
 
-    public static void receive(State packet) {
+    public static void receive(State packet, boolean resumed) {
         var client = Minecraft.getInstance();
         if (packet.token() == 0) {
             client.setScreen(new PerformanceScreen(null));
         } else if (client.screen instanceof PerformanceScreen screen && !screen.network && packet.token() == screen.pending) {
-            screen.accept(packet);
+            screen.accept(packet, resumed);
         }
     }
 
@@ -93,65 +98,68 @@ public final class PerformanceScreen extends ConfigScreen {
         networkMessage = "network_wait";
         pending = 0;
         timedOut = false;
-        // 两种请求共享服务端 500 ms 限频。
-        nextRequest = Util.getMillis() + 550;
+        nextRequest = 0;
         rebuildWidgets();
     }
 
-    private void accept(State packet) {
+    private static boolean compatible(State previous, State packet) {
+        return previous != null && packet.world().equals(previous.world()) && packet.mask() == previous.mask()
+            && packet.seconds() == previous.seconds() && packet.now() >= previous.now();
+    }
+
+    private void accept(State packet, boolean resumed) {
         pending = 0;
         timedOut = false;
-        boolean changed = live == null || !packet.world().equals(live.world()) || packet.mask() != live.mask()
-            || packet.seconds() != live.seconds() || packet.now() < live.now();
+        boolean changed = !compatible(live, packet);
         boolean wasOverview = overview();
-        live = packet;
+        boolean hadHistory = cached != null || !samples.isEmpty();
         if (changed) {
             samples.clear();
-            cursor = 0;
             selected = TOTAL;
-            if (packet.seconds() >= 0) loading = cache.load(packet);
-        } else {
-            merge(packet.samples());
+        }
+        // 旧服务端总是先返回完整历史，仍可按原有规则合并本地较早的样本。
+        if ((resumed || !supportsResume) && compatible(cached, packet)) {
+            for (Sample sample : cached.samples()) samples.put(sample.time(), sample);
+        }
+        cached = null;
+        live = packet;
+        for (Sample sample : packet.samples()) samples.put(sample.time(), sample);
+        while (samples.size() > 3600) samples.pollFirstEntry();
+        if (!packet.samples().isEmpty()) {
+            cache.save(packet, List.copyOf(samples.values()));
+        } else if (packet.seconds() >= 0 && hadHistory && samples.isEmpty()) {
+            cache.discard();
         }
         nextRequest = Util.getMillis() + Math.clamp(packet.seconds(), 1, 5) * 1000L;
         columns = null;
         if (changed || wasOverview != overview()) rebuildWidgets();
     }
 
-    private void merge(List<Sample> incoming) {
-        for (Sample sample : incoming) {
-            samples.put(sample.time(), sample);
-            cursor = Math.max(cursor, sample.time());
-        }
-        while (samples.size() > 3600) samples.pollFirstEntry();
-        if (!incoming.isEmpty()) cache.save(live, List.copyOf(samples.values()));
-    }
-
     @Override
     public void tick() {
         if (minecraft == null || minecraft.screen != this || minecraft.player == null || minecraft.getConnection() == null) return;
-        if (network) {
-            long now = Util.getMillis();
-            if (now < nextRequest) return;
-            timedOut = pending != 0;
-            pending = ++sequence;
-            nextRequest = now + 6000;
-            PacketDistributor.sendToServer(new TrafficPayload.Request(pending));
-            return;
-        }
-        if (loading != null) {
-            if (!loading.isDone()) return;
-            for (Sample sample : loading.getNow(List.of())) samples.put(sample.time(), sample);
-            loading = null;
-            merge(live.samples());
-            rebuildWidgets();
-        }
         long now = Util.getMillis();
-        if (now < nextRequest || live != null && live.seconds() < 0) return;
+        if (now < nextRequest || now < earliestRequest) return;
+        if (!network) {
+            if (live != null && live.seconds() < 0) return;
+            if (loading != null) {
+                if (!loading.isDone()) return;
+                cached = loading.getNow(null);
+                loading = null;
+            }
+        }
         timedOut = pending != 0;
         pending = ++sequence;
+        earliestRequest = now + 550;
         nextRequest = now + 6000;
-        PacketDistributor.sendToServer(new Request(pending, cursor));
+        if (network) {
+            PacketDistributor.sendToServer(new TrafficPayload.Request(pending));
+        } else if (cached != null && supportsResume) {
+            PacketDistributor.sendToServer(new Resume(pending, cached.world(), cached.now(), cached.seconds(),
+                cached.mask(), cached.samples().getLast().time()));
+        } else {
+            PacketDistributor.sendToServer(new Request(pending, samples.isEmpty() ? 0 : samples.lastKey()));
+        }
     }
 
     // OpenPencil 的 860 × 520 画板以 2:1 放入配置界面的设计坐标系。
@@ -165,9 +173,13 @@ public final class PerformanceScreen extends ConfigScreen {
 
     @Override
     protected void layoutScreen() {
-        if (cache == null) cache = new MonitorCache(Minecraft.getInstance());
+        if (cache == null) {
+            cache = new MonitorCache(Minecraft.getInstance());
+            loading = cache.load();
+        }
         columns = null;
         var connection = Minecraft.getInstance().getConnection();
+        supportsResume = connection != null && connection.hasChannel(Resume.TYPE) && connection.hasChannel(Resumed.TYPE);
         supportsNetwork = connection != null && connection.hasChannel(TrafficPayload.Request.TYPE)
             && connection.hasChannel(TrafficPayload.State.TYPE);
         if (selected == TOTAL && supportsNetwork) {
@@ -298,7 +310,7 @@ public final class PerformanceScreen extends ConfigScreen {
         if (timedOut) key = "timeout";
         else if (live != null && live.seconds() < 0) key = "denied";
         else if (live != null && live.mask() == 0) key = "disabled";
-        else if (live != null && loading == null) key = "sampling";
+        else if (live != null) key = "sampling";
         Component message = label(key);
         int x = Math.max(32, 430 - Math.round(font.width(styled(message, false)) * 0.85f));
         caption(g, message, x, 306, 828 - x, MUTED);
