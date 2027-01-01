@@ -17,6 +17,7 @@ public final class JourneyComponents {
 
     final Map<Train, TrainSafety.Contact> contacts = new HashMap<>();
     final Set<Train> brakes = new HashSet<>();
+    final Map<Train, Double> travelLimits = new HashMap<>();
     final Map<Train, TrainSafety.Warning> warnings = new HashMap<>();
     long safetyTick;
 
@@ -87,6 +88,7 @@ public final class JourneyComponents {
         stops.remove(train);
         contacts.remove(train);
         brakes.remove(train);
+        travelLimits.remove(train);
         warnings.remove(train);
         cruising.remove(train);
         routes.remove(train);

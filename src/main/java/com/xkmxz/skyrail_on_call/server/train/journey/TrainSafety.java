@@ -37,6 +37,7 @@ public final class TrainSafety {
     }
 
     public static void beforeMovement(Train train, Level level) {
+        components().travelLimits.remove(train);
         if (train.invalid || train.derailed || train.graph == null || train.carriages.isEmpty()) return;
         var contact = components().contacts.get(train);
         if (contact != null && Config.interceptCollisions()
@@ -44,21 +45,22 @@ public final class TrainSafety {
             stop(train);
             return;
         }
-        if (train.speed == 0 || !Config.preventCollisions()) return;
+        if (!Config.preventCollisions()) return;
+        boolean navigating = train.navigation.destination != null || hasProtectionSource(train);
+        int stop = Config.stopDistance();
+        if (train.speed == 0) {
+            if (navigating && (distanceAhead(train, 1, stop + PROBE_STEP, false) <= stop + PROBE_STEP
+                || distanceAhead(train, -1, stop + PROBE_STEP, false) <= stop + PROBE_STEP)) stop(train);
+            return;
+        }
 
         int direction = train.speed > 0 ? 1 : -1;
-        var front = CallJourney.front(train, direction);
-        if (front.edge == null || front.node1 == null || front.edge.isInterDimensional()) return;
-        var obstacles = RailTraffic.bodies(train, front.node1.getLocation().getDimension(), true);
-
         double speed = Math.abs(train.speed);
         double acceleration = Math.max(0.001, train.acceleration());
         double braking = speed * speed / (2 * acceleration) + speed;
-        int stop = Config.stopDistance();
         int slow = Config.slowDistance();
         double horizon = Math.clamp(braking + stop, WARNING_DISTANCE, 512);
-        if (!obstacles.withinReach(front.getPosition(train.graph), horizon + 1)) return;
-        double distance = scan(train, front, direction, obstacles, horizon);
+        double distance = distanceAhead(train, direction, horizon, !navigating);
         if (distance > horizon) return;
         double room = distance - stop;
         boolean stopped = room <= PROBE_STEP;
@@ -69,8 +71,21 @@ public final class TrainSafety {
         }
         double limit = Math.min(room, Math.sqrt(acceleration * acceleration + 2 * acceleration * room) - acceleration);
         if (distance <= slow) limit = Math.min(limit, 0.5 * room / (slow - stop));
+        components().travelLimits.put(train, direction * limit);
         if (speed > limit) train.speed = direction * limit;
         if (train.targetSpeed * direction > limit) train.targetSpeed = direction * limit;
+    }
+
+    private static double distanceAhead(Train train, int direction, double horizon, boolean protectedOnly) {
+        return distanceAhead(train, CallJourney.front(train, direction), direction, horizon, protectedOnly);
+    }
+
+    private static double distanceAhead(Train train, TravellingPoint front, int direction, double horizon,
+                                        boolean protectedOnly) {
+        if (front.edge == null || front.node1 == null || front.edge.isInterDimensional()) return Double.POSITIVE_INFINITY;
+        var obstacles = RailTraffic.bodies(train, front.node1.getLocation().getDimension(), protectedOnly);
+        if (!obstacles.withinReach(front.getPosition(train.graph), horizon + 1)) return Double.POSITIVE_INFINITY;
+        return scan(train, front, direction, obstacles, horizon);
     }
 
     private static double scan(Train train, TravellingPoint front, int direction,
@@ -138,14 +153,35 @@ public final class TrainSafety {
         components().brakes.add(train);
     }
 
-    public static boolean braking(Train train) {
+    static boolean braking(Train train) {
         return components().brakes.contains(train);
+    }
+
+    public static double limitTravel(Train train, double distance) {
+        if (braking(train)) return 0;
+        var limit = components().travelLimits.get(train);
+        return limit != null && distance * limit > 0 && Math.abs(distance) > Math.abs(limit) ? limit : distance;
+    }
+
+    public static double limitTravel(Train train, TravellingPoint point, double distance) {
+        distance = limitTravel(train, distance);
+        // 车钩及转向架修正可在列车静止时移动轮点，也可使轮点逆着行车方向移动。
+        if (distance == 0 || distance * train.speed > 0 || train.invalid || train.derailed
+            || train.graph == null || !Config.preventCollisions()) return distance;
+
+        boolean protectedOnly = train.navigation.destination == null && !hasProtectionSource(train);
+        int direction = distance > 0 ? 1 : -1;
+        int stop = Config.stopDistance();
+        double ahead = distanceAhead(train, point, direction, Math.abs(distance) + stop + PROBE_STEP, protectedOnly);
+        double room = ahead - stop;
+        return room <= PROBE_STEP ? 0 : direction * Math.min(Math.abs(distance), room);
     }
 
     static void finishTick() {
         var safety = components();
         safety.contacts.values().removeIf(contact -> contact.lastTick < safety.safetyTick);
         safety.brakes.clear();
+        safety.travelLimits.clear();
         safety.safetyTick++;
         safety.warnings.values().removeIf(warning -> warning.expires <= safety.safetyTick);
     }
@@ -154,6 +190,7 @@ public final class TrainSafety {
         var safety = components();
         safety.contacts.clear();
         safety.brakes.clear();
+        safety.travelLimits.clear();
         safety.warnings.clear();
         safety.safetyTick = 0;
     }

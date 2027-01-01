@@ -29,7 +29,8 @@ abstract class CarriageTravelMixin {
             Operation<Double> original, @Local(argsOnly = true) Level level) {
         if (!level.isClientSide && distance != 0) {
             var carriage = (Carriage) (Object) this;
-            distance = TrainSafety.braking(carriage.train) ? 0 : SignalControl.limitTravel(carriage.train, point, distance);
+            distance = TrainSafety.limitTravel(carriage.train, point, distance);
+            if (distance != 0) distance = SignalControl.limitTravel(carriage.train, point, distance);
         }
         var edge = point.edge;
         double position = point.position;
