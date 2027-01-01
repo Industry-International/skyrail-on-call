@@ -26,10 +26,18 @@ abstract class CarriageTravelMixin {
     private double skyrail$guardTravel(TravellingPoint point, TrackGraph graph, double distance,
             TravellingPoint.ITrackSelector selector, TravellingPoint.IEdgePointListener signals,
             TravellingPoint.ITurnListener turns, TravellingPoint.IPortalListener portals,
-            Operation<Double> original, @Local(argsOnly = true) Level level) {
+            Operation<Double> original, @Local(argsOnly = true) Level level,
+            @Local(argsOnly = true, ordinal = 0) TravellingPoint frontCarriage,
+            @Local(argsOnly = true, ordinal = 1) TravellingPoint backCarriage,
+            @Local(index = 31) TravellingPoint previousPoint,
+            @Local(index = 32) TravellingPoint nextPoint) {
         if (!level.isClientSide && distance != 0) {
             var carriage = (Carriage) (Object) this;
-            distance = TrainSafety.limitTravel(carriage.train, point, distance);
+            // Match the neighbour used by Create to build the selected front/back selector.
+            var follow = distance > 0
+                ? (previousPoint != null ? previousPoint : frontCarriage)
+                : (nextPoint != null ? nextPoint : backCarriage);
+            distance = TrainSafety.limitTravel(carriage.train, point, distance, follow);
             if (distance != 0) distance = SignalControl.limitTravel(carriage.train, point, distance);
         }
         var edge = point.edge;

@@ -14,6 +14,7 @@ import net.minecraft.world.level.Level;
 public final class TrainSafety {
     private static final int WARNING_DISTANCE = 64;
     private static final double PROBE_STEP = 0.5;
+    private static final double MOVEMENT_EPSILON = 1e-6;
 
     record Contact(Train other, int direction, long lastTick) {}
     record Warning(boolean stopped, long expires) {}
@@ -77,22 +78,22 @@ public final class TrainSafety {
     }
 
     private static double distanceAhead(Train train, int direction, double horizon, boolean protectedOnly) {
-        return distanceAhead(train, CallJourney.front(train, direction), direction, horizon, protectedOnly);
+        return distanceAhead(train, CallJourney.front(train, direction), direction, horizon, protectedOnly, null);
     }
 
     private static double distanceAhead(Train train, TravellingPoint front, int direction, double horizon,
-                                        boolean protectedOnly) {
+                                        boolean protectedOnly, TravellingPoint follow) {
         if (front.edge == null || front.node1 == null || front.edge.isInterDimensional()) return Double.POSITIVE_INFINITY;
         var obstacles = RailTraffic.bodies(train, front.node1.getLocation().getDimension(), protectedOnly);
         if (!obstacles.withinReach(front.getPosition(train.graph), horizon + 1)) return Double.POSITIVE_INFINITY;
-        return scan(train, front, direction, obstacles, horizon);
+        return scan(train, front, direction, obstacles, horizon, follow);
     }
 
     private static double scan(Train train, TravellingPoint front, int direction,
-                               RailTraffic.Obstacles obstacles, double horizon) {
+                               RailTraffic.Obstacles obstacles, double horizon, TravellingPoint follow) {
         var probe = new TravellingPoint(front.node1, front.node2, front.edge, front.position, front.upsideDown);
         // 导航探测使用 Create 的路径副本，避免消耗实际行车路径。
-        var selector = train.navigation.destination == null
+        var selector = follow != null ? probe.follow(follow) : train.navigation.destination == null
             ? train.navigation.control(probe) : train.navigation.controlSignalScout();
         var dimension = front.node1.getLocation().getDimension();
         if (obstacles.onTrack(probe.getPosition(train.graph))) return 0;
@@ -163,16 +164,23 @@ public final class TrainSafety {
         return limit != null && distance * limit > 0 && Math.abs(distance) > Math.abs(limit) ? limit : distance;
     }
 
-    public static double limitTravel(Train train, TravellingPoint point, double distance) {
+    public static double limitTravel(Train train, TravellingPoint point, double distance, TravellingPoint follow) {
         distance = limitTravel(train, distance);
-        // 车钩及转向架修正可在列车静止时移动轮点，也可使轮点逆着行车方向移动。
-        if (distance == 0 || distance * train.speed > 0 || train.invalid || train.derailed
-            || train.graph == null || !Config.preventCollisions()) return distance;
-
-        boolean protectedOnly = train.navigation.destination == null && !hasProtectionSource(train);
+        if (distance == 0 || train.invalid || train.derailed || train.graph == null
+            || point.edge == null || point.edge.isInterDimensional() || !Config.preventCollisions()) return distance;
+        // 车钩及转向架修正可使轮点在零速时挪动、反向移动或超出同向的基础位移。
         int direction = distance > 0 ? 1 : -1;
         int stop = Config.stopDistance();
-        double ahead = distanceAhead(train, point, direction, Math.abs(distance) + stop + PROBE_STEP, protectedOnly);
+        double horizon = Math.abs(distance) + stop + PROBE_STEP;
+        double length = point.edge.getLength();
+        if (distance * train.speed > 0 && Math.abs(distance) <= Math.abs(train.speed) + MOVEMENT_EPSILON
+            && length > 0) {
+            double end = point.edge.incrementT(point.position / length, direction * horizon);
+            if (end > 0 && end < 1) return distance;
+        }
+
+        boolean protectedOnly = train.navigation.destination == null && !hasProtectionSource(train);
+        double ahead = distanceAhead(train, point, direction, horizon, protectedOnly, follow);
         double room = ahead - stop;
         return room <= PROBE_STEP ? 0 : direction * Math.min(Math.abs(distance), room);
     }
