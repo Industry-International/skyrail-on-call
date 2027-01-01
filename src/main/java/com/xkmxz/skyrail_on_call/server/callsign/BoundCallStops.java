@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 
@@ -33,6 +34,11 @@ public final class BoundCallStops {
     public static boolean contains(ServerLevel level, BlockPos track) {
         var tracks = LEVELS.get(level);
         return tracks != null && tracks.containsKey(track);
+    }
+
+    public static void forEachTrack(ServerLevel level, Consumer<BlockPos> action) {
+        var tracks = LEVELS.get(level);
+        if (tracks != null) tracks.keySet().forEach(action);
     }
 
     private BoundCallStops() {}

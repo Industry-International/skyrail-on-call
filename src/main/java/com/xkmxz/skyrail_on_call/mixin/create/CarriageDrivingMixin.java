@@ -1,10 +1,17 @@
 package com.xkmxz.skyrail_on_call.mixin.create;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
+import com.simibubi.create.content.trains.entity.Navigation;
+import com.simibubi.create.content.trains.graph.DiscoveredPath;
+import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.server.train.driving.DriverCruise;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
+import com.xkmxz.skyrail_on_call.server.train.navigation.RemoteTrackDestination;
 import com.xkmxz.skyrail_on_call.train.state.CarriageClaimAccess;
 import com.xkmxz.skyrail_on_call.train.state.CarriageDrivingAccess;
 import java.util.Collection;
@@ -61,6 +68,30 @@ abstract class CarriageDrivingMixin implements CarriageDrivingAccess {
             && DriverCruise.handleControls((CarriageContraptionEntity) (Object) this, controlsLocalPos, heldControls, driver)) {
             result.setReturnValue(true);
         }
+    }
+
+    @WrapOperation(method = "control", at = @At(value = "INVOKE",
+        target = "Lcom/simibubi/create/content/trains/entity/Navigation;findNearestApproachable(Z)"
+            + "Lcom/simibubi/create/content/trains/station/GlobalStation;"))
+    private GlobalStation skyrail$nearbyStation(Navigation navigation, boolean forward,
+            Operation<GlobalStation> original, @Local(argsOnly = true) Player player) {
+        if (player instanceof ServerPlayer driver && DriverCruise.isDriving(driver, navigation.train)) {
+            return RemoteTrackDestination.findCabStation(driver.server, navigation.train, forward,
+                () -> original.call(navigation, forward));
+        }
+        return original.call(navigation, forward);
+    }
+
+    @WrapOperation(method = "control", at = @At(value = "INVOKE",
+        target = "Lcom/simibubi/create/content/trains/entity/Navigation;findPathTo("
+            + "Lcom/simibubi/create/content/trains/station/GlobalStation;D)"
+            + "Lcom/simibubi/create/content/trains/graph/DiscoveredPath;"))
+    private DiscoveredPath skyrail$pathToStation(Navigation navigation, GlobalStation destination, double maxCost,
+            Operation<DiscoveredPath> original) {
+        if (destination instanceof RemoteTrackDestination stop) {
+            return stop.withEdgePoint(() -> original.call(navigation, destination, maxCost));
+        }
+        return original.call(navigation, destination, maxCost);
     }
 
     // Create 接受玩家输入并计算完速度后立即套用本刻约束，普通列车也走这里。

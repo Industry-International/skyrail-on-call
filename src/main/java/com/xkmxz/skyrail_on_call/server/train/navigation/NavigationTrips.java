@@ -160,7 +160,7 @@ public final class NavigationTrips {
         trip.plan = approach;
         trip.wasPaused = train.runtime.paused;
         if (approach.alreadyThere() ? !approach.arrive(train) : !start(train, approach)) return false;
-        var run = new CollectionRun(level.getServer(), caller, waiting, trip);
+        var run = new CollectionRun(caller, waiting, trip);
         navigation().collect(train.id, run);
         TrainRuntime.protectionChanged(train);
         double span = RailTraffic.span(train);
@@ -692,8 +692,8 @@ public final class NavigationTrips {
                 if (trip.followingPlan(train)) {
                     if (trip.passing != null) trip.passing.tick(train, trip, now);
                 } else {
-                    release(train, trip);
-                    finish(player, trip, "interrupted");
+                    // Create 到站时会清空目标。即使没有收到到站回调，也要复核原车的实际停靠位置。
+                    finishTravel(player, trip, train);
                 }
                 continue;
             }
@@ -787,7 +787,14 @@ public final class NavigationTrips {
         }
     }
 
-    public static void arrived(Train train, RemoteTrackDestination destination) {
+    private static void finishTravel(ServerPlayer player, Trip trip, Train train) {
+        boolean arrived = train != null && trip.passing == null && TrainActivity.onTrack(train)
+            && train.navigation.destination == null && train.speed == 0 && trip.plan.arrive(train);
+        release(train, trip);
+        finish(player, trip, arrived ? "arrived" : "interrupted");
+    }
+
+    public static void arrived(MinecraftServer server, Train train, RemoteTrackDestination destination) {
         var active = activeTrip(train);
         if (active != null && active.passing != null) {
             var move = active.passing;
@@ -798,8 +805,6 @@ public final class NavigationTrips {
         }
         var run = navigation().collections().get(train.id);
         if (run != null && run.trip().instance == train && run.trip().plan.destination == destination) {
-            //noinspection resource
-            var server = run.server();
             if (TrainIdentity.of(train) != TrainIdentity.TEMPORARY || !run.trip().plan.arrive(train)) {
                 cancelCollection(train);
                 return;
@@ -812,20 +817,16 @@ public final class NavigationTrips {
         navigation().trips().forEach((id, trip) -> {
             if ((trip.phase.equals("travel") || trip.phase.equals("pickup"))
                 && train == trip.instance && trip.plan.destination == destination) {
-                var level = train.carriages.getFirst().anyAvailableEntity();
-                var player = level == null || level.getServer() == null ? null : level.getServer().getPlayerList().getPlayer(id);
-                if (!trip.plan.arrive(train)) {
+                // 玩家下车后，目的地附近可能没有加载任何车厢实体。
+                var player = server.getPlayerList().getPlayer(id);
+                if (trip.phase.equals("travel")) {
+                    finishTravel(player, trip, train);
+                } else if (!trip.plan.arrive(train)) {
                     release(train, trip);
                     finish(player, trip, "interrupted");
-                    return;
-                }
-                if (trip.phase.equals("pickup")) {
-                    var server = player == null ? null : player.getServer();
-                    if (server != null) trip.deadline = server.overworld().getGameTime() + 20 * 120;
-                    finish(player, trip, "boarding");
                 } else {
-                    release(train, trip);
-                    finish(player, trip, "arrived");
+                    trip.deadline = server.overworld().getGameTime() + 20 * 120;
+                    finish(player, trip, "boarding");
                 }
             }
         });

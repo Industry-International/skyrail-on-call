@@ -225,7 +225,7 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
         boolean invalid = train.invalid;
         boolean waitingBeforeTick = train.navigation.waitingForSignal != null;
         if (train.navigation.destination instanceof RemoteTrackDestination destination) {
-            destination.tick(train, () -> original.call(level));
+            destination.tick(train, level, () -> original.call(level));
         } else {
             original.call(level);
         }

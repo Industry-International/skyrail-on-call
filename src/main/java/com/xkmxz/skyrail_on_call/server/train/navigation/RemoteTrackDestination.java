@@ -8,16 +8,24 @@ import com.simibubi.create.content.trains.graph.TrackEdge;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.graph.TrackNode;
 import com.simibubi.create.content.trains.station.GlobalStation;
+import com.xkmxz.skyrail_on_call.server.callsign.BoundCallStops;
+import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
+import com.xkmxz.skyrail_on_call.server.train.driving.DriverCruise;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainPlacement;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import java.util.ArrayList;
 import java.util.UUID;
 import java.util.function.Supplier;
 import net.createmod.catnip.data.Couple;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.apache.commons.lang3.mutable.MutableObject;
@@ -28,6 +36,7 @@ public final class RemoteTrackDestination extends GlobalStation {
     private boolean automatic;
     private boolean remoteCall;
     private boolean reached;
+    private BlockPos cabStop;
     final TrackGraph graph;
     final TrackEdge edge;
     final TrackEdge reverse;
@@ -54,6 +63,48 @@ public final class RemoteTrackDestination extends GlobalStation {
 
     public ResourceKey<Level> dimension() {
         return edge.node1.getLocation().getDimension();
+    }
+
+    // 仅在驾驶台找站时把叫车点加入轨道。方向、制动距离和原版站台的先后顺序由 Create 判断。
+    public static GlobalStation findCabStation(MinecraftServer server, Train train, boolean forward,
+                                               Supplier<GlobalStation> search) {
+        if (train.graph == null || train.carriages.isEmpty()) return search.get();
+        var front = CallJourney.front(train, forward ? 1 : -1);
+        if (front.edge == null || front.edge.isInterDimensional()) return search.get();
+        var level = server.getLevel(front.node1.getLocation().getDimension());
+        if (level == null) return search.get();
+        var origin = front.getPosition(train.graph);
+        double braking = train.speed * train.speed / (2 * train.acceleration());
+        double radius = Math.max(32, 1.5 * braking) + 2;
+        var candidates = new ArrayList<RemoteTrackDestination>();
+        BoundCallStops.forEachTrack(level, track -> {
+            if (track.distToCenterSqr(origin) > radius * radius) return;
+            var anchor = TrainPlacement.trackAnchor(level, track);
+            if (anchor == null || anchor.graph() != train.graph) return;
+            var point = anchor.point();
+            var reverse = train.graph.getConnection(Couple.create(point.node2, point.node1));
+            if (reverse == null) return;
+            double fraction = Math.clamp(point.position / point.edge.getLength(), 0.00001, 0.99999);
+            var positive = new RemoteTrackDestination(train.graph, point.edge, reverse, fraction);
+            var negative = new RemoteTrackDestination(train.graph, reverse, point.edge, 1 - fraction);
+            positive.cabStop = track;
+            negative.cabStop = track;
+            candidates.add(positive);
+            candidates.add(negative);
+        });
+        GlobalStation station;
+        try {
+            for (var stop : candidates) stop.edge.getEdgeData().addPoint(stop.graph, stop);
+            station = search.get();
+        } finally {
+            for (var stop : candidates) stop.edge.getEdgeData().removePoint(stop.graph, stop);
+        }
+        if (station instanceof RemoteTrackDestination stop && stop.cabStop != null) {
+            var label = CallStopNames.assignedName(level, stop.cabStop);
+            stop.name = (label == null ? Component.translatable("skyrail_on_call.station.call_sign")
+                : label.component(level.registryAccess())).getString();
+        }
+        return station;
     }
 
     public boolean isOn(TrackGraph currentGraph) {
@@ -212,14 +263,15 @@ public final class RemoteTrackDestination extends GlobalStation {
     }
 
     public void finishArrival(Train train) {
-        reached = automatic || remoteCall;
+        reached = automatic || remoteCall || cabStop != null;
         train.currentStation = null;
         train.reservedSignalBlocks.clear();
         cancelReservation(train);
     }
 
-    public void tick(Train train, Runnable tick) {
-        if (!isOn(train.graph) || train.derailed) {
+    public void tick(Train train, Level level, Runnable tick) {
+        if (!isOn(train.graph) || train.derailed || cabStop != null && level instanceof ServerLevel serverLevel
+            && !hasCabStop(serverLevel.getServer())) {
             SignalControl.cancelNavigation(train);
             MotionResolver.park(train);
             tick.run();
@@ -229,9 +281,15 @@ public final class RemoteTrackDestination extends GlobalStation {
             tick.run();
             return null;
         });
-        if (reached) {
+        if (reached && level instanceof ServerLevel serverLevel) {
             reached = false;
-            NavigationTrips.arrived(train, this);
+            if (cabStop != null) DriverCruise.arrivedAtCallStop(train, name);
+            else NavigationTrips.arrived(serverLevel.getServer(), train, this);
         }
+    }
+
+    private boolean hasCabStop(MinecraftServer server) {
+        var level = server.getLevel(dimension());
+        return level != null && BoundCallStops.contains(level, cabStop);
     }
 }

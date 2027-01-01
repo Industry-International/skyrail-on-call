@@ -15,6 +15,7 @@ public final class DriverSession {
     final int direction;
     StopReason reason = StopReason.NONE;
     Component lastMessage;
+    String heldCallStop;
     int nextMessage;
     int unavailableUntil;
 

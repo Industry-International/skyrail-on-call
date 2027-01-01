@@ -71,7 +71,7 @@ public final class DriverCruise {
         if (gearChange == 0) {
             if (cruise != null) {
                 end(train);
-            } else if (!train.derailed && train.graph != null
+            } else if (session.heldCallStop == null && !train.derailed && train.graph != null
                 && supportsDirection(train, StationStops.reverses(train))) {
                 components().driving.setCruise(train, new Cruise(session.direction, START_GEAR, session.claimant));
             } else {
@@ -90,7 +90,6 @@ public final class DriverCruise {
         }
         Train train = entity.getCarriage().train;
         var driving = components().driving;
-        if (driving.cruise(train) == null) return false;
         DriverSession session = driving.session(train);
         if (session == null || !isCurrent(train, session)
             || session.entity != entity || !session.controls.equals(controls)
@@ -101,11 +100,26 @@ public final class DriverCruise {
             // Create checks the leave key before applying any driving input.
             return false;
         }
+        if (session.heldCallStop != null) {
+            if (keys.contains(BRAKE)) {
+                MotionResolver.park(train);
+                return true;
+            }
+            session.heldCallStop = null;
+        }
+        if (driving.cruise(train) == null) return false;
         if (keys.contains(FORWARD) || keys.contains(BACKWARD) || keys.contains(BRAKE)) {
             end(train);
             return false;
         }
         return true;
+    }
+
+    public static void arrivedAtCallStop(Train train, String name) {
+        var session = components().driving.session(train);
+        if (session == null) return;
+        session.heldCallStop = name;
+        MotionResolver.park(train);
     }
 
     public static void tick(MinecraftServer server, DrivingComponents driving) {
@@ -208,6 +222,10 @@ public final class DriverCruise {
     }
 
     private static void showMode(ServerPlayer driver, DriverSession session, int gear, int now) {
+        if (session.heldCallStop != null) {
+            showMessage(driver, session, Component.translatable("create.train.arrived_at", session.heldCallStop), now);
+            return;
+        }
         Component key = Component.keybind(KEY);
         var message = gear == 0
             ? Component.translatable(MESSAGE + (now < session.unavailableUntil ? "unavailable" : "manual"), key)
@@ -223,6 +241,10 @@ public final class DriverCruise {
         if (station != null) {
             message.append(" ? ").append(station);
         }
+        showMessage(driver, session, message, now);
+    }
+
+    private static void showMessage(ServerPlayer driver, DriverSession session, Component message, int now) {
         if (!message.equals(session.lastMessage) || now >= session.nextMessage) {
             driver.displayClientMessage(message, true);
             session.lastMessage = message;
