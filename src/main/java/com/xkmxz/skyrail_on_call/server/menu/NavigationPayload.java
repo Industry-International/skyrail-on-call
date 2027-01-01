@@ -14,6 +14,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -91,6 +92,16 @@ public final class NavigationPayload {
         @Override @Nonnull public Type<Patch> type() { return TYPE; }
     }
 
+    // 只有支持路线引用的连接才会收到，旧版 nav_patch 始终保留完整数组。
+    private record RoutePatch(Patch patch) implements CustomPacketPayload {
+        private static final Type<RoutePatch> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+            Skyrail_on_call.ID, "nav_route_patch"));
+        private static final StreamCodec<RegistryFriendlyByteBuf, RoutePatch> CODEC =
+            Patch.CODEC.map(RoutePatch::new, RoutePatch::patch);
+
+        @Override @Nonnull public Type<RoutePatch> type() { return TYPE; }
+    }
+
     private record Resync(int menu) implements CustomPacketPayload {
         private static final Type<Resync> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Skyrail_on_call.ID, "nav_resync"));
         private static final StreamCodec<RegistryFriendlyByteBuf, Resync> CODEC = StreamCodec.of(
@@ -105,8 +116,12 @@ public final class NavigationPayload {
             if (player.connection.hasChannel(Patch.TYPE) && player.connection.hasChannel(Resync.TYPE)) {
                 Delta delta = Delta.between(menu, previous, next);
                 int saved = NavigationRows.compact(previous, delta.changes);
-                if (smaller(delta, next, saved)) {
-                    PacketDistributor.sendToPlayer(player, new Patch(revision, delta));
+                int routeSavings = player.connection.hasChannel(RoutePatch.TYPE)
+                    ? NavigationRoutes.compact(previous, next, delta.changes) : 0;
+                if (smaller(delta, next, saved + routeSavings)) {
+                    var patch = new Patch(revision, delta);
+                    if (routeSavings > 0) PacketDistributor.sendToPlayer(player, new RoutePatch(patch));
+                    else PacketDistributor.sendToPlayer(player, patch);
                     return revision + 1;
                 }
             } else if (player.connection.hasChannel(Delta.TYPE)) {
@@ -132,6 +147,13 @@ public final class NavigationPayload {
         return overhead < 0;
     }
 
+    private static void receivePatch(Player player, Patch packet) {
+        if (player.containerMenu instanceof NavigationMenu menu && menu.containerId == packet.delta.menu
+            && menu.needsResync(packet)) {
+            PacketDistributor.sendToServer(new Resync(menu.containerId));
+        }
+    }
+
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
         registrar.playToServer(Request.TYPE, Channel.NAV_REQUEST.measure(Request.CODEC), (packet, context) -> {
@@ -148,12 +170,10 @@ public final class NavigationPayload {
             if (context.player() instanceof ServerPlayer player && player.containerMenu instanceof NavigationMenu menu
                 && menu.containerId == packet.menu && menu.stillValid(player)) menu.requestSnapshot();
         });
-        optional.playToClient(Patch.TYPE, Channel.NAV_DELTA.measure(Patch.CODEC), (packet, context) -> {
-            if (context.player().containerMenu instanceof NavigationMenu menu && menu.containerId == packet.delta.menu
-                && menu.needsResync(packet)) {
-                PacketDistributor.sendToServer(new Resync(menu.containerId));
-            }
-        });
+        optional.playToClient(Patch.TYPE, Channel.NAV_DELTA.measure(Patch.CODEC),
+            (packet, context) -> receivePatch(context.player(), packet));
+        optional.playToClient(RoutePatch.TYPE, Channel.NAV_DELTA.measure(RoutePatch.CODEC),
+            (packet, context) -> receivePatch(context.player(), packet.patch));
         optional.playToClient(Delta.TYPE, Channel.NAV_DELTA.measure(Delta.CODEC), (packet, context) -> {
             if (context.player().containerMenu instanceof NavigationMenu menu && menu.containerId == packet.menu) {
                 menu.receive(packet.apply(menu.snapshot()));

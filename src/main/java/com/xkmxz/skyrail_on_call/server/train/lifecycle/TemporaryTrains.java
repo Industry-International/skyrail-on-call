@@ -40,7 +40,6 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import net.createmod.catnip.platform.CatnipServices;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
@@ -80,8 +79,7 @@ public final class TemporaryTrains {
     // 绑定和认领的附加存档字段不在 Create 的 AddTrainPacket 中。
     public static void syncOwnerChange(Train train, @javax.annotation.Nullable UUID previousOwner, String event) {
         if (Objects.equals(previousOwner, train.owner)) return;
-        CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
-        TrainRuntime.broadcast(event, train);
+        TrainRuntime.broadcast(event, train, new AddTrainPacket(train));
     }
 
     public static boolean hasTrain(ServerLevel level, BlockPos signPos) {
@@ -425,8 +423,7 @@ public final class TemporaryTrains {
                 if (group != null) group.trains.add(train);
             }
             Create.RAILWAYS.markTracksDirty();
-            CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
-            TrainRuntime.broadcast("spawn", train);
+            TrainRuntime.broadcast("spawn", train, new AddTrainPacket(train));
             return new SpawnResult("called", train);
         } catch (RuntimeException error) {
             if (Create.RAILWAYS.trains.get(train.id) == train) {
@@ -595,8 +592,7 @@ public final class TemporaryTrains {
             carriage.forEachPresentEntity(CarriageContraptionEntity::discard);
         }
         Create.RAILWAYS.markTracksDirty();
-        CatnipServices.NETWORK.sendToAllClients(new RemoveTrainPacket(train));
-        TrainRuntime.broadcast("remove", train);
+        TrainRuntime.broadcast("remove", train, new RemoveTrainPacket(train));
     }
 
     public static TemporaryTrain data(Train train) {

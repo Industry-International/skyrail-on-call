@@ -14,6 +14,8 @@ import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
 import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import net.createmod.catnip.platform.CatnipServices;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -49,8 +51,10 @@ public final class TrainRuntime {
         return current.traffic;
     }
 
-    public static void broadcast(String event, Train train) {
+    public static void broadcast(String event, Train train, CustomPacketPayload packet) {
         var runtime = current;
+        runtime.traffic.track(packet);
+        CatnipServices.NETWORK.sendToAllClients(packet);
         if (runtime.server != null) {
             runtime.traffic.broadcast(runtime.server.getTickCount(), event, train.id, runtime.server.getPlayerList().getPlayerCount());
         }

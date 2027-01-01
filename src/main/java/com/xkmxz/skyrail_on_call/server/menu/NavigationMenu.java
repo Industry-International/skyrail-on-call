@@ -141,7 +141,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         if (awaitingSnapshot) return false;
         if (snapshotRevision >= 0 && packet.base() == snapshotRevision) {
             CompoundTag next = packet.delta().apply(snapshot);
-            if (NavigationRows.expand(snapshot, next)) {
+            if (NavigationRoutes.expand(snapshot, next) && NavigationRows.expand(snapshot, next)) {
                 snapshot = next;
                 snapshotRevision++;
                 return false;

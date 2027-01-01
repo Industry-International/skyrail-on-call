@@ -29,7 +29,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import net.createmod.catnip.platform.CatnipServices;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
@@ -510,8 +509,7 @@ public final class TrainEditing {
             Create.RAILWAYS.addTrain(train);
             Create.RAILWAYS.markTracksDirty();
             editor.session(null);
-            CatnipServices.NETWORK.sendToAllClients(new AddTrainPacket(train));
-            TrainRuntime.broadcast("edit", train);
+            TrainRuntime.broadcast("edit", train, new AddTrainPacket(train));
         });
         return message("assembled", train.name);
     }

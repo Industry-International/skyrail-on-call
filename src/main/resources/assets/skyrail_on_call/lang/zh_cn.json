@@ -28,6 +28,8 @@
   "skyrail_on_call.monitor.channel_peak": "每秒峰值 %s/s  ·  最大包 %s",
   "skyrail_on_call.monitor.net_summary": "%s  均值 %s/s  ·  P95 %s/s  ·  峰值 %s/s",
   "skyrail_on_call.monitor.broadcast": "Create 广播 %s 次 · %s 人次    仅云轨载荷，广播另计",
+  "skyrail_on_call.monitor.group.create": "Create 列车",
+  "skyrail_on_call.monitor.broadcast_measured": "Create 广播 %s 次 · %s 人次    下行含云轨触发的广播载荷（压缩前）",
   "skyrail_on_call.monitor.broadcast_local": "Create 广播 %s 次 · %s 人次    本地直连可能跳过编解码",
   "skyrail_on_call.monitor.ago": "%s 秒前",
   "skyrail_on_call.monitor.group.map": "导航地图",

@@ -32,7 +32,9 @@ final class NetworkPanel {
         this.data = data;
         rows.add(new Component[]{label("net_module"), label("up"), label("down"), label("packets"), label("largest")});
         int max = 0;
+        boolean includesCreate = data.packets().length > Channel.CREATE_ADD.ordinal();
         for (Group group : Group.values()) {
+            if (group == Group.CREATE && !includesCreate) continue;
             long up = 0;
             long down = 0;
             long packets = 0;
@@ -63,7 +65,8 @@ final class NetworkPanel {
         cards = new Component[]{rate("up", data.up()[last]), rate("down", data.down()[last]),
             rate("net_peak", peak), label("max_packet", bytes(max))};
         summary = List.of(summary("up", data.up()), summary("down", data.down()));
-        footer = label(local ? "broadcast_local" : "broadcast", data.broadcasts(), data.recipients());
+        String footerKey = includesCreate ? "broadcast_measured" : "broadcast";
+        footer = label(local ? "broadcast_local" : footerKey, data.broadcasts(), data.recipients());
     }
 
     private static Component summary(String key, long[] series) {
@@ -107,11 +110,12 @@ final class NetworkPanel {
             g.fill(x, 246 - h, x + 9, 246 - up, AMBER);
             g.fill(x, 246 - up, x + 9, 246, TEAL);
         }
+        int rowHeight = Math.min(27, 208 / rows.size());
         for (int i = 0; i < rows.size(); i++) {
-            int y = 278 + 27 * i;
-            boolean hover = i > 0 && mx >= 20 && mx < 840 && my >= y && my < y + 27;
+            int y = 278 + rowHeight * i;
+            boolean hover = i > 0 && mx >= 20 && mx < 840 && my >= y && my < y + rowHeight;
             if (hover) tooltip = details.get(i - 1);
-            if (hover || i % 2 == 1) g.fill(20, y, 840, y + 26, hover ? 0xff43515a : 0xff303a40);
+            if (hover || i % 2 == 1) g.fill(20, y, 840, y + rowHeight - 1, hover ? 0xff43515a : 0xff303a40);
             Component[] row = rows.get(i);
             for (int j = 0; j < row.length; j++) {
                 ConfigScreen.drawText(g, font, row[j], LEFT[j], y + 4, LEFT[j + 1] - LEFT[j] - 10,

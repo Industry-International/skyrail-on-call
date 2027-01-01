@@ -28,6 +28,8 @@
   "skyrail_on_call.monitor.channel_peak": "Peak %s/s  ·  Largest %s",
   "skyrail_on_call.monitor.net_summary": "%s  Mean %s/s  ·  P95 %s/s  ·  Peak %s/s",
   "skyrail_on_call.monitor.broadcast": "Create broadcasts %s · %s recipients    Skyrail payloads only, broadcasts separate",
+  "skyrail_on_call.monitor.group.create": "Create trains",
+  "skyrail_on_call.monitor.broadcast_measured": "Create broadcasts %s · %s recipients    Includes Skyrail-triggered payloads before compression",
   "skyrail_on_call.monitor.broadcast_local": "Create broadcasts %s · %s recipients    Local connections may bypass codecs",
   "skyrail_on_call.monitor.ago": "%s s ago",
   "skyrail_on_call.monitor.group.map": "Navigation",

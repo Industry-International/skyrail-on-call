@@ -1,18 +1,23 @@
 package com.xkmxz.skyrail_on_call.server.train.runtime;
 
+import com.google.common.collect.MapMaker;
 import com.mojang.logging.LogUtils;
+import com.simibubi.create.content.trains.entity.AddTrainPacket;
+import com.simibubi.create.content.trains.entity.RemoveTrainPacket;
 import io.netty.buffer.ByteBuf;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import org.slf4j.Logger;
 
-/** 统计成功编解码的云轨载荷。服务端解码上行、编码下行，本地直连可能跳过编解码。 */
+/** 统计成功编解码的云轨载荷和云轨触发的 Create 列车广播。服务端解码上行、编码下行，本地直连可能跳过编解码。 */
 public final class NetworkTraffic {
     private static final Logger LOGGER = LogUtils.getLogger();
     public static final int WINDOW = 60;
 
-    public enum Group { MAP, EDITOR, DRIVE, MONITOR, GENERATION, OTHER }
+    public enum Group { MAP, EDITOR, DRIVE, MONITOR, GENERATION, OTHER, CREATE }
 
     public enum Channel {
         NAV_REQUEST(Group.MAP, true), NAV_STATE(Group.MAP, false), NAV_DELTA(Group.MAP, false),
@@ -24,7 +29,8 @@ public final class NetworkTraffic {
         TRAFFIC_REQUEST(Group.MONITOR, true), TRAFFIC_STATE(Group.MONITOR, false),
         GENERATION_REQUEST(Group.GENERATION, true), GENERATION_STATE(Group.GENERATION, false),
         CLAIM_SEARCH(Group.OTHER, true), SETTINGS(Group.OTHER, true), CAPTURE(Group.OTHER, true),
-        CAPTURE_CORNER(Group.OTHER, true), EXPANSION_CORNER(Group.OTHER, true), BINDING(Group.OTHER, false);
+        CAPTURE_CORNER(Group.OTHER, true), EXPANSION_CORNER(Group.OTHER, true), BINDING(Group.OTHER, false),
+        CREATE_ADD(Group.CREATE, false), CREATE_REMOVE(Group.CREATE, false);
 
         public final Group group;
         public final boolean upload;
@@ -58,11 +64,14 @@ public final class NetworkTraffic {
 
     private static final Channel[] CHANNELS = Channel.values();
 
+    // traffic_state 固定为旧版的前 24 个通道。
+    public static final int LEGACY_CHANNELS = Channel.CREATE_ADD.ordinal();
+
     public record Snapshot(long[] up, long[] down, long[] bytes, long[] packets, int[] largest,
                            long[] peaks, long broadcasts, long recipients) {
-        public Snapshot(long broadcasts, long recipients) {
-            this(new long[WINDOW], new long[WINDOW], new long[CHANNELS.length], new long[CHANNELS.length],
-                new int[CHANNELS.length], new long[CHANNELS.length], broadcasts, recipients);
+        public Snapshot(long broadcasts, long recipients, int channels) {
+            this(new long[WINDOW], new long[WINDOW], new long[channels], new long[channels],
+                new int[channels], new long[channels], broadcasts, recipients);
         }
     }
 
@@ -85,7 +94,27 @@ public final class NetworkTraffic {
 
     // 当前秒仍在写入，查询只返回此前完整的 60 秒。
     private final Bucket[] ring = new Bucket[WINDOW + 1];
+    // 弱键按实例匹配，避免把同一辆车的其他 Create 同步计入云轨广播。
+    private final Map<CustomPacketPayload, Channel> broadcasts = new MapMaker().weakKeys().makeMap();
     private volatile boolean enabled;
+
+    void track(CustomPacketPayload packet) {
+        if (!enabled) return;
+        if (packet instanceof AddTrainPacket) broadcasts.put(packet, Channel.CREATE_ADD);
+        else if (packet instanceof RemoveTrainPacket) broadcasts.put(packet, Channel.CREATE_REMOVE);
+    }
+
+    public static <B extends ByteBuf, T extends CustomPacketPayload> StreamCodec<B, T> measureBroadcast(
+        StreamCodec<B, T> codec) {
+        return StreamCodec.of((buffer, packet) -> {
+            int start = buffer.writerIndex();
+            codec.encode(buffer, packet);
+            NetworkTraffic traffic = TrainRuntime.traffic();
+            if (!traffic.enabled) return;
+            Channel channel = traffic.broadcasts.get(packet);
+            if (channel != null) traffic.record(channel, buffer.writerIndex() - start);
+        }, codec::decode);
+    }
 
     NetworkTraffic() {
         Arrays.setAll(ring, i -> new Bucket());
@@ -96,6 +125,7 @@ public final class NetworkTraffic {
         synchronized (this) {
             enabled = active;
             if (!active) {
+                broadcasts.clear();
                 for (Bucket bucket : ring) bucket.reset(Long.MIN_VALUE);
             }
         }
@@ -125,10 +155,10 @@ public final class NetworkTraffic {
         LOGGER.debug("Create broadcast tick={} event={} train={} players={}", tick, event, train, players);
     }
 
-    public synchronized Snapshot snapshot() {
+    public synchronized Snapshot snapshot(boolean includeCreate) {
         if (!enabled) return null;
         long first = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime()) - WINDOW;
-        var result = new Snapshot(0, 0);
+        var result = new Snapshot(0, 0, includeCreate ? CHANNELS.length : LEGACY_CHANNELS);
         long events = 0;
         long recipients = 0;
         for (int second = 0; second < WINDOW; second++) {
@@ -137,7 +167,7 @@ public final class NetworkTraffic {
             if (bucket.second != time) continue;
             events += bucket.broadcasts;
             recipients += bucket.recipients;
-            for (int i = 0; i < CHANNELS.length; i++) {
+            for (int i = 0; i < result.bytes.length; i++) {
                 long[] series = CHANNELS[i].upload ? result.up : result.down;
                 series[second] += bucket.bytes[i];
                 result.bytes[i] += bucket.bytes[i];
