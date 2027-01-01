@@ -157,7 +157,7 @@ public final class MonitorPayload {
     private static void reply(IPayloadContext context, long token, long after, @Nullable Resume resume) {
         if (!(context.player() instanceof ServerPlayer player) || token == 0) return;
         var history = TrainRuntime.timings().history();
-        if (!history.allowRequest(player)) return;
+        if (history.shouldThrottle(player)) return;
         if (!player.hasPermissions(2)) {
             context.reply(new State(token, EMPTY, 0, -1, 0, List.of()));
             return;

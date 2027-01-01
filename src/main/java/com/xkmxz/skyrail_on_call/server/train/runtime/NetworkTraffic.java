@@ -47,7 +47,7 @@ public final class NetworkTraffic {
         public <B extends ByteBuf, T> StreamCodec<B, T> measure(StreamCodec<B, T> codec,
                                                               java.util.function.Function<T, Channel> classify) {
             if (upload) {
-                return StreamCodec.of(codec::encode, buffer -> {
+                return StreamCodec.of(codec, buffer -> {
                     int start = buffer.readerIndex();
                     T value = codec.decode(buffer);
                     TrainRuntime.traffic().record(classify.apply(value), buffer.readerIndex() - start);
@@ -58,7 +58,7 @@ public final class NetworkTraffic {
                 int start = buffer.writerIndex();
                 codec.encode(buffer, value);
                 TrainRuntime.traffic().record(classify.apply(value), buffer.writerIndex() - start);
-            }, codec::decode);
+            }, codec);
         }
     }
 
@@ -117,7 +117,7 @@ public final class NetworkTraffic {
             if (!traffic.enabled) return;
             Channel channel = traffic.broadcasts.get(packet);
             if (channel != null) traffic.record(channel, buffer.writerIndex() - start);
-        }, codec::decode);
+        }, codec);
     }
 
     NetworkTraffic() {

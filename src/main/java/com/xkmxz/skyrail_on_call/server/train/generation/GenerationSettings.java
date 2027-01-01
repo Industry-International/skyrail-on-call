@@ -44,7 +44,7 @@ public final class GenerationSettings {
             }
             request = query.patch();
         }
-        if (request instanceof Request full && !full.saving()) {
+        if (request instanceof Request full && full.loading()) {
             return new State(request.token(), Result.READY, revision, entries);
         }
         if (!revision.equals(request.revision())) {

@@ -63,8 +63,8 @@ public final class GenerationPayload {
             return new Request(token, EMPTY, new int[0]);
         }
 
-        public boolean saving() {
-            return !revision.equals(EMPTY);
+        public boolean loading() {
+            return revision.equals(EMPTY);
         }
 
         private void write(FriendlyByteBuf buf) {

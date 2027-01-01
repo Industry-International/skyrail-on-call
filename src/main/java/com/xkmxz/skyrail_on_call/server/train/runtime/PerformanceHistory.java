@@ -25,12 +25,12 @@ public final class PerformanceHistory {
     private int seconds;
     private int capacity;
 
-    public boolean allowRequest(ServerPlayer player) {
+    public boolean shouldThrottle(ServerPlayer player) {
         long now = System.nanoTime();
         Long previous = requests.get(player);
-        if (previous != null && now - previous < 500_000_000L) return false;
+        if (previous != null && now - previous < 500_000_000L) return true;
         requests.put(player, now);
-        return true;
+        return false;
     }
 
     public int mask() {

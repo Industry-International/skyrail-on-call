@@ -303,8 +303,6 @@ public final class PerformanceScreen extends ConfigScreen {
         g.fill(0, 0, 860, 520, 0xff181e23);
         g.fill(0, 0, 860, home ? 58 : 64, 0xff303a40);
         drawText(g, font, network ? label("network") : title, 24, home ? 16 : 19, 392, AMBER, 2.3f, true);
-        supportsPoll = connection != null && connection.hasChannel(TrafficPayload.Poll.TYPE)
-            && connection.hasChannel(TrafficPayload.Update.TYPE);
         if (selected == TOTAL && supportsNetwork) {
             caption(g, label(network ? "overview" : "network"), 440, 20, 120, TEAL);
         }

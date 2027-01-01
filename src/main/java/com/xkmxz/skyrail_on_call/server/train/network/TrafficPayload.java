@@ -216,7 +216,7 @@ public final class TrafficPayload {
 
     private static void reply(long token, @Nullable Long cursor, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player) || token == 0
-            || !player.connection.hasChannel(State.TYPE) || !TrainRuntime.timings().history().allowRequest(player)) return;
+            || !player.connection.hasChannel(State.TYPE) || TrainRuntime.timings().history().shouldThrottle(player)) return;
         boolean allowed = player.hasPermissions(2);
         var traffic = TrainRuntime.traffic();
         if (allowed && cursor != null && player.connection.hasChannel(Update.TYPE)) {

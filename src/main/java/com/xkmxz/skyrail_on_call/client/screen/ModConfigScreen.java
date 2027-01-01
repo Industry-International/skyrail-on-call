@@ -109,7 +109,6 @@ public final class ModConfigScreen extends ConfigScreen {
             && screen.remote.receiveSaved(patch) && screen.page == Page.GENERATION) screen.redraw();
     }
 
-    @SuppressWarnings("resource")
     public static void receiveGeneration(State state) {
         var client = Minecraft.getInstance();
         if (state.result() == Result.OPEN) {
@@ -697,7 +696,7 @@ public final class ModConfigScreen extends ConfigScreen {
 
     private void openGeneration() {
         if (remote != null) {
-            if (!remote.ready() && !remote.busy()) remote.refresh();
+            if (!remote.ready() && remote.idle()) remote.refresh();
         } else if (editable()) refreshChoices();
     }
 
@@ -712,7 +711,7 @@ public final class ModConfigScreen extends ConfigScreen {
             button(369, 54, 48, label("remote_refresh"), METAL, () -> {
                 remote.refresh();
                 redraw();
-            }).active = !remote.busy();
+            }).active = remote.idle();
             actions(label("apply"), () -> {
                 remote.apply(generationDraft());
                 redraw();

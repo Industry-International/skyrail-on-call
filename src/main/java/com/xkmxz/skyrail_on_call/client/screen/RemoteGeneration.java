@@ -112,7 +112,7 @@ final class RemoteGeneration {
     private void send(Submission request) {
         pending = request.token();
         deadline = Util.getMillis() + 15000;
-        boolean loading = request instanceof Request full && !full.saving()
+        boolean loading = request instanceof Request full && full.loading()
             || request instanceof Conditional query && !query.saving();
         status = loading ? "remote_loading" : "remote_saving";
         PacketDistributor.sendToServer(request);
@@ -190,17 +190,17 @@ final class RemoteGeneration {
     }
 
     boolean timedOut() {
-        if (!busy() || Util.getMillis() < deadline) return false;
+        if (idle() || Util.getMillis() < deadline) return false;
         pending = 0;
         requestedBase = null;
         status = "remote_timeout";
         return true;
     }
 
-    boolean busy() { return pending != 0; }
-    boolean ready() { return snapshot != null && !busy(); }
+    boolean idle() { return pending == 0; }
+    boolean ready() { return snapshot != null && idle(); }
     boolean canApply() { return ready() && !conflict; }
-    Component status() { return label(conflict && !busy() && snapshot != null ? "remote_conflict" : status); }
+    Component status() { return label(conflict && ready() ? "remote_conflict" : status); }
     Map<String, Component> choices() { return choices; }
     Set<String> missing() { return missing; }
     Entry group(String id) { return groups.get(id); }
