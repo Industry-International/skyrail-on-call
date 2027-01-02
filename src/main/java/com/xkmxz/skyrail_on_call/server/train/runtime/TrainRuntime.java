@@ -332,7 +332,7 @@ public final class TrainRuntime {
     }
 
     public static boolean warmupAllowed(MinecraftServer server) {
-        return Performance.WARMUP_STEPS.get() > 0 && !current.warmupPaused && !current.overloaded(server);
+        return !current.warmupPaused && !current.overloaded(server);
     }
 
     public static TrainIndex index() {

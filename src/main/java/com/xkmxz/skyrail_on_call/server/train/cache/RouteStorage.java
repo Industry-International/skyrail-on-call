@@ -3,25 +3,26 @@ package com.xkmxz.skyrail_on_call.server.train.cache;
 import com.google.gson.Gson;
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.config.CacheDirectories;
+import com.xkmxz.skyrail_on_call.server.train.cache.CacheIoScheduler.Priority;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.CRC32;
 import java.util.zip.GZIPInputStream;
@@ -37,23 +38,28 @@ public final class RouteStorage {
 
     private static final int MAX_BYTES = 4 * 1024 * 1024;
     private static final Gson JSON = new Gson();
-    private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS,
-        new ArrayBlockingQueue<>(32), Thread.ofPlatform().daemon().name("Skyrail route cache").factory());
+    private final CacheIoScheduler scheduler = new CacheIoScheduler();
     private final AtomicLong writes = new AtomicLong();
     private final AtomicLong errors = new AtomicLong();
     private final Map<Path, Integer> writesByDirectory = new HashMap<>();
-    private long dropped;
+    private record ReadKey(FileKey file, Class<?> type) {}
+    private final Map<ReadKey, ReadJob<?>> reads = new HashMap<>();
+    private final Map<FileKey, WriteJob> pendingWrites = new HashMap<>();
+    private long merged;
     private String world;
     private Path root;
     private volatile boolean closed;
-    private volatile boolean warmupPaused;
 
-    public void pauseWarmup(boolean paused) {
-        warmupPaused = paused;
+    void beginTick() {
+        scheduler.beginTick();
+    }
+
+    public void allowBackground(boolean maintenanceOnly) {
+        scheduler.allowBackground(maintenanceOnly);
     }
 
     public boolean busy() {
-        return worker.getActiveCount() > 0 || !worker.getQueue().isEmpty();
+        return scheduler.foregroundBusy();
     }
 
     private static String hash(String key) {
@@ -78,52 +84,56 @@ public final class RouteStorage {
     public <T> CompletableFuture<Map<String, T>> recentGeometry(String dimension, Class<T> type) {
         var prefix = key(dimension, "geometry/");
         if (prefix == null) return CompletableFuture.completedFuture(Map.of());
-        try {
-            return CompletableFuture.supplyAsync(() -> {
-                var results = new HashMap<String, T>();
-                var directory = prefix.directory.resolve("geometry");
-                if (!Files.isDirectory(directory)) return results;
-                try (var files = Files.newDirectoryStream(directory, "*.route")) {
-                    record Recent(Path path, long time) {}
-                    var paths = new java.util.ArrayList<Recent>();
-                    for (var path : files) {
-                        if (closed || warmupPaused || !worker.getQueue().isEmpty()) return results;
-                        if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
-                            paths.add(new Recent(path, Files.getLastModifiedTime(path).toMillis()));
-                    }
-                    paths.sort(Comparator.comparingLong(Recent::time).reversed());
-                    for (var recent : paths.subList(0, Math.min(paths.size(), 16))) {
-                        if (closed || warmupPaused || !worker.getQueue().isEmpty()) break;
-                        var path = recent.path();
-                        try (var in = new DataInputStream(new GZIPInputStream(Files.newInputStream(path)))) {
-                            String identity = in.readUTF();
-                            var file = new FileKey(directory, identity);
-                            if (!identity.startsWith(prefix.identity) || !file.file().equals(path)) continue;
-                            var value = load(file, type);
-                            if (value != null) results.put(identity, value);
-                        } catch (IOException failure) {
-                            failed(path, failure);
-                        }
-                    }
-                } catch (IOException | RuntimeException failure) {
-                    failed(directory, failure);
-                }
-                return results;
-            }, worker);
-        } catch (RejectedExecutionException full) {
-            dropped++;
-            return CompletableFuture.completedFuture(Map.of());
+        var job = new DirectoryJob<>(prefix.directory.resolve("geometry"), prefix.identity, type);
+        if (!scheduler.submit(Priority.GEOMETRY, job)) job.cancel();
+        return job.result;
+    }
+
+    private final class ReadJob<T> implements CacheIoScheduler.Job {
+        final ReadKey key;
+        final Class<T> type;
+        final CompletableFuture<T> result = new CompletableFuture<>();
+
+        ReadJob(FileKey file, Class<T> type) {
+            key = new ReadKey(file, type);
+            this.type = type;
+        }
+
+        @Override
+        public boolean runBatch() {
+            finish(load(key.file, type));
+            return true;
+        }
+
+        private void finish(T value) {
+            synchronized (RouteStorage.this) {
+                reads.remove(key, this);
+            }
+            result.complete(value);
+        }
+
+        @Override
+        public void cancel() {
+            finish(null);
         }
     }
 
-    public <T> CompletableFuture<T> read(FileKey key, Class<T> type) {
-        if (key == null || closed) return CompletableFuture.completedFuture(null);
-        try {
-            return CompletableFuture.supplyAsync(() -> load(key, type), worker);
-        } catch (RejectedExecutionException full) {
-            dropped++;
-            return CompletableFuture.completedFuture(null);
+    public synchronized <T> CompletableFuture<T> read(FileKey file, Class<T> type, boolean warmup) {
+        if (file == null || closed) return CompletableFuture.completedFuture(null);
+        var write = pendingWrites.get(file);
+        if (write != null && type.isInstance(write.snapshot)) {
+            return CompletableFuture.completedFuture(type.cast(write.snapshot));
         }
+        var existing = reads.get(new ReadKey(file, type));
+        if (existing != null) {
+            merged++;
+            if (!warmup) scheduler.promote(existing, Priority.READ);
+            return existing.result.thenApply(type::cast);
+        }
+        var job = new ReadJob<>(file, type);
+        reads.put(job.key, job);
+        if (!scheduler.submit(warmup ? Priority.WARMUP : Priority.READ, job)) job.cancel();
+        return job.result.copy();
     }
 
     private <T> T load(FileKey key, Class<T> type) {
@@ -145,12 +155,51 @@ public final class RouteStorage {
         }
     }
 
-    public void write(FileKey key, Object snapshot) {
-        if (key == null || closed) return;
-        try {
-            worker.execute(() -> save(key, snapshot));
-        } catch (RejectedExecutionException full) {
-            dropped++;
+    public void write(FileKey file, Object snapshot) {
+        write(file, snapshot, false);
+    }
+
+    public synchronized boolean write(FileKey file, Object snapshot, boolean warmup) {
+        if (file == null || closed) return false;
+        var previous = pendingWrites.get(file);
+        if (previous != null && !previous.started) {
+            previous.snapshot = snapshot;
+            if (!warmup) scheduler.promote(previous, Priority.WRITE);
+            return true;
+        }
+        var job = new WriteJob(file, snapshot);
+        if (!scheduler.submit(warmup ? Priority.WARMUP : Priority.WRITE, job)) return false;
+        // 已提交的读取仍服务原调用方，新请求只能看到本次写入或之后的版本。
+        reads.remove(new ReadKey(file, snapshot.getClass()));
+        pendingWrites.put(file, job);
+        return true;
+    }
+
+    private final class WriteJob implements CacheIoScheduler.Job {
+        final FileKey file;
+        Object snapshot;
+        boolean started;
+
+        WriteJob(FileKey file, Object snapshot) {
+            this.file = file;
+            this.snapshot = snapshot;
+        }
+
+        @Override
+        public boolean runBatch() {
+            synchronized (RouteStorage.this) {
+                started = true;
+            }
+            save(file, snapshot);
+            cancel();
+            return true;
+        }
+
+        @Override
+        public void cancel() {
+            synchronized (RouteStorage.this) {
+                pendingWrites.remove(file, this);
+            }
         }
     }
 
@@ -172,7 +221,9 @@ public final class RouteStorage {
                 if (closed) return;
                 Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                 writes.incrementAndGet();
-                if (writesByDirectory.merge(key.directory, 1, Integer::sum) % 16 == 1) trim(key.directory);
+                if (writesByDirectory.merge(key.directory, 1, Integer::sum) % 16 == 1) {
+                    scheduler.submit(Priority.MAINTENANCE, new DirectoryJob<>(key.directory, null, null));
+                }
             } finally {
                 Files.deleteIfExists(temp);
             }
@@ -181,22 +232,93 @@ public final class RouteStorage {
         }
     }
 
-    private static void trim(Path directory) throws IOException {
-        record Stored(Path path, long time, long bytes) {}
-        var files = new java.util.ArrayList<Stored>();
-        try (var stream = Files.newDirectoryStream(directory, "*.route")) {
-            for (var path : stream) {
-                if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-                    files.add(new Stored(path, Files.getLastModifiedTime(path).toMillis(), Files.size(path)));
+    private record Stored(Path path, long time, long bytes) {}
+
+    /** 目录游标只在工作线程推进。预读每批解码一个文件，清理前重新确认文件未被替换。 */
+    private final class DirectoryJob<T> implements CacheIoScheduler.Job {
+        final Path directory;
+        final String prefix;
+        final Class<T> type;
+        final CompletableFuture<Map<String, T>> result = new CompletableFuture<>();
+        final Map<String, T> loaded = new HashMap<>();
+        final List<Stored> files = new ArrayList<>();
+        DirectoryStream<Path> stream;
+        Iterator<Path> cursor;
+        int index;
+        long bytes;
+
+        DirectoryJob(Path directory, String prefix, Class<T> type) {
+            this.directory = directory;
+            this.prefix = prefix;
+            this.type = type;
+        }
+
+        @Override
+        public boolean runBatch() throws IOException {
+            if (result.isCancelled() || !Files.isDirectory(directory)) {
+                cancel();
+                return true;
+            }
+            if (cursor == null) {
+                stream = Files.newDirectoryStream(directory, "*.route");
+                cursor = stream.iterator();
+            }
+            if (stream != null) {
+                for (int i = 0; i < 64; i++) {
+                    if (scheduler.yieldBackground()) return false;
+                    if (!cursor.hasNext()) {
+                        stream.close();
+                        stream = null;
+                        files.sort(Comparator.comparingLong(Stored::time).reversed());
+                        return false;
+                    }
+                    var path = cursor.next();
+                    if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                        files.add(new Stored(path, Files.getLastModifiedTime(path).toMillis(), Files.size(path)));
                 }
+                return false;
+            }
+            if (prefix != null) {
+                if (index < Math.min(16, files.size())) {
+                    preload(files.get(index++).path);
+                    return false;
+                }
+            } else {
+                for (int i = 0; i < 64 && index < files.size(); i++) {
+                    if (scheduler.yieldBackground()) return false;
+                    var file = files.get(index++);
+                    bytes += file.bytes;
+                    if ((index > 2048 || bytes > 256L * 1024 * 1024)
+                        && Files.isRegularFile(file.path, LinkOption.NOFOLLOW_LINKS)
+                        && Files.getLastModifiedTime(file.path).toMillis() == file.time
+                        && Files.size(file.path) == file.bytes) Files.deleteIfExists(file.path);
+                }
+                if (index < files.size()) return false;
+            }
+            result.complete(loaded);
+            return true;
+        }
+
+        private void preload(Path path) {
+            try (var in = new DataInputStream(new GZIPInputStream(Files.newInputStream(path)))) {
+                String identity = in.readUTF();
+                var file = new FileKey(directory, identity);
+                if (!identity.startsWith(prefix) || !file.file().equals(path)) return;
+                var value = load(file, type);
+                if (value != null) loaded.put(identity, value);
+            } catch (IOException failure) {
+                failed(path, failure);
             }
         }
-        files.sort(Comparator.comparingLong(Stored::time).reversed());
-        long bytes = 0;
-        for (int i = 0; i < files.size(); i++) {
-            var file = files.get(i);
-            bytes += file.bytes;
-            if (i >= 2048 || bytes > 256L * 1024 * 1024) Files.deleteIfExists(file.path);
+
+        @Override
+        public void cancel() {
+            try {
+                if (stream != null) stream.close();
+            } catch (IOException failure) {
+                failed(directory, failure);
+            }
+            result.complete(loaded);
         }
     }
 
@@ -205,19 +327,12 @@ public final class RouteStorage {
         LogUtils.getLogger().debug("Route cache I/O failed for {}", path, failure);
     }
 
-    String describe() {
-        return "路线磁盘 queued=" + worker.getQueue().size() + " writes=" + writes + " errors=" + errors + " dropped=" + dropped;
+    synchronized String describe() {
+        return "路线磁盘 " + scheduler.describe() + " merged=" + merged + " writes=" + writes + " errors=" + errors;
     }
 
     public void close() {
-        worker.shutdown();
-        try {
-            worker.awaitTermination(2, TimeUnit.SECONDS);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-        } finally {
-            closed = true;
-            worker.shutdownNow();
-        }
+        scheduler.close();
+        closed = true;
     }
 }

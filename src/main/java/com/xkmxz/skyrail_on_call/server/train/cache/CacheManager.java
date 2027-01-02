@@ -21,7 +21,10 @@ public final class CacheManager {
     private long tick;
 
     public CacheManager(ComponentLifecycle events) {
-        events.onBeginTick(() -> tick++);
+        events.onBeginTick(() -> {
+            tick++;
+            storage.beginTick();
+        });
         events.onFinishTick(this::maintain);
         events.onShutdown(this::clear);
     }

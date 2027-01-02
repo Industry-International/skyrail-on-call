@@ -439,7 +439,7 @@ final class CallDispatch {
         private final int maxDistance = Performance.DISTANCE.get();
         private int stepsLeft = Performance.SIDE_STEPS.get();
 
-        SideSearch(ServerLevel level, String description, TrainPlacement.TrackAnchor anchor, SideKey key) {
+        SideSearch(ServerLevel level, String description, TrainPlacement.TrackAnchor anchor, SideKey key, boolean warmup) {
             this.key = key;
             this.level = level;
             side = key.side();
@@ -460,12 +460,12 @@ final class CallDispatch {
             queue.add(initial);
             if (Performance.APPROACH_CACHE.get() > 0) {
                 disk = new ApproachStorage(key, caches.storage());
-                restore = disk.read(budget.tick());
+                restore = disk.read(budget.tick(), warmup);
             }
         }
 
         void finish() {
-            if (disk != null) disk.save();
+            if (disk != null) disk.save(this == warming);
             if (branches.truncated || stepsLeft < 0)
                 TrainRuntime.debug().record("轨道探测", detail + " branchLimit=" + branches.truncated + " stepLimit=" + (stepsLeft < 0));
             result = Snapshot.completed(candidates, exits, candidates.size() + exitCount, dependencies);
@@ -656,9 +656,9 @@ final class CallDispatch {
 
     void warmup(MinecraftServer server) {
         boolean allowed = TrainRuntime.warmupAllowed(server);
-        caches.storage().pauseWarmup(!allowed);
         if (Performance.WARMUP_STEPS.get() == 0) {
             warming = null;
+            if (allowed && budget.warmupTimeLeft()) caches.storage().allowBackground(true);
             return;
         }
         if (!allowed) {
@@ -674,7 +674,7 @@ final class CallDispatch {
             warming = null;
             LogUtils.getLogger().warn("Could not warm route cache", failure);
         } finally {
-            caches.storage().pauseWarmup(!TrainRuntime.warmupAllowed(server));
+            if (spareTime(server)) caches.storage().allowBackground(false);
         }
     }
 
@@ -731,7 +731,7 @@ final class CallDispatch {
         if (!spareTime(server)) return false;
         if (approaches.peekValid(key)) return true;
         if (!spareTime(server)) return false;
-        warming = new SideSearch(level, "warmup=" + pos, anchor, key);
+        warming = new SideSearch(level, "warmup=" + pos, anchor, key, true);
         return true;
     }
 
@@ -888,7 +888,7 @@ final class CallDispatch {
                     continue;
                 }
                 var search = sharedSearch(key);
-                if (search == null) search = new SideSearch(level, call.description(), anchor, key);
+                if (search == null) search = new SideSearch(level, call.description(), anchor, key, false);
                 if (!search.queue.isEmpty()) searches.add(search);
             }
             call.signalWait.counted = true;
@@ -900,6 +900,7 @@ final class CallDispatch {
                 && warming.revision == revision && warming.checksum == checksum) {
                 var work = warming;
                 warming = null;
+                if (work.restore != null) work.restore.promote(budget.tick());
                 if (work.result == null && work.queue.isEmpty()) work.finish();
                 if (work.result != null) {
                     approaches.put(key, work.result);

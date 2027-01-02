@@ -23,6 +23,7 @@ final class ApproachHeat {
     private long refresh;
     private long decayAt = 12_000;
     private boolean dirty;
+    private boolean recorded;
 
     ApproachHeat(RouteStorage storage) {
         this.storage = storage;
@@ -31,6 +32,7 @@ final class ApproachHeat {
     void record(GlobalPos sign, BlockPos stop, int side) {
         add(new Target(sign.dimension().location().toString(), sign.pos().asLong(), stop.asLong(), side), 1);
         dirty = true;
+        recorded = true;
     }
 
     private void add(Target target, int count) {
@@ -47,7 +49,7 @@ final class ApproachHeat {
         if (file == null) {
             file = storage.key("history", "approach-heat");
             if (file == null) return;
-            loading = storage.read(file, History.class);
+            loading = storage.read(file, History.class, true);
         }
         if (loading != null) {
             if (!loading.isDone()) return;
@@ -73,12 +75,12 @@ final class ApproachHeat {
             if (decay) {
                 decayAt = tick + 12_000;
                 dirty |= !counts.isEmpty();
+                recorded |= dirty;
                 counts.replaceAll((key, value) -> value - Math.max(1, value / 4));
                 counts.values().removeIf(value -> value == 0);
             }
             if (dirty) {
-                storage.write(file, new History(decay ? ranked() : scores));
-                dirty = false;
+                if (storage.write(file, new History(decay ? ranked() : scores), true)) dirty = false;
             }
         }
         return pending.peekFirst();
@@ -89,7 +91,8 @@ final class ApproachHeat {
     }
 
     void save() {
-        if (!dirty) return;
+        // 定期写入可能仍在后台排队。停服时将最新版本提升为正常写入。
+        if (!recorded) return;
         load();
         if (file == null || loading != null) return;
         storage.write(file, new History(ranked()));

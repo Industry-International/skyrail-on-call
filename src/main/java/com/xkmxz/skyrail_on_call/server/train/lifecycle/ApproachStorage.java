@@ -104,16 +104,24 @@ final class ApproachStorage {
     }
 
     void save() {
-        if (valid && !data.points.isEmpty()) storage.write(file, data);
+        save(false);
+    }
+
+    void save(boolean warmup) {
+        if (valid && !data.points.isEmpty()) storage.write(file, data, warmup);
     }
 
     Restore read(long tick) {
-        return new Restore(storage.read(file, Data.class), tick + 4);
+        return read(tick, false);
+    }
+
+    Restore read(long tick, boolean warmup) {
+        return new Restore(storage.read(file, Data.class, warmup), warmup ? Long.MAX_VALUE : tick + 4);
     }
 
     final class Restore {
-        private final CompletableFuture<Data> future;
-        private final long deadline;
+        private CompletableFuture<Data> future;
+        private long deadline;
         private final List<TrackEdge> bound = new ArrayList<>();
         private final Dependencies dependencies = new Dependencies(key.anchor().graph());
         private final List<ApproachRoute> paths = new ArrayList<>();
@@ -131,6 +139,11 @@ final class ApproachStorage {
 
         boolean waiting(long tick) {
             return !future.isDone() && tick < deadline;
+        }
+
+        void promote(long tick) {
+            if (!future.isDone()) future = storage.read(file, Data.class, false);
+            deadline = tick + 4;
         }
 
         Snapshot result() {
