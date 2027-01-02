@@ -9,6 +9,7 @@ import com.xkmxz.skyrail_on_call.server.train.lifecycle.LifecycleComponents;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrackConnections;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.network.TrainSyncQueue;
 import com.xkmxz.skyrail_on_call.server.train.physics.PhysicsDrivingComponents;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
 import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
@@ -17,7 +18,6 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import net.createmod.catnip.platform.CatnipServices;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -50,6 +50,7 @@ public final class TrainRuntime {
     private final NetworkTraffic traffic = new NetworkTraffic();
     private final TrainTimings timings = new TrainTimings();
     private final TrainIndex index = new TrainIndex();
+    private final TrainChanges changes;
     private final TrainTickContext context = new TrainTickContext();
 
     private TrainRuntime(MinecraftServer server) {
@@ -62,6 +63,7 @@ public final class TrainRuntime {
             events.onLogout(player -> physicsLogout.accept(player, components.physics));
             events.onShutdown(() -> physicsShutdown.accept(components.physics));
         }
+        changes = new TrainChanges(index, components, new TrainSyncQueue(server, events, this::broadcast));
         events.seal();
     }
 
@@ -106,13 +108,10 @@ public final class TrainRuntime {
         return current.traffic;
     }
 
-    public static void broadcast(String event, Train train, CustomPacketPayload packet) {
-        var runtime = current;
-        runtime.traffic.track(packet);
-        CatnipServices.NETWORK.sendToAllClients(packet);
-        if (runtime.server != null) {
-            runtime.traffic.broadcast(runtime.server.getTickCount(), event, train.id, runtime.server.getPlayerList().getPlayerCount());
-        }
+    private void broadcast(TrainSyncQueue.Broadcast update) {
+        traffic.track(update.packet());
+        CatnipServices.NETWORK.sendToAllClients(update.packet());
+        traffic.broadcast(server.getTickCount(), update.event(), update.train().id(), server.getPlayerList().getPlayerCount());
     }
 
     public static TrainTimings timings() {
@@ -213,7 +212,7 @@ public final class TrainRuntime {
             runtime.advance(TrainPhase.NAVIGATION, TrainPhase.DRIVING);
             DriverCruise.tick(server, runtime.components.driving);
             start = timings.record(Stage.DRIVING, start);
-            runtime.components.signals.finishTick(TrainRuntime::signalChanged);
+            runtime.components.signals.finishTick(train -> changed(train, TrainChange.SIGNAL));
             start = timings.record(Stage.SIGNAL, start);
             StationStops.tick(runtime.components.driving);
             start = timings.record(Stage.STATION, start);
@@ -249,39 +248,21 @@ public final class TrainRuntime {
     public static void registryChanged(UUID id) {
         var runtime = current;
         if (!runtime.onServer()) return;
-        var previous = runtime.index.indexed(id);
-        runtime.index.changed(id);
-        var registered = runtime.index.indexed(id);
-        if (previous != null && previous != registered) runtime.components.registryChanged(previous);
-        if (registered != null) {
-            runtime.index.signalChanged(registered);
-            runtime.index.moved(registered);
-            runtime.components.registryChanged(registered);
-        }
+        runtime.changes.registryChanged(id);
     }
 
-    public static void changed(Train train) {
+    public static void changed(Train train, TrainChange change) {
         var runtime = current;
-        if (!runtime.onServer()) return;
-        runtime.index.changed(train.id);
-        runtime.components.protectionChanged(train);
+        if (train != null && runtime.onServer()) runtime.changes.changed(train, change, null);
     }
 
-    public static void moved(Train train) {
+    public static void ownerChanged(Train train, UUID previousOwner) {
         var runtime = current;
-        if (!runtime.onServer()) return;
-        runtime.index.moved(train);
-        runtime.components.moved(train);
+        if (runtime.onServer()) runtime.changes.changed(train, TrainChange.OWNER, previousOwner);
     }
 
-    public static void signalChanged(Train train) {
+    public static void moved(Train train, ResourceKey<Level> dimension) {
         var runtime = current;
-        if (runtime.onServer()) runtime.index.signalChanged(train);
-    }
-
-    public static void protectionChanged(Train train) {
-        var runtime = current;
-        if (train == null || !runtime.onServer()) return;
-        runtime.components.protectionChanged(train);
+        if (runtime.onServer()) runtime.changes.moved(train, dimension);
     }
 }

@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.mixin.create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TrainRelocator;
 import com.simibubi.create.content.trains.track.BezierTrackPointLocation;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainChange;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
@@ -22,8 +23,8 @@ abstract class TrainRelocatorMixin {
     private static void skyrail$relocated(Train train, Level level, BlockPos pos, BezierTrackPointLocation bezier,
             boolean bezierDirection, Vec3 lookAngle, boolean simulate, CallbackInfoReturnable<Boolean> callback) {
         if (level.isClientSide) return;
-        TrainRuntime.moved(train);
-        TrainRuntime.protectionChanged(train);
-        TrainRuntime.signalChanged(train);
+        TrainRuntime.changed(train, TrainChange.POSITION);
+        TrainRuntime.changed(train, TrainChange.PROTECTION);
+        TrainRuntime.changed(train, TrainChange.SIGNAL);
     }
 }

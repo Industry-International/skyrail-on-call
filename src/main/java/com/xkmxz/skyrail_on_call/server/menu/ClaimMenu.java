@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import javax.annotation.Nonnull;
 import net.minecraft.core.component.DataComponents;
@@ -50,9 +51,11 @@ public final class ClaimMenu extends AbstractContainerMenu {
     private final boolean admin;
     private final boolean showsAdmin;
     private String search;
-    private List<UUID> visible = List.of();
+    private List<Train> visible = List.of();
     private List<UUID> recipients = List.of();
-    private UUID selected;
+    private Train selected;
+    private ServerPlayer viewer;
+    private boolean trainsDirty;
     private boolean deletingNearby;
     private UUID recipient;
     private Component trainActionFeedback;
@@ -70,7 +73,8 @@ public final class ClaimMenu extends AbstractContainerMenu {
         }
         return player.openMenu(new SimpleMenuProvider((id, inventory, viewer) -> {
             var menu = new ClaimMenu(id, admin, authorized, search);
-            menu.selected = selected;
+            menu.viewer = player;
+            menu.selected = selected == null ? null : Create.RAILWAYS.trains.get(selected);
             menu.page = page;
             menu.refresh(player);
             return menu;
@@ -154,7 +158,12 @@ public final class ClaimMenu extends AbstractContainerMenu {
         if (!(viewer instanceof ServerPlayer player) || !stillValid(player)) {
             return false;
         }
-        Train train = selected == null ? null : Create.RAILWAYS.trains.get(selected);
+        Train train = selected;
+        if (train != null && Create.RAILWAYS.trains.get(train.id) != train) {
+            reset(nearby() ? View.NEARBY : View.LIST);
+            refresh(player);
+            return false;
+        }
         switch (action) {
             case LIST -> reset(View.LIST);
             case NEARBY -> reset(View.NEARBY);
@@ -254,12 +263,23 @@ public final class ClaimMenu extends AbstractContainerMenu {
         view.set(next.ordinal());
     }
 
+    public void invalidateTrains(boolean listChanged, Set<UUID> changed) {
+        if (listChanged || selected != null && changed.contains(selected.id)) trainsDirty = true;
+    }
+
+    @Override
+    public void broadcastChanges() {
+        if (trainsDirty && viewer != null && stillValid(viewer)) refresh(viewer);
+        else super.broadcastChanges();
+    }
+
     private void refresh(ServerPlayer player) {
+        trainsDirty = false;
         display.clearContent();
         visible = List.of();
         recipients = List.of();
-        Train train = selected == null ? null : Create.RAILWAYS.trains.get(selected);
-        if (selected != null && !canPreview(player, train)) {
+        Train train = selected;
+        if (train != null && (Create.RAILWAYS.trains.get(train.id) != train || !canPreview(player, train))) {
             reset(nearby() ? View.NEARBY : View.LIST);
             train = null;
         }
@@ -286,7 +306,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
             && NavigationTrips.remoteCallTrip(player, train.id) != null;
         pageFlags.set((page > 0 ? 1 : 0) | (page < lastPage ? 2 : 0) | (recipient != null ? 4 : 0)
             | (hasRemoteJourney ? 8 : 0));
-        var price = TrainClaims.costFor(selected == null ? null : Create.RAILWAYS.trains.get(selected));
+        var price = TrainClaims.costFor(selected);
         List<Component> footer = new ArrayList<>(List.of(quota(player),
             TrainClaims.message("page", page + 1, lastPage + 1),
             TrainClaims.message(selected == null ? "default_price" : "price", price.count(), price.item().getDescription())));
@@ -294,7 +314,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
             footer.add(trainActionFeedback);
         }
         display.setItem(FOOTER, icon(Component.empty(), footer));
-        broadcastChanges();
+        super.broadcastChanges();
     }
 
     public boolean hasRecipient() { return (pageFlags.get() & 4) != 0; }
@@ -309,7 +329,7 @@ public final class ClaimMenu extends AbstractContainerMenu {
                 .toList();
         String query = search.toLowerCase(Locale.ROOT);
         List<Train> current = slice(trains.stream().filter(train -> matches(player, train, query)).toList());
-        visible = current.stream().map(train -> train.id).toList();
+        visible = current;
         rowSelection.set(selected == null ? 0 : visible.indexOf(selected) + 1);
         for (int index = 0; index < current.size(); index++) {
             display.setItem(index, preview(player, current.get(index)));

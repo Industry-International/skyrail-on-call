@@ -7,6 +7,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.TrackEdge;
 import com.simibubi.create.content.trains.graph.TrackNode;
 import com.xkmxz.skyrail_on_call.server.train.navigation.RemoteTrackDestination;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainChange;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import java.util.Map;
 import org.spongepowered.asm.mixin.Mixin;
@@ -23,12 +24,12 @@ abstract class NavigationMixin {
 
     @Inject(method = "startNavigation", at = @At("RETURN"))
     private void skyrail$navigationStarted(CallbackInfoReturnable<Double> callback) {
-        TrainRuntime.protectionChanged(train);
+        TrainRuntime.changed(train, TrainChange.NAVIGATION);
     }
 
     @Inject(method = "cancelNavigation", at = @At("RETURN"))
     private void skyrail$navigationCancelled(CallbackInfo callback) {
-        TrainRuntime.protectionChanged(train);
+        TrainRuntime.changed(train, TrainChange.NAVIGATION);
     }
 
     // Filter after Create counts branches, so the path still records the selected switch.

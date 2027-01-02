@@ -27,6 +27,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import javax.annotation.Nonnull;
 import net.minecraft.core.BlockPos;
@@ -57,6 +58,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private final int returnPage;
     private final GlobalPos origin;
     private UUID trainId;
+    private Train observedTrain;
     private Source trainSource = Source.CLAIMED;
     private NavigationStations.Station pickup;
     private int previewVersion;
@@ -118,6 +120,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         this.mode = mode;
         this.origin = origin;
         this.trainId = trainId;
+        if (viewer != null && trainId != null) observedTrain = Create.RAILWAYS.trains.get(trainId);
         this.viewer = viewer;
         this.opensJourney = opensJourney;
         this.remoteJourney = remoteJourney;
@@ -166,7 +169,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         if (mode == Mode.ADMIN) return server.hasPermissions(2);
         if (mode == Mode.PERSONAL) return server.isAlive();
         Train train = Create.RAILWAYS.trains.get(trainId);
-        return train != null && !train.invalid && StationStops.canConfigure(server, train);
+        return train != null && train == observedTrain && !train.invalid && StationStops.canConfigure(server, train);
     }
 
     @Override
@@ -176,6 +179,10 @@ public final class NavigationMenu extends AbstractContainerMenu {
     @SuppressWarnings("resource")
     void act(ServerPlayer player, NavigationPayload.Request request) {
         if (!stillValid(player)) return;
+        if (discardReplacedTrain()) {
+            sync(player);
+            return;
+        }
         if (opensJourney && request.action() != Action.CANCEL && request.action() != Action.BACK) return;
         var stations = NavigationStations.get(player);
         var source = origin == null ? null : stations.get(player, origin);
@@ -668,6 +675,27 @@ public final class NavigationMenu extends AbstractContainerMenu {
         return player.hasPermissions(2) || player.getUUID().equals(source.owner());
     }
 
+    public void invalidateTrains(boolean listChanged, Set<UUID> selected) {
+        if (listChanged && registry() || trainId != null && selected.contains(trainId))
+            lastUpdate = Long.MIN_VALUE;
+    }
+
+    // 同 UUID 的新车必须重新选择，旧车的路线与确认版本不能沿用。
+    private boolean discardReplacedTrain() {
+        if (observedTrain == null || !observedTrain.id.equals(trainId)
+            || Create.RAILWAYS.trains.get(trainId) == observedTrain) return false;
+        observedTrain = null;
+        trainId = null;
+        preview = null;
+        callPlan = null;
+        mapCheck = null;
+        previewSuccess = false;
+        previewVersion++;
+        snapshotRevision = -1;
+        feedback = NavigationTrips.text("choose");
+        return true;
+    }
+
     @Override
     public void broadcastChanges() {
         super.broadcastChanges();
@@ -683,6 +711,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
 
     @SuppressWarnings("resource")
     private void sync(ServerPlayer player) {
+        discardReplacedTrain();
         var next = new CompoundTag();
         var data = NavigationStations.get(player);
         var source = origin == null ? null : data.get(player, origin);
@@ -883,6 +912,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             next.putDouble("Distance", Math.abs(plan.path().distance));
             next.putLongArray("RouteCurves", !showTrip && callPlan != null ? callPlan.previewGeometry() : plan.geometry());
         }
+        observedTrain = trainId == null ? null : Create.RAILWAYS.trains.get(trainId);
         if (snapshotRevision < 0 || !next.equals(snapshot)) {
             snapshotRevision = NavigationPayload.send(player, containerId, snapshotRevision, snapshot, next);
             snapshot = next;

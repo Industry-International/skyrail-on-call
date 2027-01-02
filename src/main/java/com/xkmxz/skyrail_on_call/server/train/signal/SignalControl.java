@@ -24,6 +24,7 @@ import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.navigation.RemoteTrackDestination;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainChange;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
 import java.util.ArrayDeque;
@@ -54,7 +55,7 @@ public final class SignalControl {
     public static void cancelNavigation(Train train) {
         var navigation = train.navigation;
         navigation.cancelNavigation();
-        TrainRuntime.protectionChanged(train);
+        TrainRuntime.changed(train, TrainChange.NAVIGATION);
         navigation.waitingForSignal = null;
         navigation.ticksWaitingForSignal = 0;
         navigation.distanceToSignal = Double.MAX_VALUE;
@@ -241,7 +242,7 @@ public final class SignalControl {
 
     public static void release(Train train) {
         components().signals.detach(train);
-        TrainRuntime.signalChanged(train);
+        TrainRuntime.changed(train, TrainChange.SIGNAL);
     }
 
     public static boolean blocked(SignalBoundary signal, TrackNode toward, Train train) {
@@ -793,7 +794,7 @@ public final class SignalControl {
                 components().signals.register(train, this);
                 publish();
             }
-            if (stopped || previous != null && previous.stopped) TrainRuntime.signalChanged(train);
+            if (stopped || previous != null && previous.stopped) TrainRuntime.changed(train, TrainChange.SIGNAL);
         }
 
         private void invalidate() {

@@ -20,6 +20,7 @@ import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionSource;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainChange;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.safety.TrainBodyGrid;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
@@ -611,7 +612,7 @@ public final class CallJourney {
     private static void change(Train train, JourneyState journey, Phase next, long now) {
         if (next != journey.phase()) {
             journey.enterPhase(next, now);
-            TrainRuntime.protectionChanged(train);
+            TrainRuntime.changed(train, TrainChange.NAVIGATION);
             Create.RAILWAYS.markTracksDirty();
         }
     }

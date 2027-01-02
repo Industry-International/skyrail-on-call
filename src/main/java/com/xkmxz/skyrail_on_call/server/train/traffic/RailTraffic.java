@@ -13,6 +13,7 @@ import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.navigation.RemoteTrackDestination;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainChange;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.safety.TrainBodyGrid;
 import com.xkmxz.skyrail_on_call.server.train.safety.TrainSafety;
@@ -118,7 +119,7 @@ public final class RailTraffic {
     }
 
     public static void register(Train train, NavigationTrips.Plan plan) {
-        TrainRuntime.protectionChanged(train);
+        TrainRuntime.changed(train, TrainChange.ROUTE);
         components().traffic.routes.remove(train);
         components().traffic.forget(train);
         if (plan == null || plan.geometry().length == 0) return;

@@ -6,10 +6,8 @@ import com.mojang.logging.LogUtils;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.contraptions.actors.trainControls.ControlsBlock;
-import com.simibubi.create.content.trains.entity.AddTrainPacket;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
-import com.simibubi.create.content.trains.entity.RemoveTrainPacket;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackGraph;
@@ -23,6 +21,7 @@ import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainPhase;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainChange;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainStatus;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTickContext;
@@ -37,7 +36,6 @@ import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -74,13 +72,7 @@ public final class TemporaryTrains {
         data.skyrail$journey(null);
         data.skyrail$emptySince(-1);
         Create.RAILWAYS.markTracksDirty();
-        syncOwnerChange(train, previousOwner, "bind");
-    }
-
-    // 绑定和认领的附加存档字段不在 Create 的 AddTrainPacket 中。
-    public static void syncOwnerChange(Train train, @javax.annotation.Nullable UUID previousOwner, String event) {
-        if (Objects.equals(previousOwner, train.owner)) return;
-        TrainRuntime.broadcast(event, train, new AddTrainPacket(train));
+        TrainRuntime.ownerChanged(train, previousOwner);
     }
 
     public static boolean hasTrain(ServerLevel level, BlockPos signPos) {
@@ -424,7 +416,7 @@ public final class TemporaryTrains {
                 if (group != null) group.trains.add(train);
             }
             Create.RAILWAYS.markTracksDirty();
-            TrainRuntime.broadcast("spawn", train, new AddTrainPacket(train));
+            TrainRuntime.changed(train, TrainChange.SPAWN);
             return new SpawnResult("called", train);
         } catch (RuntimeException error) {
             if (Create.RAILWAYS.trains.get(train.id) == train) {
@@ -594,7 +586,7 @@ public final class TemporaryTrains {
             carriage.forEachPresentEntity(CarriageContraptionEntity::discard);
         }
         Create.RAILWAYS.markTracksDirty();
-        TrainRuntime.broadcast("remove", train, new RemoveTrainPacket(train));
+        TrainRuntime.changed(train, TrainChange.REMOVE);
     }
 
     public static TemporaryTrain data(Train train) {

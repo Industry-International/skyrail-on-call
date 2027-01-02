@@ -26,6 +26,7 @@ import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainPhase;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainChange;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import com.xkmxz.skyrail_on_call.server.train.traffic.PassingMove;
@@ -164,7 +165,7 @@ public final class NavigationTrips {
         if (approach.alreadyThere() ? !approach.arrive(train) : !start(train, approach)) return false;
         var run = new CollectionRun(caller, waiting, trip);
         navigation().collect(train.id, run);
-        TrainRuntime.protectionChanged(train);
+        TrainRuntime.changed(train, TrainChange.NAVIGATION);
         double span = RailTraffic.span(train);
         double offset = approach.arrivalEnd < 0 ? span : 0;
         var occupancy = new StationOccupancy(offset - span - 4, offset + 4, stop);
@@ -300,13 +301,13 @@ public final class NavigationTrips {
 
     private static void register(ServerPlayer player, Trip trip) {
         var previous = navigation().register(player.getUUID(), trip);
-        if (previous != null) TrainRuntime.protectionChanged(previous.instance);
+        if (previous != null) TrainRuntime.changed(previous.instance, TrainChange.NAVIGATION);
         invalidateIndexes(trip);
     }
 
     private static void invalidateIndexes(Trip trip) {
         navigation().invalidate();
-        TrainRuntime.protectionChanged(trip.instance);
+        TrainRuntime.changed(trip.instance, TrainChange.NAVIGATION);
     }
 
     public record Plan(RemoteTrackDestination destination, DiscoveredPath path, long[] geometry,

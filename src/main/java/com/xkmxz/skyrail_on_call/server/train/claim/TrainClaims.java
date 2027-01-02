@@ -92,7 +92,7 @@ public final class TrainClaims {
         UUID previousOwner = train.owner;
         train.owner = owner.getUUID();
         Create.RAILWAYS.markTracksDirty();
-        TemporaryTrains.syncOwnerChange(train, previousOwner, "claim");
+        TrainRuntime.ownerChanged(train, previousOwner);
         actor.sendSystemMessage(message("claimed", train.name, owner.getDisplayName()));
         if (actor != owner) {
             owner.sendSystemMessage(message("claimed", train.name, owner.getDisplayName()));
@@ -144,7 +144,7 @@ public final class TrainClaims {
         data.skyrail$emptySince(TemporaryTrains.hasPassengers(train) ? -1
             : player.server.overworld().getGameTime());
         Create.RAILWAYS.markTracksDirty();
-        TemporaryTrains.syncOwnerChange(train, previousOwner, "release");
+        TrainRuntime.ownerChanged(train, previousOwner);
         player.sendSystemMessage(message("released", train.name));
         return true;
     }

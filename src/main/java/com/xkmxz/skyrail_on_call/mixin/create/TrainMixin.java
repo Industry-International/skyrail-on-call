@@ -12,6 +12,7 @@ import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.navigation.RemoteTrackDestination;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainPhase;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainChange;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.safety.TrainSafety;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
@@ -108,7 +109,7 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
             skyrail$cruisePreferences(0, false, false);
         }
         skyrail$claimant = owner;
-        TrainRuntime.changed((Train) (Object) this);
+        TrainRuntime.changed((Train) (Object) this, TrainChange.IDENTITY);
     }
 
     @Override
@@ -119,7 +120,7 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
     @Override
     public void skyrail$journey(JourneyState journey) {
         skyrail$journey = journey;
-        TrainRuntime.protectionChanged((Train) (Object) this);
+        TrainRuntime.changed((Train) (Object) this, TrainChange.NAVIGATION);
     }
 
     @Override
@@ -130,7 +131,7 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
     @Override
     public void skyrail$markCommandSpawned() {
         skyrail$commandSpawned = true;
-        TrainRuntime.changed((Train) (Object) this);
+        TrainRuntime.changed((Train) (Object) this, TrainChange.IDENTITY);
     }
 
     @Override
@@ -141,7 +142,7 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
     @Override
     public void skyrail$station(GlobalPos station) {
         skyrail$station = station;
-        TrainRuntime.changed((Train) (Object) this);
+        TrainRuntime.changed((Train) (Object) this, TrainChange.STATION);
         if (station == null) skyrail$occupancy = null;
     }
 
@@ -210,13 +211,13 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
 
     @Inject(method = {"detachFromTracks", "reattachToTracks"}, at = @At("RETURN"))
     private void skyrail$tracksChanged(CallbackInfo callback) {
-        TrainRuntime.moved((Train) (Object) this);
+        TrainRuntime.changed((Train) (Object) this, TrainChange.POSITION);
     }
 
     // Create 会在一辆车的 Tick 内同时撞停两辆车，另一辆车的 Tick 无法捕获这次变化。
     @Inject(method = "crash", at = @At("RETURN"))
     private void skyrail$crashed(CallbackInfo callback) {
-        TrainRuntime.moved((Train) (Object) this);
+        TrainRuntime.changed((Train) (Object) this, TrainChange.POSITION);
     }
 
     @Override
@@ -232,6 +233,7 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
         Train train = (Train) (Object) this;
         var graph = train.graph;
         boolean invalid = train.invalid;
+        var stationBeforeTick = train.currentStation;
         boolean waitingBeforeTick = train.navigation.waitingForSignal != null;
         if (train.navigation.destination instanceof RemoteTrackDestination destination) {
             destination.tick(train, level, () -> original.call(level));
@@ -240,13 +242,15 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
         }
         if (!level.isClientSide) {
             if (graph != train.graph || invalid != train.invalid || skyrail$moved && skyrail$movementDimension == null) {
-                TrainRuntime.moved(train);
+                TrainRuntime.changed(train, TrainChange.POSITION);
             } else if (skyrail$moved) {
-                TrainRuntime.components().moved(train, skyrail$movementDimension);
+                TrainRuntime.moved(train, skyrail$movementDimension);
             }
             skyrail$moved = false;
+            if (!java.util.Objects.equals(stationBeforeTick, train.currentStation))
+                TrainRuntime.changed(train, TrainChange.STATION);
             boolean waitingAfterTick = train.navigation.waitingForSignal != null;
-            if (waitingBeforeTick != waitingAfterTick) TrainRuntime.signalChanged(train);
+            if (waitingBeforeTick != waitingAfterTick) TrainRuntime.changed(train, TrainChange.SIGNAL);
             int gear = DriverCruise.gear(train);
             boolean claimable = !train.invalid && TemporaryTrains.isTemporary(this);
             if (gear == skyrail$lastGear && claimable == skyrail$lastClaimable) return;

@@ -8,7 +8,6 @@ import com.simibubi.create.api.contraption.BlockMovementChecks;
 import com.simibubi.create.content.contraptions.AssemblyException;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
 import com.simibubi.create.content.trains.bogey.AbstractBogeyBlock;
-import com.simibubi.create.content.trains.entity.AddTrainPacket;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageContraption;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
@@ -19,6 +18,7 @@ import com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity;
 import com.xkmxz.skyrail_on_call.mixin.create.OrientedContraptionAccess;
 import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainChange;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
@@ -510,7 +510,7 @@ public final class TrainEditing {
             Create.RAILWAYS.addTrain(train);
             Create.RAILWAYS.markTracksDirty();
             editor.session(null);
-            TrainRuntime.broadcast("edit", train, new AddTrainPacket(train));
+            TrainRuntime.changed(train, TrainChange.FORMATION);
         });
         return message("assembled", train.name);
     }

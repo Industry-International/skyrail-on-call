@@ -5,7 +5,6 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.claim.TrainClaims;
 import com.xkmxz.skyrail_on_call.train.state.ClaimCost;
-import java.util.UUID;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -34,7 +33,7 @@ public final class ClaimPaymentMenu extends AbstractContainerMenu {
     private final long usedClaims;
     private final int claimLimit;
     @Nullable
-    private final UUID trainId;
+    private final Train train;
 
     public static int open(ServerPlayer player, Train train) {
         if (!TrainClaims.isNearbyTemporary(player.serverLevel(), player.position(), train)) {
@@ -47,7 +46,7 @@ public final class ClaimPaymentMenu extends AbstractContainerMenu {
         long usedClaims = TrainClaims.count(player.getUUID());
         int claimLimit = Config.claimLimit();
         return player.openMenu(new SimpleMenuProvider(
-            (id, inventory, viewer) -> new ClaimPaymentMenu(id, inventory, item, count, admin, usedClaims, claimLimit, train.id),
+            (id, inventory, viewer) -> new ClaimPaymentMenu(id, inventory, item, count, admin, usedClaims, claimLimit, train),
             train.name), buffer -> {
                 buffer.writeVarInt(BuiltInRegistries.ITEM.getId(item));
                 buffer.writeVarInt(count);
@@ -63,14 +62,14 @@ public final class ClaimPaymentMenu extends AbstractContainerMenu {
     }
 
     private ClaimPaymentMenu(int id, Inventory inventory, Item item, int cost, boolean admin, long usedClaims,
-                             int claimLimit, @Nullable UUID trainId) {
+                             int claimLimit, @Nullable Train train) {
         super(ClaimMenuTypes.PAYMENT.get(), id);
         this.costItem = item;
         this.cost = cost;
         this.admin = admin;
         this.usedClaims = usedClaims;
         this.claimLimit = claimLimit;
-        this.trainId = trainId;
+        this.train = train;
         int stackSize = Math.max(1, item.getDefaultMaxStackSize());
         int slotsNeeded = Math.min(ClaimCost.MAX_PAYMENT_SLOTS, (cost - 1) / stackSize + 1);
         payment = new SimpleContainer(slotsNeeded);
@@ -129,8 +128,8 @@ public final class ClaimPaymentMenu extends AbstractContainerMenu {
     @Override
     public boolean stillValid(@Nonnull Player player) {
         return player.isAlive() && (!(player instanceof ServerPlayer serverPlayer)
-            || TrainClaims.isNearbyTemporary(serverPlayer.serverLevel(), player.position(),
-                Create.RAILWAYS.trains.get(trainId)));
+            || train != null && Create.RAILWAYS.trains.get(train.id) == train
+                && TrainClaims.isNearbyTemporary(serverPlayer.serverLevel(), player.position(), train));
     }
 
     @Override
@@ -141,7 +140,7 @@ public final class ClaimPaymentMenu extends AbstractContainerMenu {
         if (button == ADMIN && admin && player.hasPermissions(2)) {
             return ClaimMenu.open(player, true, "") != 0;
         }
-        if (button == CONFIRM && TrainClaims.payAndClaim(player, Create.RAILWAYS.trains.get(trainId), payment,
+        if (button == CONFIRM && TrainClaims.payAndClaim(player, train, payment,
             new ClaimCost(costItem, cost))) {
             player.closeContainer();
             return true;
