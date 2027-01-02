@@ -12,6 +12,7 @@ import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.network.NetworkSession;
 import com.xkmxz.skyrail_on_call.server.network.BroadcastScheduler;
 import com.xkmxz.skyrail_on_call.server.network.NavigationScheduler;
+import com.xkmxz.skyrail_on_call.server.train.navigation.PreviewScheduler;
 import com.xkmxz.skyrail_on_call.server.train.network.TrainSyncQueue;
 import com.xkmxz.skyrail_on_call.server.train.physics.PhysicsDrivingComponents;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
@@ -57,6 +58,7 @@ public final class TrainRuntime {
     private final TrainTimings timings = new TrainTimings();
     private final TrainIndex index = new TrainIndex();
     private final NavigationScheduler navigationScheduler;
+    private final PreviewScheduler previewScheduler;
     private final TrainSyncQueue syncQueue;
     private final TrainChanges changes;
     private final TrainTickContext context = new TrainTickContext();
@@ -75,6 +77,7 @@ public final class TrainRuntime {
         var broadcasts = new BroadcastScheduler(server, traffic, events);
         syncQueue = new TrainSyncQueue(server, events, broadcasts);
         navigationScheduler = new NavigationScheduler(server, traffic.diagnostics, events);
+        previewScheduler = new PreviewScheduler(events);
         changes = new TrainChanges(index, components, syncQueue);
         events.seal();
     }
@@ -118,6 +121,10 @@ public final class TrainRuntime {
 
     public static NavigationScheduler navigationScheduler() {
         return current.navigationScheduler;
+    }
+
+    public static PreviewScheduler previewScheduler() {
+        return current.previewScheduler;
     }
 
     public static TrainSyncQueue syncQueue() {
@@ -228,7 +235,9 @@ public final class TrainRuntime {
             start = timings.record(Stage.DISPATCH, start);
             runtime.advance(TrainPhase.LIFECYCLE, TrainPhase.NAVIGATION);
             NavigationTrips.tick(server, context.gameTime(), runtime.components.navigation);
-            start = timings.record(Stage.NAVIGATION, start);
+            timings.record(Stage.NAVIGATION, start);
+            runtime.previewScheduler.tick();
+            start = System.nanoTime();
             runtime.advance(TrainPhase.NAVIGATION, TrainPhase.DRIVING);
             DriverCruise.tick(server, runtime.components.driving);
             start = timings.record(Stage.DRIVING, start);

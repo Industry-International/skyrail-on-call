@@ -66,6 +66,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private NavigationStations.Station pickup;
     private int previewVersion;
     private int mapRequest;
+    private boolean pendingApply;
     private boolean mapAccepted;
     private int trainPage;
     private String trainQuery = "";
@@ -182,7 +183,10 @@ public final class NavigationMenu extends AbstractContainerMenu {
 
     @Override
     public void removed(@Nonnull Player player) {
-        if (player instanceof ServerPlayer server) TrainRuntime.navigationScheduler().cancel(server, this);
+        if (player instanceof ServerPlayer server) {
+            TrainRuntime.navigationScheduler().cancel(server, this);
+            cancelPreview(server);
+        }
         super.removed(player);
     }
 
@@ -206,6 +210,11 @@ public final class NavigationMenu extends AbstractContainerMenu {
     @SuppressWarnings("resource")
     void act(ServerPlayer player, NavigationPayload.Request request) {
         if (!stillValid(player)) return;
+        if (request.action() == Action.APPLY_MAP && registry()) {
+            mapRequest = request.data().getInt("Request");
+            mapAccepted = false;
+            pendingApply = false;
+        }
         if (discardReplacedTrain()) {
             sync(player);
             return;
@@ -222,7 +231,10 @@ public final class NavigationMenu extends AbstractContainerMenu {
             case BACK, CANCEL -> true;
             default -> false;
         };
-        if (!browsing && (inspectedTrip != null || trip != null && trip.active())) return;
+        if (!browsing && (inspectedTrip != null || trip != null && trip.active())) {
+            if (request.action() == Action.APPLY_MAP) sync(player);
+            return;
+        }
         deleteResult = null;
         if (request.action() != Action.CONFIRM_DELETE) deletion = null;
         switch (request.action()) {
@@ -231,12 +243,23 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 var selected = Create.RAILWAYS.trains.get(request.data().getUUID("Train"));
                 if (!eligible(player, selected)) return;
                 inspectedTrip = NavigationTrips.activeTrip(selected);
+                if (inspectedTrip != null) cancelPreview(player);
             }
             case CLOSE_TRIP -> {
                 if (inspectedTrip == NavigationTrips.registryTrip(player)) displayedTrip = inspectedTrip;
                 inspectedTrip = null;
             }
-            case CHECK_MAP, APPLY_MAP -> applyMap(player, train, request.data(), request.action() == Action.CHECK_MAP);
+            case CHECK_MAP -> {
+                if (!registry()) return;
+                var checkedTrain = train;
+                var data = request.data();
+                TrainRuntime.previewScheduler().submit(player, this, true, () -> {
+                    if (canPreview(player, checkedTrain)) applyMap(player, checkedTrain, data, true);
+                    sync(player);
+                });
+                return;
+            }
+            case APPLY_MAP -> applyMap(player, train, request.data(), false);
             case CLEAR_DESTINATION -> {
                 if (!registry()) return;
                 target = null;
@@ -258,6 +281,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 if (index < 0 || index >= Source.values().length) return;
                 trainSource = Source.values()[index];
                 if (trip != null && trip.active()) {
+                    cancelPreview(player);
                     preview = null;
                     callPlan = null;
                     previewVersion++;
@@ -360,12 +384,10 @@ public final class NavigationMenu extends AbstractContainerMenu {
                     }
                 }
                 if (registry()) refreshRegistryPreview(player, train);
-                else {
-                    var previewTrain = train;
-                    preview = target == null ? null : TrainRuntime.timings().previews.measure(
-                        player.server.getTickCount(), () -> plan(player, source, previewTrain));
-                    feedback = NavigationTrips.text(preview == null ? "no_route" : "reachable");
-                }
+                else if (target == null) {
+                    cancelPreview(player);
+                    feedback = NavigationTrips.text("no_route");
+                } else queueSelection(player, train);
             }
             case START -> {
                 if (registry()) {
@@ -405,6 +427,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             }
             case CANCEL -> {
                 if (trip != NavigationTrips.registryTrip(player)) return;
+                cancelPreview(player);
                 NavigationTrips.cancel(player, trip);
                 feedback = null;
                 target = null;
@@ -421,6 +444,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 }
             }
             case BACK -> {
+                cancelPreview(player);
                 if (remoteJourney != null) ClaimMenu.open(player, mode == Mode.ADMIN, returnSearch, remoteJourney.train(), returnPage);
                 else if (coordinatesAllowed()) ClaimMenu.open(player, mode == Mode.ADMIN, "");
                 else if (mode == Mode.ONBOARD) TrainSettingsMenu.open(player, train);
@@ -574,30 +598,82 @@ public final class NavigationMenu extends AbstractContainerMenu {
         return NavigationTrips.plan(server, train, pickup.target(), pickup.sign());
     }
 
-    private void refreshRegistryPreview(ServerPlayer player, Train train) {
+    private void cancelPreview(ServerPlayer player) {
+        TrainRuntime.previewScheduler().cancel(player, this);
+        if (pendingApply) {
+            pendingApply = false;
+            mapAccepted = false;
+        }
+    }
+
+    private boolean canPreview(ServerPlayer player, Train train) {
+        if (discardReplacedTrain()) return false;
+        var current = trip(player);
+        if (inspectedTrip != null || current != null && current.active()) return false;
+        if (mode == Mode.SIGN || trainSource == Source.NEW) return true;
+        return train != null && Create.RAILWAYS.trains.get(trainId) == train
+            && (!registry() || eligible(player, train) && !TrainActivity.isNavigating(train));
+    }
+
+    private boolean refreshRegistryPreview(ServerPlayer player, Train train) {
+        pendingApply = false;
         previewVersion++;
         displayedTrip = null;
         preview = null;
         callPlan = null;
+        mapCheck = null;
+        previewSuccess = false;
         if (pickupValid(player) && target != null && pickup.sign().dimension().equals(target.dimension())
-            && !pickup.sign().equals(selectedStation)) {
-            if (trainSource == Source.NEW) {
-                //noinspection resource
-                if (exact && pickup.sign().dimension().equals(player.serverLevel().dimension())
-                    && hasLoadedChunk(player.serverLevel(), pickup.sign().pos())) {
-                    var destination = NavigationStations.get(player).get(player, selectedStation);
-                    callPlan = TrainRuntime.timings().previews.measure(player.server.getTickCount(),
-                        () -> TemporaryTrains.previewNavigation(player, pickup.sign(), pickup.track(), destination));
-                    if (callPlan != null) preview = callPlan.plan();
-                }
-            } else {
-                preview = TrainRuntime.timings().previews.measure(player.server.getTickCount(),
-                    () -> existingApproach(player, train));
-            }
+            && !pickup.sign().equals(selectedStation) && (trainSource == Source.NEW || eligible(player, train))) {
+            queueSelection(player, train);
+            return true;
         }
-        previewSuccess = preview != null;
-        feedback = NavigationTrips.text(pickup == null ? "choose_pickup"
-            : target == null ? "choose" : preview == null ? "no_route" : "reachable");
+        cancelPreview(player);
+        feedback = NavigationTrips.text(pickup == null ? "choose_pickup" : target == null ? "choose" : "no_route");
+        return false;
+    }
+
+    private void queueSelection(ServerPlayer player, Train train) {
+        feedback = NavigationTrips.text("preview_waiting");
+        TrainRuntime.previewScheduler().submit(player, this, false, () -> {
+            boolean valid = canPreview(player, train) && target != null && validTarget(player, train);
+            if (valid) {
+                preview = TrainRuntime.timings().previews.measure(player.server.getTickCount(),
+                    () -> calculateSelection(player, train));
+            }
+            previewSuccess = preview != null;
+            feedback = NavigationTrips.text(previewSuccess ? "reachable" : "no_route");
+            if (pendingApply) {
+                pendingApply = false;
+                mapAccepted = valid;
+            }
+            sync(player);
+        });
+    }
+
+    @SuppressWarnings("resource")
+    private boolean validTarget(ServerPlayer player, Train train) {
+        if (registry() && !pickupValid(player)) return false;
+        if (!target.dimension().equals(navigationDimension(player, train))) return false;
+        if (!exact) return player.serverLevel().dimension().equals(target.dimension())
+            && player.serverLevel().getWorldBorder().isWithinBounds(target.pos())
+            && !player.serverLevel().isOutsideBuildHeight(target.pos());
+        var destination = NavigationStations.get(player).get(player, selectedStation);
+        return destination != null && destination.track().equals(target.pos());
+    }
+
+    @SuppressWarnings("resource")
+    private NavigationTrips.Plan calculateSelection(ServerPlayer player, Train train) {
+        if (!registry()) {
+            var source = origin == null ? null : NavigationStations.get(player).get(player, origin);
+            return plan(player, source, train);
+        }
+        if (trainSource != Source.NEW) return existingApproach(player, train);
+        if (!exact || !pickup.sign().dimension().equals(player.serverLevel().dimension())
+            || !hasLoadedChunk(player.serverLevel(), pickup.sign().pos())) return null;
+        var destination = NavigationStations.get(player).get(player, selectedStation);
+        callPlan = TemporaryTrains.previewNavigation(player, pickup.sign(), pickup.track(), destination);
+        return callPlan == null ? null : callPlan.plan();
     }
 
     @SuppressWarnings("resource")
@@ -608,8 +684,6 @@ public final class NavigationMenu extends AbstractContainerMenu {
             mapCheck.putInt("Request", data.getInt("Request"));
         } else {
             mapCheck = null;
-            mapRequest = data.getInt("Request");
-            mapAccepted = false;
         }
         if (trainSource != Source.NEW && (!eligible(player, train) || TrainActivity.isNavigating(train))) return;
         var stations = NavigationStations.get(player);
@@ -653,8 +727,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
         selectedStation = destinationKey;
         exact = destinationKey != null;
         coordinateRevision = mapRequest;
-        refreshRegistryPreview(player, train);
-        mapAccepted = true;
+        pendingApply = refreshRegistryPreview(player, train);
+        mapAccepted = !pendingApply;
     }
 
     private void startRegistry(ServerPlayer player, Train train, CompoundTag data) {
@@ -717,6 +791,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private boolean discardReplacedTrain() {
         if (observedTrain == null || !observedTrain.id.equals(trainId)
             || Create.RAILWAYS.trains.get(trainId) == observedTrain) return false;
+        if (viewer != null) cancelPreview(viewer);
+        mapAccepted = false;
         observedTrain = null;
         trainId = null;
         preview = null;
@@ -758,6 +834,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         var trip = trip(player);
         boolean showTrip = trip != null && (trip == inspectedTrip || trip.active() || trip == displayedTrip || target == null && feedback == null && displayedTrip == null);
         if (showTrip && trip != inspectedTrip && trip != displayedTrip) {
+            cancelPreview(player);
             displayedTrip = trip;
             target = null;
             selectedStation = null;
@@ -809,7 +886,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             if (mapCheck != null) next.put("MapCheck", mapCheck);
             next.putBoolean("PreviewSuccess", previewSuccess);
             next.putInt("PreviewVersion", previewVersion);
-            next.putInt("MapRequest", mapRequest);
+            if (!pendingApply) next.putInt("MapRequest", mapRequest);
             next.putBoolean("MapAccepted", mapAccepted);
             var boarding = showTrip ? trip.pickupStation() : pickup;
             if (showTrip && boarding == null && trip.origin != null) boarding = data.get(player, trip.origin);

@@ -1316,6 +1316,7 @@
   "skyrail_on_call.nav.map_hint": "Drag to pan · Scroll to zoom",
   "skyrail_on_call.nav.legend": "Gold: route · Green: travelled",
   "skyrail_on_call.nav.scale": "%s blocks",
+  "skyrail_on_call.nav.preview_waiting": "Calculating route preview…",
   "skyrail_on_call.nav.no_route": "No reachable route",
   "skyrail_on_call.nav.reachable": "Route available",
   "skyrail_on_call.nav.busy": "Train or player busy, or train under manual control",

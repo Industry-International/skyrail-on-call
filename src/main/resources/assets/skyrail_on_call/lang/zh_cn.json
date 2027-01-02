@@ -1316,6 +1316,7 @@
   "skyrail_on_call.nav.map_hint": "拖动地图 · 滚轮缩放",
   "skyrail_on_call.nav.legend": "金色 路线 · 绿色 已行驶",
   "skyrail_on_call.nav.scale": "%s 格",
+  "skyrail_on_call.nav.preview_waiting": "正在计算预检路线…",
   "skyrail_on_call.nav.no_route": "没有可达路线",
   "skyrail_on_call.nav.reachable": "已找到路线",
   "skyrail_on_call.nav.busy": "列车或玩家已有行程，或列车正在被驾驶",

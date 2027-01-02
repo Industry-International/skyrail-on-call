@@ -30,6 +30,8 @@ public final class Config {
     public static final ModConfigSpec.IntValue NAV_GLOBAL;
     public static final ModConfigSpec.IntValue NAV_DELAY;
     public static final ModConfigSpec.IntValue BROADCAST_DELAY;
+    public static final ModConfigSpec.IntValue PREVIEW_BUDGET;
+    public static final ModConfigSpec.IntValue PREVIEW_REQUESTS;
 
     public static boolean monitorNetwork() {
         return MONITOR.get() && NETWORK.get();
@@ -241,6 +243,10 @@ public final class Config {
             MODULES.put(stage, builder.define(stage.name().toLowerCase(Locale.ROOT), true));
         }
         builder.pop(2);
+        builder.push("navigationPreview");
+        PREVIEW_BUDGET = builder.comment("每刻导航预检计算时间软预算，单位毫秒。").defineInRange("budgetMillis", 3, 1, 20);
+        PREVIEW_REQUESTS = builder.comment("每刻最多完成的导航预检请求数。").defineInRange("requestsPerTick", 4, 1, 64);
+        builder.pop();
         builder.push("broadcast");
         BROADCAST_DELIVERIES = builder.comment("每刻列车广播接收人次软上限，0 关闭。首次发布、移除和到期更新优先。")
             .defineInRange("deliveriesPerTick", 128, 0, 1000000);
