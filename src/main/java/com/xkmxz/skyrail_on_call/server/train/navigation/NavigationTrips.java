@@ -322,6 +322,10 @@ public final class NavigationTrips {
     }
 
     static long[] route(RemoteTrackDestination destination, DiscoveredPath path, TravellingPoint front) {
+        return TrainRuntime.geometry().resolve(destination, path, front);
+    }
+
+    static long[] buildGeometry(RemoteTrackDestination destination, DiscoveredPath path, TravellingPoint front) {
         var graph = destination.graph;
         boolean backwards = path.distance < 0;
         TrackEdge edge = backwards ? graph.getConnectionsFrom(front.node2).get(front.node1) : front.edge;

@@ -10,6 +10,7 @@
 | `train.state`、`train.template` | 共用的列车状态、存档读写、模板数据与读取。 |
 | `server.command` | `/skyrail` 命令树、命令权限和参数处理。 |
 | `server.callsign` | 叫车牌的服务端交互、选轨和放置校验。 |
+| `server.train.cache` | 服务端缓存注册、容量控制、过期淘汰和统计。 |
 | `server.train.lifecycle` | 选轨、组装车厢、生成、查找、清除和空置回收。 |
 | `server.train.runtime` | 管理列车索引、活动与状态查询、每刻执行顺序和组件生命周期。 |
 | `server.train.component` | 按驾驶、导航、防撞、调度、信号和运动职责存储运行时组件。 |

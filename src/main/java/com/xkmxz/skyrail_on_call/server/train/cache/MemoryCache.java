@@ -1,0 +1,89 @@
+package com.xkmxz.skyrail_on_call.server.train.cache;
+
+import java.util.LinkedHashMap;
+import java.util.function.IntSupplier;
+import java.util.function.LongSupplier;
+import java.util.function.ToIntFunction;
+import javax.annotation.Nullable;
+
+/** 按访问顺序淘汰。容量单位由各模块定义，0 关闭缓存。 */
+public final class MemoryCache<K, V> {
+    public record Stats(int entries, int weight, int capacity, long hits, long misses, long evictions) {}
+    private record Entry<V>(V value, int weight, long touched) {}
+
+    private final LinkedHashMap<K, Entry<V>> entries = new LinkedHashMap<>(16, 0.75f, true);
+    private final LongSupplier tick;
+    private final IntSupplier capacity;
+    private final long idleTicks;
+    private final ToIntFunction<V> weigh;
+    private int weight;
+    private long hits;
+    private long misses;
+    private long evictions;
+
+    MemoryCache(LongSupplier tick, IntSupplier capacity, long idleTicks, ToIntFunction<V> weigh) {
+        this.tick = tick;
+        this.capacity = capacity;
+        this.idleTicks = idleTicks;
+        this.weigh = weigh;
+    }
+
+    @Nullable
+    public V get(K key) {
+        var entry = entries.get(key);
+        long now = tick.getAsLong();
+        if (entry == null || now - entry.touched >= idleTicks || entry.weight > capacity.getAsInt()) {
+            if (entry != null) {
+                invalidate(key);
+                evictions++;
+            }
+            misses++;
+            return null;
+        }
+        hits++;
+        entries.put(key, new Entry<>(entry.value, entry.weight, now));
+        return entry.value;
+    }
+
+    public void put(K key, V value) {
+        invalidate(key);
+        int cost = Math.max(1, weigh.applyAsInt(value));
+        int limit = capacity.getAsInt();
+        if (cost > limit) return;
+        // 大条目不能在一次插入中触发整表清理。
+        int remaining = 16;
+        while (weight > limit - cost && remaining-- > 0) evict();
+        if (weight > limit - cost) return;
+        entries.put(key, new Entry<>(value, cost, tick.getAsLong()));
+        weight += cost;
+    }
+
+    public void invalidate(K key) {
+        var previous = entries.remove(key);
+        if (previous != null) weight -= previous.weight;
+    }
+
+    private void evict() {
+        weight -= entries.pollFirstEntry().getValue().weight;
+        evictions++;
+    }
+
+    int trim(int budget) {
+        int removed = 0;
+        while (!entries.isEmpty() && removed < budget) {
+            if (weight <= capacity.getAsInt() && tick.getAsLong() - entries.firstEntry().getValue().touched < idleTicks) break;
+            evict();
+            removed++;
+        }
+        return removed;
+    }
+
+    public Stats stats() {
+        return new Stats(entries.size(), weight, capacity.getAsInt(), hits, misses, evictions);
+    }
+
+    public void clear() {
+        entries.clear();
+        weight = 0;
+    }
+}

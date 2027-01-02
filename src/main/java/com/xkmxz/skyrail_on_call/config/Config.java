@@ -159,7 +159,9 @@ public final class Config {
         LOAD_SECONDS("callLoadSeconds", 15, 1, 120),
         CANDIDATE_SECONDS("candidateLoadSeconds", 4, 1, 60),
         PREP_SECONDS("callPrepareSeconds", 30, 5, 300),
-        REROUTE_TICKS("rerouteTicks", 20, 1, 1200);
+        REROUTE_TICKS("rerouteTicks", 20, 1, 1200),
+        APPROACH_CACHE("approachCacheCandidates", 16384, 0, 131072),
+        GEOMETRY_CACHE("routeGeometryKiB", 4096, 0, 65536);
 
         public final String key;
         public final int initial;

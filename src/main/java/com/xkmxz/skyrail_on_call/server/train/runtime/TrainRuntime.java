@@ -9,10 +9,12 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.server.train.component.JourneyComponents;
 import com.xkmxz.skyrail_on_call.server.train.driving.DriverCruise;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
+import com.xkmxz.skyrail_on_call.server.train.cache.CacheManager;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.LifecycleComponents;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrackConnections;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.navigation.RouteGeometryCache;
 import com.xkmxz.skyrail_on_call.network.NetworkSession;
 import com.xkmxz.skyrail_on_call.server.network.BroadcastScheduler;
 import com.xkmxz.skyrail_on_call.server.network.NavigationScheduler;
@@ -55,7 +57,9 @@ public final class TrainRuntime {
     private final ComponentLifecycle events = new ComponentLifecycle();
     private TrainPhase phase = TrainPhase.IDLE;
     private final EnumSet<TrainPhase> reported = EnumSet.noneOf(TrainPhase.class);
-    private final LifecycleComponents lifecycle = new LifecycleComponents(events);
+    private final CacheManager caches = new CacheManager(events);
+    private final LifecycleComponents lifecycle = new LifecycleComponents(events, caches);
+    private final RouteGeometryCache geometry = new RouteGeometryCache(caches);
     private final JourneyComponents components = new JourneyComponents(events);
     private final Map<ServerGamePacketListenerImpl, NetworkSession> sessions = new IdentityHashMap<>();
     private final NetworkTraffic traffic = new NetworkTraffic();
@@ -123,6 +127,10 @@ public final class TrainRuntime {
 
     public static void leaveMovement(TrainPhase previous) {
         current.phase = previous;
+    }
+
+    public static RouteGeometryCache geometry() {
+        return current.geometry;
     }
 
     public static NavigationScheduler navigationScheduler() {
