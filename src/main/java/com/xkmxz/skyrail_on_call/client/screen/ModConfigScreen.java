@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
+import com.xkmxz.skyrail_on_call.client.network.ClientSession;
 import com.xkmxz.skyrail_on_call.client.screen.ClaimGui.MetalButton;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 
@@ -110,6 +111,10 @@ public final class ModConfigScreen extends ConfigScreen {
     }
 
     public static void receiveGeneration(State state) {
+        if (state.result() == Result.DENIED) {
+            var session = ClientSession.current();
+            if (session != null) session.setCatalog(null);
+        }
         var client = Minecraft.getInstance();
         if (state.result() == Result.OPEN) {
             var screen = new ModConfigScreen(client.screen);

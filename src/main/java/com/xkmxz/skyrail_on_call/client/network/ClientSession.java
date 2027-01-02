@@ -1,0 +1,62 @@
+package com.xkmxz.skyrail_on_call.client.network;
+
+import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.network.NetworkSession;
+import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.State;
+import javax.annotation.Nullable;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+
+@EventBusSubscriber(modid = Skyrail_on_call.ID, value = Dist.CLIENT)
+public final class ClientSession extends NetworkSession {
+    private static ClientSession current;
+    private final ClientPacketListener connection;
+    private long sequence;
+    private State catalog;
+
+    private ClientSession(ClientPacketListener connection) {
+        super(connection);
+        this.connection = connection;
+    }
+
+    @Nullable
+    public static ClientSession current() {
+        var listener = Minecraft.getInstance().getConnection();
+        if (listener == null || !listener.getConnection().isConnected()) return null;
+        if (current == null || current.connection != listener) {
+            if (current != null) current.catalog = null;
+            current = new ClientSession(listener);
+        }
+        return current;
+    }
+
+    @SubscribeEvent
+    public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        if (current == null) return;
+        if (event.getConnection() != null && event.getConnection() != current.connection.getConnection()) return;
+        current.catalog = null;
+        current = null;
+    }
+
+    public boolean active() {
+        return current == this && Minecraft.getInstance().getConnection() == connection
+            && connection.getConnection().isConnected();
+    }
+
+    public long nextToken() {
+        return ++sequence;
+    }
+
+    @Nullable
+    public State catalog() {
+        return catalog;
+    }
+
+    public void setCatalog(@Nullable State confirmed) {
+        catalog = confirmed;
+    }
+}

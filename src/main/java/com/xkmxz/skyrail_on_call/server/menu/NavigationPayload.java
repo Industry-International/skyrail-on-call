@@ -111,10 +111,11 @@ public final class NavigationPayload {
     // 完整快照重置为第 0 版。路线几何和列表共享版本，避免跨版本拼接地图。
     static int send(ServerPlayer player, int menu, int revision, CompoundTag previous, CompoundTag next) {
         if (revision >= 0 && revision < Integer.MAX_VALUE && !previous.isEmpty()) {
-            if (player.connection.hasChannel(Patch.TYPE) && player.connection.hasChannel(Resync.TYPE)) {
+            var session = TrainRuntime.session(player);
+            if (session.navigationPatch()) {
                 Delta delta = Delta.between(menu, previous, next);
                 int saved = NavigationRows.compact(previous, delta.changes);
-                int routeSavings = player.connection.hasChannel(RoutePatch.TYPE)
+                int routeSavings = session.supports(NetworkProtocol.NAV_ROUTE_PATCH)
                     ? NavigationRoutes.compact(previous, next, delta.changes) : 0;
                 if (smaller(delta, next, saved + routeSavings)) {
                     var patch = new Patch(revision, delta);
@@ -122,7 +123,7 @@ public final class NavigationPayload {
                     else NetworkGateway.send(player, patch);
                     return revision + 1;
                 }
-            } else if (player.connection.hasChannel(Delta.TYPE)) {
+            } else if (session.supports(NetworkProtocol.NAV_DELTA)) {
                 NetworkGateway.send(player, Delta.between(menu, previous, next));
                 return 0;
             }

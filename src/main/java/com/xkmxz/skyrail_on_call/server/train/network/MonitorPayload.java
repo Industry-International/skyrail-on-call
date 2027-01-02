@@ -185,7 +185,8 @@ public final class MonitorPayload {
     private static void reply(IPayloadContext context, long token, long after, @Nullable Resume resume) {
         if (!(context.player() instanceof ServerPlayer player) || token == 0) return;
         var history = TrainRuntime.timings().history();
-        if (history.shouldThrottle(player)) return;
+        var session = TrainRuntime.session(player);
+        if (session.throttleMonitor()) return;
         if (!player.hasPermissions(2)) {
             NetworkGateway.reply(context, new State(token, EMPTY, 0, -1, 0, List.of()));
             return;
@@ -193,12 +194,12 @@ public final class MonitorPayload {
         long now = System.currentTimeMillis();
         history.discardFutureHistory(now);
         UUID world = MonitorWorld.id(player.server);
-        boolean matched = resume != null && player.connection.hasChannel(Resumed.TYPE)
+        boolean matched = resume != null && session.supports(NetworkProtocol.MONITOR_RESUMED)
             && world.equals(resume.world()) && resume.seconds() == history.seconds() && resume.mask() == history.mask()
             && after > 0 && after <= resume.now() && resume.now() <= now && history.containsSample(after);
         if (after > now || resume != null && !matched) after = 0;
         var state = new State(token, world, now, history.seconds(), history.mask(), history.since(after));
-        if (player.connection.hasChannel(Combined.TYPE)) NetworkGateway.reply(context, new Combined(state, matched));
+        if (session.supports(NetworkProtocol.MONITOR_COMBINED)) NetworkGateway.reply(context, new Combined(state, matched));
         else NetworkGateway.reply(context, matched ? new Resumed(state) : state);
     }
 }

@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
+import net.neoforged.neoforge.common.extensions.ICommonPacketListener;
 
 /** 方向由统计通道决定。协议 ID 显式声明，枚举重排不影响存档或连接。 */
 public enum NetworkProtocol {
@@ -66,6 +67,10 @@ public enum NetworkProtocol {
         this.version = version;
         this.optional = optional;
         this.channel = channel;
+    }
+
+    boolean available(ICommonPacketListener listener) {
+        return listener.hasChannel(id);
     }
 
     public <T extends CustomPacketPayload> CustomPacketPayload.Type<T> type() {

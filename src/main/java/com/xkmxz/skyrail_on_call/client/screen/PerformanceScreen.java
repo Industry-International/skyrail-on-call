@@ -1,11 +1,11 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
 import com.xkmxz.skyrail_on_call.client.network.ClientNetwork;
+import com.xkmxz.skyrail_on_call.client.network.ClientSession;
 import static com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.TOTAL;
 
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Request;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Resume;
-import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Resumed;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.State;
 import com.xkmxz.skyrail_on_call.server.train.network.TrafficPayload;
 import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Snapshot;
@@ -36,10 +36,7 @@ public final class PerformanceScreen extends ConfigScreen {
     private static final int[] MINUTES = {1, 5, 15, 60, 180};
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
     private static final Stage[] STAGES = Stage.values();
-    private static long sequence;
-    // 快速重开或切页时仍遵守服务端共享的 500 ms 限频。
-    private static long earliestRequest;
-
+    private final ClientSession session = ClientSession.current();
     private final Screen parent;
     private final TreeMap<Long, Sample> samples = new TreeMap<>();
     private MonitorCache cache;
@@ -80,18 +77,22 @@ public final class PerformanceScreen extends ConfigScreen {
         this.parent = parent;
     }
 
+    private boolean awaiting(long token) {
+        return session != null && session.active() && token != 0 && token == pending;
+    }
+
     public static void receive(State packet, boolean resumed) {
         var client = Minecraft.getInstance();
         if (packet.token() == 0) {
             client.setScreen(new PerformanceScreen(null));
-        } else if (client.screen instanceof PerformanceScreen screen && !screen.network && packet.token() == screen.pending) {
+        } else if (client.screen instanceof PerformanceScreen screen && !screen.network && screen.awaiting(packet.token())) {
             screen.accept(packet, resumed);
         }
     }
 
     public static void receiveUpdate(TrafficPayload.Update packet) {
         if (!(Minecraft.getInstance().screen instanceof PerformanceScreen screen) || !screen.network
-            || packet.token() == 0 || packet.token() != screen.pending) return;
+            || !screen.awaiting(packet.token())) return;
         if (packet.base() != 0 && (packet.base() != screen.trafficCursor || screen.trafficSnapshot == null)) {
             screen.trafficCursor = 0;
             screen.pending = 0;
@@ -104,7 +105,7 @@ public final class PerformanceScreen extends ConfigScreen {
     public static void receiveTraffic(TrafficPayload.State packet) {
         var client = Minecraft.getInstance();
         if (client.screen instanceof PerformanceScreen screen && screen.network
-            && packet.token() != 0 && packet.token() == screen.pending) {
+            && screen.awaiting(packet.token())) {
             screen.acceptTraffic(packet, 0);
         }
     }
@@ -164,9 +165,9 @@ public final class PerformanceScreen extends ConfigScreen {
 
     @Override
     public void tick() {
-        if (minecraft == null || minecraft.screen != this || minecraft.player == null || minecraft.getConnection() == null) return;
+        if (minecraft == null || minecraft.screen != this || minecraft.player == null || session == null || !session.active()) return;
         long now = Util.getMillis();
-        if (now < nextRequest || now < earliestRequest) return;
+        if (now < nextRequest) return;
         if (!network) {
             if (live != null && live.seconds() < 0) return;
             if (loading != null) {
@@ -175,9 +176,9 @@ public final class PerformanceScreen extends ConfigScreen {
                 loading = null;
             }
         }
+        if (session.throttleMonitor()) return;
         timedOut = pending != 0;
-        pending = ++sequence;
-        earliestRequest = now + 550;
+        pending = session.nextToken();
         nextRequest = now + 6000;
         if (network) {
             if (supportsPoll) ClientNetwork.send(new TrafficPayload.Poll(pending, trafficCursor));
@@ -210,12 +211,9 @@ public final class PerformanceScreen extends ConfigScreen {
             loading = cache.load();
         }
         columns = null;
-        var connection = Minecraft.getInstance().getConnection();
-        supportsResume = connection != null && connection.hasChannel(Resume.TYPE) && connection.hasChannel(Resumed.TYPE);
-        supportsNetwork = connection != null && connection.hasChannel(TrafficPayload.Request.TYPE)
-            && connection.hasChannel(TrafficPayload.State.TYPE);
-        supportsPoll = connection != null && connection.hasChannel(TrafficPayload.Poll.TYPE)
-            && connection.hasChannel(TrafficPayload.Update.TYPE);
+        supportsResume = session != null && session.resumeHistory();
+        supportsNetwork = session != null && session.trafficOverview();
+        supportsPoll = session != null && session.trafficPoll();
         if (selected == TOTAL && supportsNetwork) {
             control(426, 8, 138, 40, label(network ? "overview" : "network"), this::toggleNetwork);
         }

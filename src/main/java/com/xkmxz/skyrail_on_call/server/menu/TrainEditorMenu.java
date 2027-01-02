@@ -1,6 +1,8 @@
 package com.xkmxz.skyrail_on_call.server.menu;
 
+import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
 import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
 
 import com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity;
@@ -137,7 +139,7 @@ public final class TrainEditorMenu extends AbstractContainerMenu {
         if (reply) replies++;
         if (next.equals(snapshot)) {
             if (!reply) return;
-            if (player.connection.hasChannel(TrainEditorPayload.Ack.TYPE)) {
+            if (TrainRuntime.session(player).supports(NetworkProtocol.TRAIN_EDITOR_ACK)) {
                 NetworkGateway.send(player, new TrainEditorPayload.Ack(containerId, replies));
                 return;
             }

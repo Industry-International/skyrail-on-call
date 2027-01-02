@@ -4,8 +4,6 @@ import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
 import java.util.ArrayDeque;
 import java.util.List;
-import java.util.WeakHashMap;
-import net.minecraft.server.level.ServerPlayer;
 
 /** 只消费本刻的计时，不重置文字查询的累计值或滑动窗口。 */
 public final class PerformanceHistory {
@@ -22,25 +20,12 @@ public final class PerformanceHistory {
     private final ArrayDeque<Sample> samples = new ArrayDeque<>();
     private final long[] sums = new long[SERIES];
     private final long[] peaks = new long[SERIES];
-    private final WeakHashMap<ServerPlayer, Long> requests = new WeakHashMap<>();
     private long nextConfigCheck;
     private long started;
     private int ticks;
     private int mask;
     private int seconds;
     private int capacity;
-
-    void logout(ServerPlayer player) {
-        requests.remove(player);
-    }
-
-    public boolean shouldThrottle(ServerPlayer player) {
-        long now = System.nanoTime();
-        Long previous = requests.get(player);
-        if (previous != null && now - previous < 500_000_000L) return true;
-        requests.put(player, now);
-        return false;
-    }
 
     public int mask() {
         return mask;

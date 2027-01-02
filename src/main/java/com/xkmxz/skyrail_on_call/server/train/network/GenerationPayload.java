@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.network;
 
 import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
 import com.xkmxz.skyrail_on_call.network.NetworkRegistry;
@@ -249,9 +250,10 @@ public final class GenerationPayload {
             NetworkGateway.reply(context, new State(request.token(), Result.DENIED));
             return;
         }
-        if ((request instanceof Patch && !player.connection.hasChannel(Saved.TYPE))
-            || (request instanceof Conditional query && (!player.connection.hasChannel(Weights.TYPE)
-                || query.saving() && !player.connection.hasChannel(Saved.TYPE)))) {
+        var session = TrainRuntime.session(player);
+        if ((request instanceof Patch && !session.supports(NetworkProtocol.GENERATION_SAVED))
+            || (request instanceof Conditional query && (!session.supports(NetworkProtocol.GENERATION_WEIGHTS)
+                || query.saving() && !session.supports(NetworkProtocol.GENERATION_SAVED)))) {
             NetworkGateway.reply(context, new State(request.token(), Result.FAILED));
             return;
         }

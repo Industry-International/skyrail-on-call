@@ -58,7 +58,12 @@ public final class NetworkRegistry {
         if (protocol.optional) registrar = registrar.optional();
         StreamCodec<RegistryFriendlyByteBuf, T> playCodec = StreamCodec.of(codec, codec);
         var measured = protocol.channel.measure(playCodec, protocol::classify);
-        if (protocol.channel.upload) registrar.playToServer(type, measured, handler);
-        else registrar.playToClient(type, measured, handler);
+        IPayloadHandler<T> activeHandler = (packet, context) -> {
+            var connection = context.connection();
+            if (connection.isConnected() && connection.getPacketListener() == context.listener())
+                handler.handle(packet, context);
+        };
+        if (protocol.channel.upload) registrar.playToServer(type, measured, activeHandler);
+        else registrar.playToClient(type, measured, activeHandler);
     }
 }

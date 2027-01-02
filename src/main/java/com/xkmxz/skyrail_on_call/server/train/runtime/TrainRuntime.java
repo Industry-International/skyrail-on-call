@@ -9,18 +9,22 @@ import com.xkmxz.skyrail_on_call.server.train.lifecycle.LifecycleComponents;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrackConnections;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
+import com.xkmxz.skyrail_on_call.network.NetworkSession;
 import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
 import com.xkmxz.skyrail_on_call.server.train.network.TrainSyncQueue;
 import com.xkmxz.skyrail_on_call.server.train.physics.PhysicsDrivingComponents;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
 import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
 import java.util.EnumSet;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.level.Level;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.event.entity.EntityMountEvent;
@@ -47,6 +51,7 @@ public final class TrainRuntime {
     private final EnumSet<TrainPhase> reported = EnumSet.noneOf(TrainPhase.class);
     private final LifecycleComponents lifecycle = new LifecycleComponents(events);
     private final JourneyComponents components = new JourneyComponents(events);
+    private final Map<ServerGamePacketListenerImpl, NetworkSession> sessions = new IdentityHashMap<>();
     private final NetworkTraffic traffic = new NetworkTraffic();
     private final TrainTimings timings = new TrainTimings();
     private final TrainIndex index = new TrainIndex();
@@ -59,7 +64,8 @@ public final class TrainRuntime {
         events.onFinishTick(context::clear);
         events.onShutdown(context::clear);
         events.onLogout(player -> context.invalidateRiders());
-        events.onLogout(timings.history()::logout);
+        events.onLogout(player -> sessions.remove(player.connection));
+        events.onShutdown(sessions::clear);
         if (physicsTick != null) {
             events.onLogout(player -> physicsLogout.accept(player, components.physics));
             events.onShutdown(() -> physicsShutdown.accept(components.physics));
@@ -112,6 +118,10 @@ public final class TrainRuntime {
 
     public static NetworkTraffic traffic() {
         return current.traffic;
+    }
+
+    public static NetworkSession session(ServerPlayer player) {
+        return current.sessions.computeIfAbsent(player.connection, NetworkSession::new);
     }
 
     public static TrainTimings timings() {

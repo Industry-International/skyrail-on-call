@@ -209,18 +209,19 @@ public final class TrafficPayload {
     }
 
     private static void reply(long token, @Nullable Long cursor, IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer player) || token == 0
-            || !player.connection.hasChannel(State.TYPE) || TrainRuntime.timings().history().shouldThrottle(player)) return;
+        if (!(context.player() instanceof ServerPlayer player) || token == 0) return;
+        var session = TrainRuntime.session(player);
+        if (!session.supports(NetworkProtocol.TRAFFIC_STATE) || session.throttleMonitor()) return;
         boolean allowed = player.hasPermissions(2);
         var traffic = TrainRuntime.traffic();
-        if (allowed && cursor != null && player.connection.hasChannel(Update.TYPE)) {
+        if (allowed && cursor != null && session.supports(NetworkProtocol.TRAFFIC_UPDATE)) {
             Frame current = traffic.latest();
             if (current != null) {
                 NetworkGateway.reply(context, Update.between(token, traffic.frame(cursor), current));
                 return;
             }
         }
-        boolean extended = player.connection.hasChannel(BroadcastState.TYPE);
+        boolean extended = session.supports(NetworkProtocol.TRAFFIC_BROADCAST_STATE);
         var state = new State(token, allowed, allowed ? traffic.snapshot(extended) : null);
         if (extended) NetworkGateway.reply(context, new BroadcastState(state));
         else NetworkGateway.reply(context, state);
