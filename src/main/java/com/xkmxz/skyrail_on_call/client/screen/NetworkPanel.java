@@ -49,8 +49,8 @@ final class NetworkPanel {
                 else down += data.bytes()[i];
                 largest = Math.max(largest, data.largest()[i]);
                 packets += data.packets()[i];
-                lines.add(Component.literal((channel.upload ? "↑ " : "↓ ") + channel.name()
-                    + "  " + data.packets()[i] + " ×  ·  " + bytes(data.bytes()[i])));
+                lines.add(Component.empty().append(channel.displayName())
+                    .append("  " + data.packets()[i] + " ×  ·  " + bytes(data.bytes()[i])));
                 lines.add(label("channel_peak", bytes(data.peaks()[i]), bytes(data.largest()[i])));
             }
             max = Math.max(max, largest);

@@ -9,6 +9,7 @@ import com.xkmxz.skyrail_on_call.server.menu.TrainSettingsPayload;
 import com.xkmxz.skyrail_on_call.server.train.capture.TrainCaptureCornerPayload;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainExpansionCornerPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.CruiseInputPayload;
+import com.xkmxz.skyrail_on_call.server.train.network.DiagnosticsPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.PhysicsDrivePayload;
@@ -40,6 +41,7 @@ public final class NetworkRegistry {
         GenerationPayload.register(registry);
         MonitorPayload.register(registry);
         TrafficPayload.register(registry);
+        DiagnosticsPayload.register(registry);
         TrainSettingsPayload.register(registry);
         TrainCapturePayload.register(registry);
         TrainEditorPayload.register(registry);

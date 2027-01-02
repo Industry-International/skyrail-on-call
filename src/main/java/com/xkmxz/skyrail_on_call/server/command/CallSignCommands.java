@@ -8,7 +8,6 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.config.Config;
-import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.BindingActions;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
@@ -119,14 +118,10 @@ public final class CallSignCommands {
         }
         source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.network_window",
             snapshot.broadcasts(), snapshot.recipients()), false);
-        var busiest = java.util.Arrays.stream(Channel.values())
-            .filter(channel -> snapshot.packets()[channel.ordinal()] > 0)
-            .sorted(Comparator.comparingLong((Channel channel) -> snapshot.bytes()[channel.ordinal()]).reversed())
-            .limit(5).toList();
-        for (var channel : busiest) {
+        for (var channel : snapshot.busiest()) {
             int i = channel.ordinal();
             source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.network_hot",
-                (channel.upload ? "↑ " : "↓ ") + channel.name(), snapshot.bytes()[i],
+                channel.displayName(), snapshot.bytes()[i],
                 snapshot.packets()[i], snapshot.peaks()[i], snapshot.largest()[i]), false);
         }
         return 1;

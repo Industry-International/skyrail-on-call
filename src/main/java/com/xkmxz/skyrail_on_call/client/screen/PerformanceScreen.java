@@ -7,6 +7,7 @@ import static com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Request;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Resume;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.State;
+import com.xkmxz.skyrail_on_call.server.train.network.DiagnosticsPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.TrafficPayload;
 import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Snapshot;
 import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.Sample;
@@ -51,6 +52,9 @@ public final class PerformanceScreen extends ConfigScreen {
     private boolean timedOut;
     private String networkMessage;
     private boolean network;
+    private boolean diagnostics;
+    private boolean supportsDiagnostics;
+    private DiagnosticsPanel diagnosticsPanel;
     private boolean supportsNetwork;
     private boolean supportsPoll;
     private long trafficCursor;
@@ -90,8 +94,23 @@ public final class PerformanceScreen extends ConfigScreen {
         }
     }
 
+    public static void receiveDiagnostics(DiagnosticsPayload.State packet) {
+        if (!(Minecraft.getInstance().screen instanceof PerformanceScreen screen)
+            || !screen.diagnostics || !screen.awaiting(packet.token())) return;
+        screen.pending = 0;
+        screen.timedOut = false;
+        var report = packet.report();
+        screen.diagnosticsPanel = report == null ? null : new DiagnosticsPanel(report);
+        if (report == null) {
+            screen.networkMessage = "denied";
+            screen.trafficSnapshot = null;
+            screen.trafficCursor = 0;
+        }
+        screen.nextRequest = report == null ? Long.MAX_VALUE : Util.getMillis() + 1000;
+    }
+
     public static void receiveUpdate(TrafficPayload.Update packet) {
-        if (!(Minecraft.getInstance().screen instanceof PerformanceScreen screen) || !screen.network
+        if (!(Minecraft.getInstance().screen instanceof PerformanceScreen screen) || !screen.network || screen.diagnostics
             || !screen.awaiting(packet.token())) return;
         if (packet.base() != 0 && (packet.base() != screen.trafficCursor || screen.trafficSnapshot == null)) {
             screen.trafficCursor = 0;
@@ -104,7 +123,7 @@ public final class PerformanceScreen extends ConfigScreen {
 
     public static void receiveTraffic(TrafficPayload.State packet) {
         var client = Minecraft.getInstance();
-        if (client.screen instanceof PerformanceScreen screen && screen.network
+        if (client.screen instanceof PerformanceScreen screen && screen.network && !screen.diagnostics
             && screen.awaiting(packet.token())) {
             screen.acceptTraffic(packet, 0);
         }
@@ -122,6 +141,17 @@ public final class PerformanceScreen extends ConfigScreen {
 
     private void toggleNetwork() {
         network = !network;
+        diagnostics = false;
+        resetView();
+    }
+
+    private void toggleDiagnostics() {
+        diagnostics = !diagnostics;
+        resetView();
+    }
+
+    private void resetView() {
+        diagnosticsPanel = null;
         panel = null;
         networkMessage = "network_wait";
         pending = 0;
@@ -180,7 +210,9 @@ public final class PerformanceScreen extends ConfigScreen {
         timedOut = pending != 0;
         pending = session.nextToken();
         nextRequest = now + 6000;
-        if (network) {
+        if (diagnostics) {
+            ClientNetwork.send(new DiagnosticsPayload.Request(pending));
+        } else if (network) {
             if (supportsPoll) ClientNetwork.send(new TrafficPayload.Poll(pending, trafficCursor));
             else ClientNetwork.send(new TrafficPayload.Request(pending));
         } else if (cached != null && supportsResume) {
@@ -213,11 +245,14 @@ public final class PerformanceScreen extends ConfigScreen {
         columns = null;
         supportsResume = session != null && session.resumeHistory();
         supportsNetwork = session != null && session.trafficOverview();
+        supportsDiagnostics = session != null && session.diagnostics();
         supportsPoll = session != null && session.trafficPoll();
         if (selected == TOTAL && supportsNetwork) {
             control(426, 8, 138, 40, label(network ? "overview" : "network"), this::toggleNetwork);
         }
         if (network) {
+            if (supportsDiagnostics)
+                control(570, 8, 170, 40, label(diagnostics ? "network" : "diagnostics"), this::toggleDiagnostics);
             control(756, 8, 88, 40, label("back"), this::onClose);
             return;
         }
@@ -266,7 +301,8 @@ public final class PerformanceScreen extends ConfigScreen {
 
     @Override
     public void onClose() {
-        if (network) toggleNetwork();
+        if (diagnostics) toggleDiagnostics();
+        else if (network) toggleNetwork();
         else if (selected != TOTAL) select(TOTAL);
         else if (minecraft != null) minecraft.setScreen(parent);
     }
@@ -317,14 +353,17 @@ public final class PerformanceScreen extends ConfigScreen {
         boolean home = network || overview();
         g.fill(0, 0, 860, 520, 0xff181e23);
         g.fill(0, 0, 860, home ? 58 : 64, 0xff303a40);
-        drawText(g, font, network ? label("network") : title, 24, home ? 16 : 19, 392, AMBER, 2.3f, true);
+        drawText(g, font, network ? label(diagnostics ? "diagnostics" : "network") : title, 24, home ? 16 : 19, 392, AMBER, 2.3f, true);
         if (selected == TOTAL && supportsNetwork) {
             caption(g, label(network ? "overview" : "network"), 440, 20, 120, TEAL);
         }
         caption(g, label("back"), 780, home ? 20 : 23, 64, TEXT);
         if (network) {
-            caption(g, label("window"), 590, 20, 142, TEXT);
-            if (panel == null) caption(g, label(timedOut ? "timeout" : networkMessage), 250, 248, 540, MUTED);
+            String target = diagnostics ? "network" : "diagnostics";
+            caption(g, label(supportsDiagnostics ? target : "window"), 590, 20, 142, supportsDiagnostics ? TEAL : TEXT);
+            if (diagnostics && diagnosticsPanel != null)
+                networkTooltip = diagnosticsPanel.draw(g, font, (mouseX - X) * 2, (mouseY - Y) * 2, timedOut);
+            else if (panel == null) caption(g, label(timedOut ? "timeout" : networkMessage), 250, 248, 540, MUTED);
             else networkTooltip = panel.draw(g, font, (mouseX - X) * 2, (mouseY - Y) * 2, timedOut);
             g.pose().popPose();
             return;

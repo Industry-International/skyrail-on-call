@@ -32,6 +32,10 @@ public class NetworkSession {
         return supports(NetworkProtocol.TRAFFIC_REQUEST) && supports(NetworkProtocol.TRAFFIC_STATE);
     }
 
+    public boolean diagnostics() {
+        return supports(NetworkProtocol.DIAGNOSTICS_REQUEST) && supports(NetworkProtocol.DIAGNOSTICS_STATE);
+    }
+
     public boolean trafficPoll() {
         return supports(NetworkProtocol.TRAFFIC_POLL) && supports(NetworkProtocol.TRAFFIC_UPDATE);
     }

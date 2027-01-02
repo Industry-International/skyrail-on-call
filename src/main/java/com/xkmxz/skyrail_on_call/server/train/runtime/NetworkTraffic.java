@@ -6,7 +6,11 @@ import com.simibubi.create.content.trains.entity.AddTrainPacket;
 import com.simibubi.create.content.trains.entity.RemoveTrainPacket;
 import io.netty.buffer.ByteBuf;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import net.minecraft.network.chat.Component;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -40,6 +44,12 @@ public final class NetworkTraffic {
             this.upload = upload;
         }
 
+        public Component displayName() {
+            return Component.literal(upload ? "↑ " : "↓ ")
+                .append(Component.translatable("skyrail_on_call.monitor.channel." + name().toLowerCase(Locale.ROOT)))
+                .append(" · " + name());
+        }
+
         public <B extends ByteBuf, T> StreamCodec<B, T> measure(StreamCodec<B, T> codec,
                                                               java.util.function.Function<T, Channel> classify) {
             if (upload) {
@@ -65,6 +75,13 @@ public final class NetworkTraffic {
 
     public record Snapshot(long[] up, long[] down, long[] bytes, long[] packets, int[] largest,
                            long[] peaks, long broadcasts, long recipients) {
+        public List<Channel> busiest() {
+            return Arrays.stream(CHANNELS)
+                .filter(channel -> channel.ordinal() < packets.length && packets[channel.ordinal()] > 0)
+                .sorted(Comparator.comparingLong((Channel channel) -> bytes[channel.ordinal()]).reversed())
+                .limit(5).toList();
+        }
+
         public Snapshot(long broadcasts, long recipients, int channels) {
             this(new long[WINDOW], new long[WINDOW], new long[channels], new long[channels],
                 new int[channels], new long[channels], broadcasts, recipients);

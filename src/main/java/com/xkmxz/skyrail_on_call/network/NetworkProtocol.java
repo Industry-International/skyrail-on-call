@@ -35,6 +35,8 @@ public enum NetworkProtocol {
     MONITOR_RESUME("monitor_resume", "1", true, Channel.HISTORY_INITIAL),
     MONITOR_COMBINED("monitor_combined", "1", true, Channel.HISTORY_STATE),
     MONITOR_RESUMED("monitor_resumed", "1", true, Channel.HISTORY_STATE),
+    DIAGNOSTICS_REQUEST("diagnostics_request", "1", true, Channel.TRAFFIC_REQUEST),
+    DIAGNOSTICS_STATE("diagnostics_state", "1", true, Channel.TRAFFIC_STATE),
     TRAFFIC_STATE("traffic_state", "1", true, Channel.TRAFFIC_STATE),
     TRAFFIC_BROADCAST_STATE("traffic_broadcast_state", "1", true, Channel.TRAFFIC_STATE),
     TRAFFIC_UPDATE("traffic_update", "1", true, Channel.TRAFFIC_STATE),
