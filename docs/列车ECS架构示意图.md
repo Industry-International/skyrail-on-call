@@ -10,51 +10,25 @@ flowchart TB
         Tick["NeoForge 服务端事件<br/>启动、Pre、Post、停止"]
         Train["Create Train · UUID + 实例<br/>车厢、轨道、导航目标、速度<br/>认领信息、生成标记、JourneyState"]
         Hooks["Create Mixins<br/>注册变更、驾驶、移动、碰撞"]
-        Train -->|原生更新| Hooks
+        Wheel["Create TravellingPoint.travel<br/>实际轮对位移"]
     end
-
-    Tick --> Runtime["TrainRuntime<br/>调度系统、释放旧实例、记录耗时"]
-    Hooks -->|注册、移动、信号与身份变化| Runtime
-    Train -.->|身份、任务与在轨状态| Query["TrainIdentity · TrainActivity<br/>TrainProtection"]
-    Runtime -->|刷新与复核| Index["TrainIndex<br/>UUID、车主、站点、维度、信号候选"]
-    Runtime -.->|本刻共享数据| Context["TrainTickContext<br/>时间与乘客信息"]
-
     subgraph business["行程、导航与驾驶系统"]
-        Life["TemporaryTrains"] -->|推进行程| Journey["CallJourney"]
-        Cab["DriverCruise"] -->|驾驶台巡航| Journey
+        Life["TemporaryTrains"]
+        Journey["CallJourney"]
+        Cab["DriverCruise"]
         Nav["NavigationTrips"]
         Stops["StationStops"]
     end
-    Runtime -->|刻末调度| business
-    Index -.->|候选列车| Life
-    Context -.->|行程与驾驶提示| business
-    Runtime -->|派车与生成准备| Dispatch["LifecycleComponents.dispatch<br/>CallDispatch 与生成准备任务"]
-    Dispatch -->|查找已有列车| Life
-    Runtime -->|可选回调| Physics["PhysicsDriving"]
-    Physics -.->|动力、制动与转向| Bogey["Simurail 转向架"]
-
     subgraph control["Create 列车的运动控制与安全系统"]
         Resolve["MotionResolver<br/>移动前检查与请求裁决"]
-        Resolve -->|检查控制权| Auth["MotionAuthority<br/>当前控制者与自动来源"]
-        Resolve -->|交通限速| Traffic["RailTraffic"]
-        Resolve -->|信号检查| Signal["SignalControl"]
-        Resolve -->|防撞预判| Safety["TrainSafety"]
-        Traffic -->|启动退让| Passing["PassingMove"]
-        Passing -->|停车与等待| Resolve
-        Traffic -.->|通行上限| Limits["MotionConstraints<br/>双向速度与位移上限"]
-        Signal -.->|红灯与安全距离| Limits
-        Safety -.->|车距与接触状态| Limits
-        Limits -.->|限幅依据| Resolve
+        Auth["MotionAuthority<br/>当前控制者与自动来源"]
+        Traffic["RailTraffic"]
+        Signal["SignalControl"]
+        Safety["TrainSafety"]
+        Passing["PassingMove"]
+        Limits["MotionConstraints<br/>双向速度与位移上限"]
+        SignalsEnd["SignalComponents.finishTick"]
     end
-    Hooks -->|玩家输入、移动前、轮对移动| Resolve
-    Hooks -->|实际碰撞| Safety
-    Query -.->|保护资格| Safety
-    Runtime -->|刻末清理与会车规划| Traffic
-    Journey -->|提交运动请求| Resolve
-    Nav -->|登记路线| Traffic
-    Nav -->|停车| Resolve
-    Resolve -.->|速度、目标速度、允许位移| Train
-
     subgraph components["JourneyComponents 持有的运行时组件"]
         DriveData["DrivingComponents<br/>会话、巡航与停站"]
         NavData["NavigationComponents<br/>Trip 与 CollectionRun"]
@@ -63,7 +37,45 @@ flowchart TB
         BodyData["BodyComponents · TrainBodyGrid<br/>SafetyComponents · 接触与警告"]
         MotionData["MotionComponents<br/>控制权与本刻约束"]
         PhysData["PhysicsDrivingComponents<br/>物理驾驶会话"]
+        MotionReport["上一完整刻运动报告<br/>MotionConstraints.Report"]
     end
+    Runtime["TrainRuntime<br/>调度系统、释放旧实例、记录耗时"]
+    Query["TrainIdentity · TrainActivity<br/>TrainProtection"]
+    Index["TrainIndex<br/>UUID、车主、站点、维度、信号候选"]
+    Context["TrainTickContext<br/>时间与乘客信息"]
+    Dispatch["LifecycleComponents.dispatch<br/>CallDispatch 与生成准备任务"]
+    Physics["PhysicsDriving"]
+    Bogey["Simurail 转向架"]
+    Changes["TrainChanges<br/>注册、移动及业务变更"]
+    Sync["TrainSyncQueue<br/>菜单失效与广播入口"]
+    Events["ComponentLifecycle<br/>开始、刻末、释放、退出与停服"]
+    Tracks["TrackConnections<br/>轨道连接复核"]
+    Timings["TrainTimings · PerformanceHistory"]
+    PhysSession["PhysicsSession<br/>动力、制动、转向与转速控制"]
+    Train -->|原生更新| Hooks
+    Tick --> Runtime
+    Train -.->|身份、任务与在轨状态| Query
+    Runtime -->|刷新与复核| Index
+    Runtime -.->|本刻共享数据| Context
+    Life -->|推进行程| Journey
+    Cab -->|驾驶台巡航| Journey
+    Index -.->|候选列车| Life
+    Runtime -->|派车与生成准备| Dispatch
+    Runtime -->|可选回调| Physics
+    Resolve -->|检查控制权| Auth
+    Resolve -->|交通限速| Traffic
+    Resolve -->|信号检查| Signal
+    Resolve -->|防撞预判| Safety
+    Traffic -->|启动退让| Passing
+    Passing -->|停车与等待| Resolve
+    Limits -.->|限幅依据| Resolve
+    Hooks -->|玩家输入、移动前、轮对移动| Resolve
+    Hooks -->|实际碰撞| Safety
+    Query -.->|保护资格| Safety
+    Runtime -->|刻末清理与会车规划| Traffic
+    Journey -->|提交运动请求| Resolve
+    Nav -->|登记路线| Traffic
+    Nav -->|停车| Resolve
     Cab -.->|更新巡航| DriveData
     Stops -.->|更新停站| DriveData
     Nav -.->|更新任务| NavData
@@ -75,18 +87,64 @@ flowchart TB
     MotionData -.->|本刻控制者| Auth
     MotionData -.->|按实例取约束| Limits
     Physics -.->|更新会话| PhysData
-
+    Hooks -->|注册、移动、信号与身份变化| Runtime
+    Runtime -->|转交注册、移动与业务变更| Changes
+    Changes -->|注册、位置与信号通知| Index
+    Changes -->|更新车体索引与保护资格| BodyData
+    Changes -->|交付可同步变更| Sync
+    Changes -->|注册实例变化使任务快照失效| NavData
+    Runtime -->|Pre、释放、FINISH、退出与停服| Events
+    Index -.->|离开注册表的旧实例| Events
+    Events -->|标记车体待复核及清理实例| BodyData
+    Events -->|刻末保存报告并清空约束| MotionData
+    Events -->|刻末刷新及释放或停服清理| Sync
+    Events -->|刻末或停服清空| Context
+    Events -->|释放列车资源或停服关闭| Dispatch
+    Events -->|清理旧实例的驾驶会话与巡航| DriveData
+    Events -->|撤销旧实例预留或停服清理| SignalData
+    Events -->|清理旧实例路线及让行| RoadData
+    Events -->|清理旧实例任务关联| NavData
+    Events -->|玩家退出与停服回调| Physics
+    Runtime -->|Post 处理轨道连接| Tracks
+    Runtime -->|推进临时车行程| Life
+    Runtime -->|推进导航与接客| Nav
+    Runtime -->|更新巡航与驾驶提示| Cab
+    Runtime -->|推进停站| Stops
+    Runtime -->|清理过期信号预留| SignalsEnd
+    SignalsEnd -->|通知信号变化| Runtime
+    SignalsEnd -.->|过期扫描与预留| SignalData
+    Runtime -.->|阶段耗时与刻末采样| Timings
+    Context -.->|时间与乘客候选| Life
+    Context -.->|乘客提示候选| Cab
+    Context -.->|当前游戏刻时间| Dispatch
+    Hooks -->|earlyTick 恢复预留| Signal
+    Hooks -->|传入裁剪后的位移| Wheel
+    Train -.->|原生速度和目标速度| Resolve
+    Resolve -.->|回写速度和目标速度| Train
+    Resolve -.->|返回允许位移| Hooks
+    Resolve -.->|合并双向约束| Limits
+    Traffic -->|经限速入口提交交通约束| Resolve
+    Signal -->|经裁决入口提交信号约束| Resolve
+    Safety -->|经裁决入口提交防撞与接触约束| Resolve
+    MotionData -.->|刻末约束和裁决结果| MotionReport
+    Nav -->|推进任务中的退让| Passing
+    Passing -.->|退让状态与原目标| NavData
+    Physics -->|调用 apply 或清理覆盖| PhysSession
+    PhysSession -.->|动力、制动、转向与转速覆盖| Bogey
+    Dispatch -->|通过 CallDispatch 查找已有列车| Life
+    NavData -.->|活动任务与接客运行| Nav
+    SignalData -.->|扫描与预留| Signal
     classDef trainEntity fill:#ffedd5,stroke:#c2410c,color:#7c2d12
-    classDef systemNode fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    classDef dataNode fill:#dcfce7,stroke:#15803d,color:#14532d
     class Train trainEntity
-    class Hooks,Runtime,Query,Life,Journey,Cab,Nav,Stops,Dispatch,Physics,Resolve,Auth,Traffic,Signal,Safety,Passing systemNode
-    class Index,Context,Limits,DriveData,NavData,RoadData,SignalData,BodyData,MotionData,PhysData dataNode
+    classDef systemNode fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    class Hooks,Runtime,Query,Life,Journey,Cab,Nav,Stops,Dispatch,Physics,Resolve,Auth,Traffic,Signal,Safety,Passing,Changes,Sync,Events,Tracks,Wheel,SignalsEnd systemNode
+    classDef dataNode fill:#dcfce7,stroke:#15803d,color:#14532d
+    class Index,Context,Limits,DriveData,NavData,RoadData,SignalData,BodyData,MotionData,PhysData,Timings,PhysSession,MotionReport dataNode
 ```
 
-以驾驶台巡航为例，沿 `DriverCruise → CallJourney → MotionResolver` 可以追踪速度请求。沿 `TrainSafety → MotionConstraints → MotionResolver` 可以找到同一辆车被限速的原因。实际碰撞由 `TrainMixin` 直接调用 `TrainSafety.intercept`，双方的接触记录会影响后续判断。
+以驾驶台巡航为例，沿 `DriverCruise → CallJourney → MotionResolver` 可以追踪速度请求。沿 `TrainSafety → MotionResolver → MotionConstraints` 可以找到同一辆车被限速的原因。实际碰撞由 `TrainMixin` 直接调用 `TrainSafety.intercept`，双方的接触记录会影响后续判断。
 
-[架构详解与验收步骤](列车ECS架构.md) · [自动调度与单线会车](自动调度与单线会车.md) · [返回文档导航](../README.md)
+[总图拆分与逐项索引](列车ECS总图拆分.md) · [架构详解与验收步骤](列车ECS架构.md) · [自动调度与单线会车](自动调度与单线会车.md) · [返回文档导航](../README.md)
 
 ## ECS 核心概念图
 
@@ -162,10 +220,10 @@ flowchart TD
     G --> H["临时车行程 → 派车与生成准备 → 导航任务"]
     H --> I["驾驶台巡航 → 信号清理 → 停站与驾驶提示"]
     I --> J["执行已注册的物理驾驶回调"]
-    J --> K["finally · 清空本刻运动状态与上下文，提交计时"]
+    J --> K["finally · FINISH 生命周期回调<br/>清空运动状态与上下文，处理广播及菜单失效，提交计时"]
 ```
 
-Create 阶段展示单辆车的关键钩子。刻末的巡航请求仍受移动前建立的约束限制。只有执行到 `finishMotion()`，本刻的控制权和限速才一起清空。
+Create 阶段展示单辆车的关键钩子。刻末的巡航请求仍受移动前建立的约束限制。`ComponentLifecycle` 在 `FINISH` 阶段调用 `MotionComponents` 的刻末清理，本刻的控制权和限速在此时一起清空。
 
 ## 谁能驾驶，列车能走多快
 
@@ -221,10 +279,10 @@ flowchart TD
     A["注册表移除或替换列车"] --> B["TrainIndex 暂存旧实例"]
     B --> C{"刻末 releaseRetired 复查<br/>该 UUID 仍指向旧实例？"}
     C -->|是| D["保留该实例的运行状态"]
-    C -->|否| E["TrainRuntime.detach"]
+    C -->|否| E["ComponentLifecycle.detach"]
     E --> F["LifecycleComponents.detach<br/>归还旧车票据"]
     F --> G["旧车有巡航时请求释放控制权"]
-    G --> H["JourneyComponents.detach<br/>清理驾驶、信号、防撞、运动、交通和导航关联"]
+    G --> H["各组件注册的 onDetach 回调<br/>清理驾驶、信号、防撞、运动、交通和导航关联"]
 ```
 
 同一 UUID 可以定位到新车，但旧任务还会核对绑定的对象。旧车消失后，界面可以暂时显示任务中断结果。关服时，运行时先关闭派车和生成资源，再关闭组件，服务端停止后重置运行时。
