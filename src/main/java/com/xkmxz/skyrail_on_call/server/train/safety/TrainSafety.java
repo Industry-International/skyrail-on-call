@@ -7,6 +7,7 @@ import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.xkmxz.skyrail_on_call.server.train.journey.ApproachRoute;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
+import com.xkmxz.skyrail_on_call.server.train.journey.ProbeTravel;
 import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
@@ -101,7 +102,9 @@ public final class TrainSafety {
             double end = Math.min(at + PROBE_STEP, !lookahead && follow != null ? movement : horizon);
             double step = end - at;
             if (unresolved != null) unresolved[0] = false;
-            double travelled = Math.abs(probe.travel(train.graph, direction * step, selector));
+            double travelled = Math.abs(ProbeTravel.move(probe, train.graph, direction * step, selector,
+                probe.ignoreEdgePoints(), probe.ignoreTurns(), probe.ignorePortals()));
+            if (!Double.isFinite(travelled)) return at;
             if (lookahead && unresolved != null && unresolved[0]) break;
             if (probe.edge == null || probe.edge.isInterDimensional() || probe.node1 == null
                 || probe.node1.getLocation().getDimension() != dimension) break;

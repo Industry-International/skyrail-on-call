@@ -252,6 +252,7 @@ public final class TrainRuntime {
             RailTraffic.cleanup(runtime.components.traffic);
             start = timings.record(Stage.TRAFFIC, start);
             runtime.advance(TrainPhase.TRAFFIC, TrainPhase.LIFECYCLE);
+            runtime.components.signals.beginSearchTick(com.xkmxz.skyrail_on_call.config.Config.Performance.SIGNAL_SEARCH.get());
             TemporaryTrains.tick(context);
             start = timings.record(Stage.LIFECYCLE, start);
             runtime.lifecycle.dispatch(context.gameTime());

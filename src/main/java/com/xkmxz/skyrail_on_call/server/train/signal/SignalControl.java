@@ -13,13 +13,13 @@ import com.simibubi.create.content.trains.signal.SignalBlock.SignalType;
 import com.simibubi.create.content.trains.signal.SignalBoundary;
 import com.simibubi.create.content.trains.signal.SignalEdgeGroup;
 import com.simibubi.create.content.trains.station.GlobalStation;
-import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.config.Config.Signal;
 import com.xkmxz.skyrail_on_call.mixin.create.NavigationAccess;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.component.SignalComponents;
 import com.xkmxz.skyrail_on_call.server.train.journey.ApproachRoute;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
+import com.xkmxz.skyrail_on_call.server.train.journey.ProbeTravel;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
@@ -32,7 +32,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -301,8 +300,8 @@ public final class SignalControl {
         private final List<Branch> junctions = new ArrayList<>();
         private final List<Branch> distantBranches = new ArrayList<>();
         private double firstJunction = Double.POSITIVE_INFINITY;
-        private record Span(TrackEdge end, double length) {}
-        private LinkedHashMap<TrackEdge, Span> corridor;
+        private static final int MAX_SEARCH_EDGES = 4096;
+        private ExitSearch exitSearch;
         private boolean reserveThroughExit;
         private TrackEdge recoveryEdge;
         private double recoveryPosition;
@@ -348,20 +347,11 @@ public final class SignalControl {
             reserve = train != null && Signal.RESERVE.enabled();
             var previous = components().signals.get(train);
             boolean recover = reserve && chain && (previous == null || previous.groups.isEmpty());
-            if (this.cruise) {
-                if (previous != null && previous.cruise && previous.graph == graph
-                    && previous.graphChecksum == graphChecksum && previous.revision == revision
-                    && previous.direction == direction) {
-                    corridor = previous.corridor;
-                } else {
-                    previous = null;
-                }
-                recoverCruiseEntry(previous);
-            } else if (recover) recoverEnteredChain();
+            if (this.cruise || recover) recoverEntry(sameRoute(previous) ? previous : null);
         }
 
         // 占用表重建后入口 UUID 可能为空。只接受车头后方最近、方向正确且能唯一确认的入口。
-        private void recoverCruiseEntry(Scan previous) {
+        private void recoverEntry(Scan previous) {
             if (train.occupiedSignalBlocks.isEmpty()) return;
             var front = CallJourney.front(train, direction);
             if (front.edge == null || front.edge.isInterDimensional()) return;
@@ -370,6 +360,7 @@ public final class SignalControl {
             var group = Create.RAILWAYS.signalEdgeGroups.get(current);
             if (group == null || group.fallbackGroup) return;
             var id = train.occupiedSignalBlocks.get(current);
+            if (!cruise && id == null) return;
             recoveryId = id;
             if (id != null) {
                 var signal = graph.getPoint(EdgePointType.SIGNAL, id);
@@ -399,7 +390,8 @@ public final class SignalControl {
             }
             if (!recovered.cross) return;
             entered = recovered;
-            insideChain = true;
+            chainStart = entered.signal.id;
+            insideChain = cruise;
             reserveThroughExit = true;
             blocked = entered.signal.id;
             side = entered.side;
@@ -434,10 +426,14 @@ public final class SignalControl {
 
         private Reservation findEntry(EntrySearch work, UUID id) {
             var group = work.group;
-            int budget = Performance.SIGNAL_SEARCH.get();
+
             uncertainEntry = work.uncertain;
             while (!work.queue.isEmpty()) {
-                if (budget-- == 0) {
+                if (work.visited.size() > MAX_SEARCH_EDGES) {
+                    uncertainEntry = true;
+                    return null;
+                }
+                if (!components().signals.takeEdge(train)) {
                     work.uncertain = uncertainEntry;
                     search = work;
                     uncertainEntry = true;
@@ -490,6 +486,7 @@ public final class SignalControl {
         @Nullable
         public Map.Entry<TrackNode, TrackEdge> select(TravellingPoint point, boolean preview, double distance,
                 Pair<Boolean, List<Map.Entry<TrackNode, TrackEdge>>> options) {
+            if (search != null) return null;
             if (!approach.exits().isEmpty()) return approach.select(point.node2, options.getSecond());
             if (!cruise || !preview && (!pending() || atDestination)) return null;
             var chosen = point.steer(TravellingPoint.SteerDirection.NONE, UP).apply(graph, options);
@@ -507,49 +504,6 @@ public final class SignalControl {
             return chosen;
         }
 
-        private void recoverEnteredChain() {
-            if (train.occupiedSignalBlocks.isEmpty()) return;
-            var front = CallJourney.front(train, direction);
-            if (front.edge == null) return;
-            TrackEdge edge = direction > 0 ? front.edge
-                : graph.getConnection(Couple.create(front.node2, front.node1));
-            if (edge == null || edge.isInterDimensional()) return;
-            double start = edge == front.edge ? front.position : edge.getLength() - front.position;
-            double travelled = 0;
-            var visited = new HashSet<TrackEdge>();
-            while (!edge.isInterDimensional() && visited.add(edge) && travelled < 16384) {
-                var points = edge.getEdgeData().getPoints();
-                for (int i = points.size() - 1; i >= 0; i--) {
-                    var point = points.get(i);
-                    if (!(point instanceof SignalBoundary signal)) continue;
-                    double at = point.getLocationOn(edge);
-                    if (at > start) continue;
-                    boolean side = signal.isPrimary(edge.node2);
-                    UUID groupId = signal.groups.get(side);
-                    // 信号区段尚未分配时，Create 的组 ID 可以为空。
-                    //noinspection ConstantValue
-                    if (signal.types.get(side) != SignalType.CROSS_SIGNAL || groupId == null
-                        || !signal.id.equals(train.occupiedSignalBlocks.get(groupId))) continue;
-                    var group = Create.RAILWAYS.signalEdgeGroups.get(groupId);
-                    if (group == null || !valid(new Reservation(group, signal, side, true, 0))) continue;
-                    entered = new Reservation(group, signal, side, true, 0);
-                    blocked = signal.id;
-                    this.side = side;
-                    chainStart = signal.id;
-                    chainEntry = 0;
-                    return;
-                }
-                travelled += start;
-                var current = edge;
-                var previous = graph.getConnectionsFrom(current.node1).values().stream()
-                    .filter(candidate -> candidate.node2 != current.node2 && current.canTravelTo(candidate))
-                    .toList();
-                if (previous.size() != 1) return;
-                edge = previous.getFirst();
-                start = edge.getLength();
-            }
-        }
-
         public String obstructionDetail() {
             if (obstacle == null) return "passage=" + passage + " unknownJunction=" + unknownJunction();
             return "signal=" + obstacle.id + " " + describeSection(obstacle.groups.get(obstacleSide))
@@ -558,6 +512,10 @@ public final class SignalControl {
 
         public Passage passage() {
             return passage;
+        }
+
+        public boolean recoveringEntry() {
+            return search != null;
         }
 
         public boolean pending() {
@@ -616,85 +574,150 @@ public final class SignalControl {
             chainEntry = Double.POSITIVE_INFINITY;
         }
 
-        // 巡航沿实车的默认转向查找出口，不能用旁路的绿灯放行。
-        public void findExit(ServerLevel level, TravellingPoint scout, double remaining, StationStops stops, double travelled) {
-            var previous = components().signals.get(train);
-            if (!cruise && previous != null && previous != this && chainStart != null
-                && chainStart.equals(previous.chainStart) && previous.validReservations()
-                && previous.groups.stream().anyMatch(Reservation::cross)) {
-                var known = new HashSet<UUID>();
-                for (var reservation : groups) known.add(reservation.signal.id);
-                int first = 0;
-                while (first < previous.groups.size()
-                    && !chainStart.equals(previous.groups.get(first).signal.id)) first++;
-                if (first == previous.groups.size()) return;
-                int end = first;
-                do {
-                    end++;
-                } while (end < previous.groups.size() && previous.groups.get(end - 1).cross);
-                for (var reservation : previous.groups.subList(first, end)) {
-                    if (known.add(reservation.signal.id)) {
-                        groups.add(new Reservation(reservation.group, reservation.signal, reservation.side,
-                            reservation.cross, chainEntry));
-                    }
-                }
-                confirmDestination();
-                return;
-            }
-            var edge = direction > 0 ? scout.edge : graph.getConnectionsFrom(scout.node2).get(scout.node1);
-            if (edge == null) return;
-            double start = direction > 0 ? scout.position : edge.getLength() - scout.position;
-            var visited = new HashSet<TrackEdge>();
-            while (edge != null && !edge.isInterDimensional() && visited.add(edge)) {
-                for (var point : edge.getEdgeData().getPoints()) {
-                    double offset = point.getLocationOn(edge) - start;
-                    if (offset < 0) continue;
-                    if (offset > remaining) break;
-                    if (point instanceof GlobalStation station && stops != null && stops.willStop()
-                        && !station.assembling && station.canApproachFrom(edge.node2)
-                        && (direction > 0 || !StationBindings.get(level).bound(station))
-                        && stops.accepts(edge.getPosition(graph, point.getLocationOn(edge) / edge.getLength()))) {
-                        confirmDestination();
-                        return;
-                    }
-                    if (point instanceof SignalBoundary signal && (check(signal, edge.node2, travelled + offset) || !pending())) return;
-                }
-                travelled += edge.getLength() - start;
-                remaining -= edge.getLength() - start;
-                if (remaining <= 0) {
-                    confirmDestination();
-                    return;
-                }
-                start = 0;
-                edge = nextEdge(edge, true);
-                if (cruise && edge != null && Double.isInfinite(remaining)) {
-                    var span = straightSpan(edge);
-                    travelled += span.length;
-                    edge = span.end;
-                }
+        private boolean sameRoute(Scan previous) {
+            return previous != null && previous.graph == graph && previous.graphChecksum == graphChecksum
+                && previous.revision == revision && previous.direction == direction && previous.cruise == cruise
+                && previous.freeCruise == freeCruise && previous.chain == chain && previous.reserve == reserve
+                && previous.approach.equals(approach);
+        }
+
+        private record Waypoint(TrackEdge edge, double start, double distance) {}
+
+        // 仅保存拓扑和轨道点位置。每刻重新检查已走过的信号，禁止沿用旧的放行结果。
+        private static final class ExitSearch {
+            final Waypoint origin;
+            final double range;
+            final Set<TrackEdge> visited = new HashSet<>();
+            final List<Waypoint> points = new ArrayList<>();
+            final List<Branch> branches = new ArrayList<>();
+            Waypoint cursor;
+            String failure;
+            boolean reachedDestination;
+            boolean deferred;
+            boolean terminalPoint;
+
+            ExitSearch(Waypoint origin, double range) {
+                this.origin = origin;
+                this.range = range;
+                cursor = origin;
             }
         }
 
-        // 仅跳过没有轨道点的直通段。道岔、信号、站台仍逐刻检查，轨道图修改后缓存失效。
-        private Span straightSpan(TrackEdge start) {
-            if (corridor == null) corridor = new LinkedHashMap<>(64, 0.75f, true);
-            var cached = corridor.get(start);
-            if (cached != null) return cached;
-            var edge = start;
-            double length = 0;
-            // 分段缓存使环线仍由外层 visited 终止，并限制单条缓存的重建开销。
-            for (int i = 0; i < 128 && !edge.isInterDimensional() && !edge.getEdgeData().hasPoints(); i++) {
-                var connections = graph.getConnectionsFrom(edge.node2);
-                if (connections.size() != 2 || !connections.containsKey(edge.node1)) break;
-                var next = nextEdge(edge, false);
-                if (next == null) break;
-                length += edge.getLength();
-                edge = next;
+        private boolean checkPoints(ServerLevel level, Waypoint step, StationStops stops, double range) {
+            var edge = step.edge;
+            for (var point : edge.getEdgeData().getPoints()) {
+                double offset = point.getLocationOn(edge) - step.start;
+                if (offset < 0) continue;
+                if (offset > range) break;
+                if (point instanceof GlobalStation station && stops != null && stops.willStop()
+                    && !station.assembling && station.canApproachFrom(edge.node2)
+                    && (direction > 0 || !StationBindings.get(level).bound(station))
+                    && stops.accepts(edge.getPosition(graph, point.getLocationOn(edge) / edge.getLength()))) {
+                    confirmDestination();
+                    return true;
+                }
+                if (point instanceof SignalBoundary signal && (check(signal, edge.node2, step.distance + offset) || !pending()))
+                    return true;
             }
-            var span = new Span(edge, length);
-            if (corridor.size() >= 4096) corridor.pollFirstEntry();
-            corridor.put(start, span);
-            return span;
+            return false;
+        }
+
+        private void noExit(ExitSearch work, String reason) {
+            if (work.failure == null) {
+                work.failure = reason;
+                TrainRuntime.debug().record("链式信号", "train=" + train.id + " graph=" + graph.id
+                    + " entry=" + chainStart + " reason=" + reason + " edges=" + work.visited.size());
+            }
+            passage = Passage.INVALID;
+        }
+
+        public void findExit(ServerLevel level, TravellingPoint scout, double remaining, StationStops stops, double travelled) {
+            var previous = components().signals.get(train);
+            var edge = direction > 0 ? scout.edge : graph.getConnectionsFrom(scout.node2).get(scout.node1);
+            if (edge == null) return;
+            double start = direction > 0 ? scout.position : edge.getLength() - scout.position;
+            var origin = new Waypoint(edge, start, travelled);
+            var work = sameRoute(previous) && Objects.equals(previous.chainStart, chainStart) ? previous.exitSearch : null;
+            if (work == null || !work.origin.equals(origin) || work.range != remaining) {
+                work = new ExitSearch(origin, remaining);
+            }
+            exitSearch = work;
+            distantBranches.addAll(work.branches);
+            for (var step : work.points) {
+                if (checkPoints(level, step, stops, remaining - (step.distance - travelled))) return;
+            }
+            if (work.terminalPoint) {
+                // 本刻原出口已变成连锁入口，或原停靠站被跳过，从该边之后继续。
+                work.terminalPoint = false;
+                var terminal = work.cursor;
+                double delta = terminal.edge.getLength() - terminal.start;
+                if (remaining - (terminal.distance - travelled) <= delta) {
+                    work.reachedDestination = true;
+                } else {
+                    int before = distantBranches.size();
+                    var next = nextEdge(terminal.edge, true);
+                    if (next == null) {
+                        noExit(work, "CHAIN_NO_EXIT");
+                        return;
+                    }
+                    if (distantBranches.size() > before) work.branches.add(distantBranches.getLast());
+                    work.cursor = new Waypoint(next, 0, terminal.distance + delta);
+                }
+            }
+            if (work.reachedDestination) {
+                confirmDestination();
+                return;
+            }
+            if (work.failure != null) {
+                passage = Passage.INVALID;
+                return;
+            }
+            while (components().signals.takeEdge(train)) {
+                var step = work.cursor;
+                edge = step.edge;
+                if (work.visited.size() >= MAX_SEARCH_EDGES) {
+                    noExit(work, "CHAIN_LIMIT");
+                    return;
+                }
+                if (!work.visited.add(edge)) {
+                    noExit(work, "CHAIN_LOOP");
+                    return;
+                }
+                double length = edge.getLength();
+                double delta = length - step.start;
+                if (edge.isInterDimensional() || !(length > 0) || !Double.isFinite(delta) || delta < 0
+                    || delta > 0 && step.distance + delta <= step.distance) {
+                    noExit(work, "INVALID_EDGE");
+                    return;
+                }
+                double range = remaining - (step.distance - travelled);
+                if (edge.getEdgeData().hasPoints()) {
+                    work.points.add(step);
+                    if (checkPoints(level, step, stops, range)) {
+                        work.terminalPoint = true;
+                        return;
+                    }
+                }
+                if (range <= delta) {
+                    work.reachedDestination = true;
+                    confirmDestination();
+                    return;
+                }
+                int before = distantBranches.size();
+                var next = nextEdge(edge, true);
+                if (next == null) {
+                    noExit(work, "CHAIN_NO_EXIT");
+                    return;
+                }
+                if (distantBranches.size() > before) work.branches.add(distantBranches.getLast());
+                work.cursor = new Waypoint(next, 0, step.distance + delta);
+            }
+            // 预算耗尽时保留 pending，车头只能靠近尚未确认的入口。
+            if (!work.deferred && train.speed == 0) {
+                work.deferred = true;
+                TrainRuntime.debug().record("链式信号", "train=" + train.id + " graph=" + graph.id
+                    + " entry=" + chainStart + " reason=CHAIN_SEARCH_PENDING edges=" + work.visited.size());
+            }
         }
 
         private TrackEdge nextEdge(TrackEdge edge, boolean record) {
@@ -813,11 +836,10 @@ public final class SignalControl {
                 keep++;
             }
             if (keep < groups.size()) groups.subList(keep, groups.size()).clear();
-            if (!cruise && previous != null && !previous.groups.isEmpty() && reserve && chain && previous.direction == direction
-                && previous.graph == graph && previous.validReservations()) {
+            if (!cruise && sameRoute(previous) && !previous.groups.isEmpty() && reserve && chain && previous.validReservations()) {
                 retainChain(previous);
             }
-            if (!groups.isEmpty() || stoppedAtSignal || freeCruise) {
+            if (!groups.isEmpty() || stoppedAtSignal || freeCruise || exitSearch != null || search != null || recovered != null) {
                 components().signals.register(train, this);
                 publish();
             }
@@ -857,7 +879,7 @@ public final class SignalControl {
             double start = direction > 0 ? front.position : edge.getLength() - front.position;
             var visited = new HashSet<TrackEdge>();
             int index = 0;
-            while (edge != null && !edge.isInterDimensional() && visited.add(edge)) {
+            while (edge != null && !edge.isInterDimensional() && visited.size() < MAX_SEARCH_EDGES && visited.add(edge)) {
                 for (var point : edge.getEdgeData().getPoints()) {
                     if (!(point instanceof SignalBoundary signal) || point.getLocationOn(edge) <= start) continue;
                     var expected = groups.get(index);
@@ -877,7 +899,7 @@ public final class SignalControl {
             // 本刻实际经过的信号和分支必须都在已确认的进路上，包括关闭预留时。
             boolean[] clear = {true};
             boolean[] crossed = {false};
-            scout.travel(graph, distance, (track, options) -> {
+            ProbeTravel.move(scout, graph, distance, (track, options) -> {
                 var selected = forward ? select(scout, true, 0, options) : null;
                 if (selected != null) return selected;
                 clear[0] = false;

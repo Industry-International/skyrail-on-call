@@ -202,8 +202,10 @@ public final class RemoteTrackDestination extends GlobalStation {
                 if (entry.getSecond() != initialEdge && !reachedVia.containsKey(entry.getSecond())) return true;
                 var branches = new ArrayList<Couple<TrackNode>>();
                 var nodes = entry.getFirst();
+                var visited = new java.util.HashSet<TrackEdge>();
                 for (var current = entry.getSecond(); current != initialEdge; ) {
-                    if (current == null || current.isInterDimensional()) return false;
+                    if (current == null || current.isInterDimensional() || visited.size() >= 4096
+                        || !visited.add(current)) return false;
                     var step = reachedVia.get(current);
                     if (step == null) return false;
                     if (step.getFirst()) branches.addFirst(nodes);

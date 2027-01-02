@@ -31,7 +31,7 @@ public final class DebugReport {
         report.line("云轨应召 / Skyrail On Call   " + OffsetDateTime.now() + " server module=" + module + "   tick=" + server.getTickCount());
         if (module.equals("all") || module.equals("environment")) report.section("运行环境", () -> report.environment(server));
         if (module.equals("all") || module.equals("config")) report.section("配置与模板", report::settings);
-        if (module.equals("all") || module.equals("gui") || module.equals("dispatch") || module.equals("network"))
+        if (module.equals("all") || module.equals("gui") || module.equals("dispatch") || module.equals("signals") || module.equals("network"))
             report.section("事件时间线 / 最近 2048 条，UTC", () -> TrainRuntime.debug().snapshot(module).forEach(report::line));
         if (module.equals("all") || module.equals("dispatch")) report.section("叫车队列与生成", () -> TrainRuntime.lifecycle().describeDispatch(report::line));
         if (module.equals("all") || module.equals("stations")) report.section("站点绑定与轨道图", () -> report.stations(server));

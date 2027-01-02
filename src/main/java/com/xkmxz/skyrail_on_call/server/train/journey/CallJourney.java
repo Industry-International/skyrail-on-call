@@ -363,7 +363,9 @@ public final class CallJourney {
             MIN_LOOK_AHEAD, MAX_LOOK_AHEAD);
         var obstacles = TrainBodyGrid.bodies(train, level.dimension());
         var signals = new SignalControl.Scan(train, train.graph, direction, Double.isInfinite(remaining));
-        TrackAhead ahead = scanTrack(train, level, direction, lookAhead, remaining, obstacles, signals,
+        TrackAhead ahead = signals.recoveringEntry()
+            ? new TrackAhead(0, Double.POSITIVE_INFINITY, StopReason.SIGNAL, null)
+            : scanTrack(train, level, direction, lookAhead, remaining, obstacles, signals,
             stops != null && !StationStops.skips(train) ? stops : null);
         double available = Math.min(remaining, ahead.clearDistance());
         double station = Double.POSITIVE_INFINITY;
@@ -607,8 +609,12 @@ public final class CallJourney {
     private static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, @Nullable Train train,
                                       @Nullable TravellingPoint.IEdgePointListener stations, boolean signals,
                                       @Nullable SignalControl.Scan scan, double clear, ApproachRoute route) {
+        if (!Double.isFinite(distance) || !Double.isFinite(scout.position) || scout.edge == null
+            || !Double.isFinite(scout.edge.getLength()) || scout.edge.getLength() <= 0) return StopReason.NO_TRACK;
+        var startEdge = scout.edge;
+        double startPosition = scout.position;
         StopReason[] reason = {StopReason.NONE};
-        double travelled = scout.travel(graph, distance, (trackGraph, options) -> {
+        double travelled = ProbeTravel.move(scout, graph, distance, (trackGraph, options) -> {
             if (!route.exits().isEmpty() && reason[0] == StopReason.NONE) {
                 var exit = route.select(scout.node2, options.getSecond());
                 if (exit != null) return exit;
@@ -639,6 +645,9 @@ public final class CallJourney {
         if (reason[0] != StopReason.NONE) {
             return reason[0];
         }
+        if (!Double.isFinite(travelled) || !Double.isFinite(scout.position)
+            || Math.abs(distance) > EPSILON && startEdge == scout.edge && startPosition == scout.position)
+            return StopReason.NO_TRACK;
         return scout.blocked || Math.abs(travelled - distance) > EPSILON ? StopReason.TRACK_END : StopReason.NONE;
     }
 

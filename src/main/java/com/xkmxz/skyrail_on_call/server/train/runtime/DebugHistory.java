@@ -19,6 +19,7 @@ public final class DebugHistory {
 
     public List<String> snapshot(String module) {
         return events.stream().filter(event -> switch (module) {
+            case "signals" -> event.category.equals("链式信号") || event.category.equals("等灯超时");
             case "network" -> event.category.equals("菜单首包");
             case "gui" -> event.category.equals("菜单首包") || event.category.equals("叫车牌菜单");
             case "dispatch" -> !event.category.equals("菜单首包") && !event.category.equals("叫车牌菜单");
