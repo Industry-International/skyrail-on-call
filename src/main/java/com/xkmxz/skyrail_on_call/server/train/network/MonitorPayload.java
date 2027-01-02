@@ -117,13 +117,51 @@ public final class MonitorPayload {
                     means[i] = buf.readFloat();
                     peaks[i] = buf.readFloat();
                 }
-                samples.add(new Sample(time, trains, temporary, means, peaks));
+                samples.add(new Sample(time, trains, temporary, means, peaks, -1, -1));
             }
             return new State(token, world, now, seconds, mask, samples);
         }
 
         @Override
         public @Nonnull Type<State> type() {
+            return TYPE;
+        }
+    }
+
+    // 使用独立可选通道，旧连接仍按原有 State / Resumed 编码收发。
+    public record Combined(State state, boolean resumed) implements CustomPacketPayload {
+        private static final Type<Combined> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+            Skyrail_on_call.ID, "monitor_combined"));
+        public static final StreamCodec<FriendlyByteBuf, Combined> CODEC =
+            StreamCodec.ofMember(Combined::write, Combined::read);
+
+        private void write(FriendlyByteBuf buf) {
+            buf.writeBoolean(resumed);
+            State.CODEC.encode(buf, state);
+            for (var sample : state.samples()) {
+                buf.writeFloat(sample.up());
+                buf.writeFloat(sample.down());
+            }
+        }
+
+        private static Combined read(FriendlyByteBuf buf) {
+            boolean resumed = buf.readBoolean();
+            var state = State.CODEC.decode(buf);
+            var samples = new ArrayList<Sample>(state.samples().size());
+            for (var sample : state.samples()) {
+                float up = buf.readFloat();
+                float down = buf.readFloat();
+                if (!(up == -1 && down == -1) && !(Float.isFinite(up) && Float.isFinite(down) && up >= 0 && down >= 0))
+                    throw new IllegalArgumentException("Invalid monitor rates");
+                samples.add(new Sample(sample.time(), sample.trains(), sample.temporary(), sample.means(),
+                    sample.peaks(), up, down));
+            }
+            return new Combined(new State(state.token(), state.world(), state.now(), state.seconds(), state.mask(),
+                samples), resumed);
+        }
+
+        @Override
+        public @Nonnull Type<Combined> type() {
             return TYPE;
         }
     }
@@ -149,6 +187,9 @@ public final class MonitorPayload {
         var optional = registrar.optional();
         optional.playToServer(Resume.TYPE, Channel.HISTORY_INITIAL.measure(Resume.CODEC),
             (request, context) -> reply(context, request.token(), request.after(), request));
+        optional.playToClient(Combined.TYPE, Channel.HISTORY_STATE.measure(Combined.CODEC,
+            packet -> packet.state.samples().isEmpty() ? Channel.HISTORY_EMPTY : Channel.HISTORY_STATE),
+            (packet, context) -> receiver.accept(packet.state, packet.resumed));
         optional.playToClient(Resumed.TYPE, Channel.HISTORY_STATE.measure(Resumed.CODEC,
             packet -> packet.state.samples().isEmpty() ? Channel.HISTORY_EMPTY : Channel.HISTORY_STATE),
             (packet, context) -> receiver.accept(packet.state, true));
@@ -170,6 +211,7 @@ public final class MonitorPayload {
             && after > 0 && after <= resume.now() && resume.now() <= now && history.containsSample(after);
         if (after > now || resume != null && !matched) after = 0;
         var state = new State(token, world, now, history.seconds(), history.mask(), history.since(after));
-        context.reply(matched ? new Resumed(state) : state);
+        if (player.connection.hasChannel(Combined.TYPE)) context.reply(new Combined(state, matched));
+        else context.reply(matched ? new Resumed(state) : state);
     }
 }

@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.client.screen;
 
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.config.CacheDirectories;
+import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Combined;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.State;
 import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory;
 import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.Sample;
@@ -62,7 +63,10 @@ final class MonitorCache {
             if (Files.size(source) > 512_000) throw new IOException("Oversized monitor cache");
             var buf = new FriendlyByteBuf(Unpooled.wrappedBuffer(Files.readAllBytes(source)));
             try {
-                var cached = State.CODEC.decode(buf);
+                // 旧格式以 long 类型的 token 1 开头，新格式使用独立版本前缀。
+                boolean combined = buf.getUnsignedByte(0) == 2;
+                if (combined) buf.skipBytes(1);
+                var cached = combined ? Combined.CODEC.decode(buf).state() : State.CODEC.decode(buf);
                 if (buf.isReadable() || cached.token() != 1 || cached.seconds() <= 0 || cached.samples().isEmpty()
                     || (cached.mask() & (1 << PerformanceHistory.TOTAL)) == 0
                     || cached.mask() >>> PerformanceHistory.SERIES != 0) {
@@ -109,7 +113,8 @@ final class MonitorCache {
         pending = pending.thenRunAsync(() -> {
             var buf = new FriendlyByteBuf(Unpooled.buffer());
             try {
-                State.CODEC.encode(buf, snapshot);
+                buf.writeByte(2);
+                Combined.CODEC.encode(buf, new Combined(snapshot, false));
                 Files.createDirectories(file.getParent());
                 var temp = file.resolveSibling(file.getFileName() + ".tmp");
                 try (var stream = Files.newOutputStream(temp)) {

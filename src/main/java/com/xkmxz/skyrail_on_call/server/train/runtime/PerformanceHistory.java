@@ -12,7 +12,12 @@ public final class PerformanceHistory {
     public static final int TOTAL = Stage.values().length;
     public static final int SERIES = TOTAL + 1;
 
-    public record Sample(long time, int trains, int temporary, float[] means, float[] peaks) {}
+    public record Sample(long time, int trains, int temporary, float[] means, float[] peaks,
+                         float up, float down) {
+        public boolean hasTraffic() {
+            return up >= 0 && down >= 0;
+        }
+    }
 
     private final ArrayDeque<Sample> samples = new ArrayDeque<>();
     private final long[] sums = new long[SERIES];
@@ -90,7 +95,8 @@ public final class PerformanceHistory {
         var stats = index.statistics();
         long time = System.currentTimeMillis();
         if (!samples.isEmpty() && time <= samples.getLast().time()) samples.clear();
-        samples.addLast(new Sample(time, stats.trains(), stats.temporary(), mean, peak));
+        var rates = TrainRuntime.traffic().finishInterval(now - started);
+        samples.addLast(new Sample(time, stats.trains(), stats.temporary(), mean, peak, rates.up(), rates.down()));
         if (samples.size() > capacity) samples.removeFirst();
         reset(now);
     }
@@ -104,6 +110,7 @@ public final class PerformanceHistory {
             mask = enabled;
             seconds = interval;
             samples.clear();
+            TrainRuntime.traffic().finishInterval(0);
             reset(now);
         }
         while (samples.size() > capacity) samples.removeFirst();

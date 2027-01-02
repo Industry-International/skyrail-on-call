@@ -101,6 +101,23 @@ public final class NetworkTraffic {
     private final Frame[] frames = new Frame[WINDOW];
     private long cursor;
     private volatile boolean enabled;
+    private long intervalUp;
+    private long intervalDown;
+    private boolean completeInterval;
+
+    record Rates(float up, float down) {}
+
+    // 仅由 ECS 历史采样器结算，独立于网络详情页的滚动窗口。
+    synchronized Rates finishInterval(long elapsedNanos) {
+        double seconds = elapsedNanos / 1_000_000_000.0;
+        var rates = completeInterval && enabled && seconds > 0
+            ? new Rates((float) (intervalUp / seconds), (float) (intervalDown / seconds))
+            : new Rates(-1, -1);
+        intervalUp = 0;
+        intervalDown = 0;
+        completeInterval = enabled;
+        return rates;
+    }
 
     void track(CustomPacketPayload packet) {
         if (!enabled) return;
@@ -128,6 +145,9 @@ public final class NetworkTraffic {
         if (active == enabled) return;
         synchronized (this) {
             enabled = active;
+            completeInterval = false;
+            intervalUp = 0;
+            intervalDown = 0;
             if (!active) {
                 broadcasts.clear();
                 Arrays.fill(frames, null);
@@ -147,6 +167,8 @@ public final class NetworkTraffic {
         if (!enabled) return;
         Bucket bucket = current();
         int i = channel.ordinal();
+        if (channel.upload) intervalUp += size;
+        else intervalDown += size;
         bucket.bytes[i] += size;
         bucket.packets[i]++;
         bucket.largest[i] = Math.max(bucket.largest[i], size);

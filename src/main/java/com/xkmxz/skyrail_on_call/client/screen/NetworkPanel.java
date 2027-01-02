@@ -77,11 +77,11 @@ final class NetworkPanel {
         return label("net_summary", label(key), bytes(average), bytes(sorted[p95]), bytes(sorted[sorted.length - 1]));
     }
 
-    private static Component rate(String key, long value) {
+    static Component rate(String key, long value) {
         return Component.empty().append(label(key)).append("  " + bytes(value) + "/s");
     }
 
-    private static String bytes(long n) {
+    static String bytes(long n) {
         if (n < 1024) return n + " B";
         if (n < 1024 * 1024) return String.format(Locale.ROOT, "%.1f KiB", n / 1024.0);
         return String.format(Locale.ROOT, "%.1f MiB", n / 1048576.0);

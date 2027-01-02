@@ -26,6 +26,8 @@ import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class PerformanceScreen extends ConfigScreen {
+    private static final int UP = 0xff9eb6ff;
+    private static final int DOWN = 0xff70d4ff;
     private static final int TEAL = 0xff63dfc7;
     private static final int AMBER = 0xffffc467;
     private static final int TEXT = 0xfff4ebdc;
@@ -59,6 +61,9 @@ public final class PerformanceScreen extends ConfigScreen {
     private NetworkPanel panel;
     private List<Component> networkTooltip = List.of();
     private Sample[] columns;
+    private Sample[] uploads;
+    private Sample[] downloads;
+    private float trafficMax;
     private float chartMax;
     private int barWidth;
 
@@ -190,6 +195,10 @@ public final class PerformanceScreen extends ConfigScreen {
     private static final int Y = (FRAME_HEIGHT - 260) / 2;
     private Sample hovered;
 
+    private boolean combined() {
+        return overview() && samples.lastEntry().getValue().hasTraffic();
+    }
+
     private boolean overview() {
         return selected == TOTAL && !samples.isEmpty();
     }
@@ -288,9 +297,17 @@ public final class PerformanceScreen extends ConfigScreen {
         super.render(g, mouseX, mouseY, partialTick);
         if (!networkTooltip.isEmpty()) g.renderComponentTooltip(font, networkTooltip, mouseX, mouseY);
         if (hovered != null) {
-            g.renderComponentTooltip(font, List.of(Component.literal(clock(hovered.time())),
-                label("mean", number(hovered.means()[selected])), label("peak", number(hovered.peaks()[selected])),
-                label("trains", hovered.trains()), label("temporary", hovered.temporary())), mouseX, mouseY);
+            var lines = new java.util.ArrayList<Component>();
+            lines.add(Component.literal(clock(hovered.time())));
+            lines.add(label("mean", number(hovered.means()[selected])));
+            lines.add(label("peak", number(hovered.peaks()[selected])));
+            if (hovered.hasTraffic()) {
+                lines.add(NetworkPanel.rate("up", Math.round((double) hovered.up())));
+                lines.add(NetworkPanel.rate("down", Math.round((double) hovered.down())));
+            }
+            lines.add(label("trains", hovered.trains()));
+            lines.add(label("temporary", hovered.temporary()));
+            g.renderComponentTooltip(font, lines, mouseX, mouseY);
         }
     }
 
@@ -349,8 +366,15 @@ public final class PerformanceScreen extends ConfigScreen {
         }
         caption(g, label("total", number(latest.means()[TOTAL])), 28, 84, 186, TEAL);
         caption(g, label("maximum", number(latest.peaks()[TOTAL])), 234, 84, 186, AMBER);
-        caption(g, label("trains", latest.trains()), 440, 84, 186, TEXT);
-        caption(g, label("temporary", latest.temporary()), 646, 84, 186, TEXT);
+        if (combined()) {
+            caption(g, NetworkPanel.rate("up", Math.round((double) latest.up())), 440, 84, 186, UP);
+            caption(g, NetworkPanel.rate("down", Math.round((double) latest.down())), 646, 84, 186, DOWN);
+            caption(g, label("trains", latest.trains()), 440, 486, 186, TEXT);
+            caption(g, label("temporary", latest.temporary()), 646, 486, 186, TEXT);
+        } else {
+            caption(g, label("trains", latest.trains()), 440, 84, 186, TEXT);
+            caption(g, label("temporary", latest.temporary()), 646, 84, 186, TEXT);
+        }
         g.fill(20, 126, 840, 270, 0xff0f151a);
         float max = 0;
         for (int i = 0; i < TOTAL; i++) max = Math.max(max, latest.means()[i]);
@@ -363,7 +387,7 @@ public final class PerformanceScreen extends ConfigScreen {
             caption(g, label("value", number(latest.means()[i])), x + 159, y + 11, 104, TEAL);
             if (max > 0) g.fill(x, y + 39, x + Math.round(268 * latest.means()[i] / max), y + 42, TEAL);
         }
-        caption(g, timedOut ? label("timeout") : label("interval", live.seconds()), 20, 486, 820, MUTED);
+        caption(g, timedOut ? label("timeout") : label("interval", live.seconds()), 20, 486, combined() ? 405 : 820, MUTED);
     }
 
     private void detail(GuiGraphics g) {
@@ -378,15 +402,28 @@ public final class PerformanceScreen extends ConfigScreen {
     // 只在数据、窗口或选择变化后重算。多条记录落在同一像素时保留峰值最高的一条。
     private void prepareChart(int pixels, long start, long span) {
         columns = new Sample[pixels];
+        boolean joint = combined();
+        uploads = joint ? new Sample[pixels] : null;
+        downloads = joint ? new Sample[pixels] : null;
+        trafficMax = 1;
         chartMax = 1;
         double spacing = (double) pixels * live.seconds() * 1000 / span;
         int maxWidth = Math.max(1, pixels / 30);
         barWidth = Math.clamp((int) Math.round(spacing * 2 / 3), 1, maxWidth);
+        if (joint) barWidth = Math.max(2, barWidth);
+        int stride = joint ? 2 : 1;
         for (Sample sample : samples.subMap(start, true, live.now(), true).values()) {
             int column = (int) ((sample.time() - start) * (pixels - barWidth) / span);
+            column -= column % stride;
             float peak = sample.peaks()[selected];
             if (columns[column] == null || peak >= columns[column].peaks()[selected]) columns[column] = sample;
             chartMax = Math.max(chartMax, peak);
+            // 压缩时间轴时分别保留三个峰值，悬停读取命中柱对应的原始窗口。
+            if (joint && sample.hasTraffic()) {
+                if (uploads[column] == null || sample.up() >= uploads[column].up()) uploads[column] = sample;
+                if (downloads[column] == null || sample.down() >= downloads[column].down()) downloads[column] = sample;
+                trafficMax = Math.max(trafficMax, Math.max(sample.up(), sample.down()));
+            }
         }
     }
 
@@ -394,16 +431,23 @@ public final class PerformanceScreen extends ConfigScreen {
         boolean home = overview();
         int x = home ? 76 : 86;
         int y = home ? 138 : 206;
-        int bottom = home ? 246 : 418;
+        boolean joint = combined();
+        int bottom = joint ? 184 : home ? 246 : 418;
         int h = bottom - y;
         int ticks = home ? 1 : 4;
         long span = MINUTES[range] * 60_000L;
         long start = live.now() - span;
         // 当前矩阵已包含整页自适应缩放和画板缩放，再换算到窗口物理像素。
         double scale = g.pose().last().pose().m00() * Minecraft.getInstance().getWindow().getGuiScale();
-        int pixels = Math.max(1, (int) Math.round(CHART_DESIGN_WIDTH * scale));
+        int pixels = Math.max(2, (int) Math.round(CHART_DESIGN_WIDTH * scale));
         int rows = Math.max(1, (int) Math.round(h * scale));
         if (columns == null || columns.length != pixels) prepareChart(pixels, start, span);
+        if (joint) {
+            g.fill(x, 188, x + CHART_DESIGN_WIDTH, 189, 0xff344047);
+            drawText(g, font, Component.literal("µs"), 30, 154, 42, MUTED, 1.3f, false);
+            drawText(g, font, Component.literal(NetworkPanel.bytes(Math.round((double) trafficMax)) + "/s"),
+                23, 198, 50, MUTED, 1.3f, false);
+        }
         for (int i = 0; i <= ticks; i++) {
             int row = y + h * i / ticks;
             if (!home) g.fill(82, row, 812, row + 1, 0xff344047);
@@ -431,6 +475,29 @@ public final class PerformanceScreen extends ConfigScreen {
             }
         }
         g.pose().popPose();
+        if (joint) drawTraffic(g, x, pixels, mouseColumn, mouseY, scale);
         if (samples.lastKey() < start) caption(g, label("empty"), 330, y + h / 2, 440, MUTED);
+    }
+
+    private void drawTraffic(GuiGraphics g, int x, int pixels, double mouseColumn, int mouseY, double scale) {
+        int height = Math.max(1, (int) Math.round(52 * scale));
+        double nearest = Math.max(5 * scale, barWidth / 2.0);
+        int half = Math.max(1, barWidth / 2);
+        g.pose().pushPose();
+        g.pose().translate(x, 246, 0);
+        g.pose().scale((float) CHART_DESIGN_WIDTH / pixels, 52f / height, 1);
+        for (int i = 0; i < downloads.length; i++) {
+            if (downloads[i] == null) continue;
+            float down = downloads[i].down();
+            float up = uploads[i].up();
+            if (down > 0) g.fill(i, -Math.max(1, Math.round(height * down / trafficMax)), i + half, 0, DOWN);
+            if (up > 0) g.fill(i + half, -Math.max(1, Math.round(height * up / trafficMax)), i + barWidth, 0, UP);
+            double distance = Math.abs(i + barWidth / 2.0 - mouseColumn);
+            if (mouseY >= 194 && mouseY <= 246 && distance <= nearest) {
+                nearest = distance;
+                hovered = mouseColumn < i + half ? downloads[i] : uploads[i];
+            }
+        }
+        g.pose().popPose();
     }
 }
