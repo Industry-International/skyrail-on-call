@@ -6,7 +6,6 @@ import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.EdgePointType;
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import com.xkmxz.skyrail_on_call.config.Config;
-import com.xkmxz.skyrail_on_call.config.ConfigHistory;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.network.NetworkDiagnostics;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
@@ -32,12 +31,7 @@ public final class DebugReport {
         report.line("云轨应召 / Skyrail On Call   " + OffsetDateTime.now() + " server module=" + module + "   tick=" + server.getTickCount());
         if (module.equals("all") || module.equals("environment")) report.section("运行环境", () -> report.environment(server));
         if (module.equals("all") || module.equals("config")) report.section("配置与模板", report::settings);
-        if (module.equals("audit")) report.section("配置审计 / 最近 30 条，UTC", () ->
-            ConfigHistory.recent().forEach(report::line));
-        if (module.equals("history")) report.section("配置备份 / 修改前，UTC", () -> {
-            report.line("revision=" + ConfigHistory.currentRevision());
-            ConfigHistory.list().forEach((id, time) -> report.line(time + " backup=" + id));
-        });
+        if (module.equals("audit") || module.equals("history")) return report.text.toString();
         boolean routes = module.equals("routes");
         boolean cache = module.equals("cache");
         if (cache || routes || module.equals("dispatch") || module.equals("all")) {

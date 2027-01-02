@@ -10,6 +10,9 @@ import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 import javax.annotation.Nonnull;
 import net.minecraft.network.FriendlyByteBuf;
@@ -111,31 +114,43 @@ public final class ConfigPayload {
     private static void handle(Request request, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player) || request.token == 0
             || !player.connection.hasChannel(State.TYPE)) return;
-        State response;
+        boolean writing = !request.changes.isEmpty();
+        boolean limited = TrainRuntime.session(player).throttleConfig(writing);
+        var actor = ConfigHistory.Actor.player(player, "REMOTE_GUI", request.module);
+        var server = player.server;
+        CompletableFuture<State> response;
         try {
-            boolean writing = !request.changes.isEmpty();
-            boolean limited = TrainRuntime.session(player).throttleConfig(writing);
             if (!player.hasPermissions(2) || !Config.remoteAdministration()) {
-                response = error(request, Result.DENIED);
+                response = CompletableFuture.completedFuture(error(request, Result.DENIED));
             } else if (limited) {
-                response = error(request, Result.BUSY);
+                response = CompletableFuture.completedFuture(error(request, Result.BUSY));
             } else {
                 response = switch (request.module) {
                     case "history", "audit" -> ServerConfig.history(player, request);
                     default -> ServerConfig.handle(player, request);
                 };
             }
-            if (writing && !limited && response.result != Result.SAVED) {
-                ConfigHistory.rejected(ConfigHistory.Actor.player(player, "REMOTE_GUI", request.module), response.result.name());
-            }
-        } catch (Config.RollbackFailure failure) {
-            LogUtils.getLogger().error("Config rollback failed for {}", player.getUUID(), failure);
-            response = error(request, Result.ROLLBACK_FAILED);
         } catch (RuntimeException failure) {
-            LogUtils.getLogger().warn("Config request failed for {}", player.getUUID(), failure);
-            response = error(request, Result.FAILED);
+            response = CompletableFuture.failedFuture(failure);
         }
-        NetworkGateway.reply(context, response);
+        response.whenCompleteAsync((state, failure) -> {
+            State reply = failure == null ? state : error(request, failureResult(failure));
+            if (writing && !limited && reply.result != Result.SAVED && reply.result != Result.BUSY)
+                ConfigHistory.rejected(actor, reply.result.name());
+            if (server.getPlayerList().getPlayer(player.getUUID()) != player) return;
+            if (request.changes.isEmpty() && (request.module.equals("history") || request.module.equals("audit"))
+                && (!player.hasPermissions(4) || !Config.remoteAdministration())) reply = error(request, Result.DENIED);
+            NetworkGateway.reply(context, reply);
+        }, server);
+    }
+
+    public static Result failureResult(Throwable error) {
+        while (error instanceof CompletionException && error.getCause() != null) error = error.getCause();
+        if (error instanceof Config.Conflict) return Result.CONFLICT;
+        if (error instanceof Config.PermissionDenied) return Result.DENIED;
+        if (error instanceof RejectedExecutionException) return Result.BUSY;
+        LogUtils.getLogger().warn("Configuration request failed", error);
+        return error instanceof Config.RollbackFailure ? Result.ROLLBACK_FAILED : Result.FAILED;
     }
 
     private ConfigPayload() {}

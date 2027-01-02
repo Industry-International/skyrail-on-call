@@ -21,7 +21,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import javax.annotation.Nonnull;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -95,6 +97,7 @@ public final class ModConfigScreen extends ConfigScreen {
     private Config.StationMode stationMode = Config.StationMode.AUTO;
     private boolean blockSummonedTrainDisassembly;
     private Component feedback = Component.empty();
+    private boolean savingLocal;
 
     static ModConfigScreen cacheSettings(Screen parent) {
         var screen = new ModConfigScreen(parent);
@@ -702,21 +705,39 @@ public final class ModConfigScreen extends ConfigScreen {
         saveCommon(() -> Config.saveCompatibility(mode, block));
     }
 
-    void saveCommon(Runnable change) {
-        if (!editable()) return;
+    @Override
+    public boolean isPauseScreen() {
+        return !savingLocal;
+    }
+
+    void saveCommon(Supplier<CompletableFuture<Void>> change) {
+        if (!editable() || savingLocal) return;
+        savingLocal = true;
+        message(label("remote_saving"));
         //noinspection resource
         var minecraft = game();
         var server = minecraft.getSingleplayerServer();
         Runnable save = () -> {
             try {
-                change.run();
-                minecraft.execute(() -> message(label("saved")));
+                change.get().whenCompleteAsync((ignored, failure) -> localSaveFinished(failure), minecraft);
             } catch (RuntimeException error) {
-                minecraft.execute(() -> message(label("save_failed")));
+                minecraft.execute(() -> localSaveFinished(error));
             }
         };
         if (server != null) server.execute(save);
         else save.run();
+    }
+
+    private void localSaveFinished(Throwable failure) {
+        savingLocal = false;
+        var status = failure == null ? "saved" : switch (
+            com.xkmxz.skyrail_on_call.server.config.ConfigPayload.failureResult(failure)) {
+            case BUSY -> "admin.busy";
+            case CONFLICT -> "remote_conflict";
+            case ROLLBACK_FAILED -> "admin.rollback";
+            default -> "save_failed";
+        };
+        message(label(status));
     }
 
     private void run() {
@@ -830,22 +851,7 @@ public final class ModConfigScreen extends ConfigScreen {
             }
             var next = new Config.Settings(empty, max, maxPhysics, dwell, cooldown, cap, resource, count, generationDraft(),
                 Config.stationMode(), !Config.allowStandardStationDisassembly());
-            //noinspection resource
-            Minecraft minecraft = game();
-            var server = minecraft.getSingleplayerServer();
-            if (server != null) {
-                server.execute(() -> {
-                    try {
-                        Config.save(next);
-                        minecraft.execute(() -> message(label("saved")));
-                    } catch (RuntimeException error) {
-                        minecraft.execute(() -> message(label("save_failed")));
-                    }
-                });
-            } else {
-                Config.save(next);
-                message(label("saved"));
-            }
+            saveCommon(() -> Config.save(next));
         } catch (NumberFormatException error) {
             message(label("invalid_values"));
         } catch (RuntimeException error) {

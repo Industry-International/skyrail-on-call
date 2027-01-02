@@ -3,6 +3,8 @@ package com.xkmxz.skyrail_on_call.server.command;
 import com.mojang.logging.LogUtils;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.config.ConfigHistory;
+import com.xkmxz.skyrail_on_call.server.config.ConfigPayload;
 import com.xkmxz.skyrail_on_call.server.config.ServerConfig;
 import com.xkmxz.skyrail_on_call.server.config.ConfigPayload.Result;
 import net.minecraft.commands.arguments.UuidArgument;
@@ -42,23 +44,23 @@ final class DebugCommand {
     }
 
     private static int rollback(CommandSourceStack source, String backup, java.util.UUID version) {
-        try {
-            Result result = ServerConfig.restore(source, backup, version);
-            if (result == Result.SAVED) {
+        if (!admin(source)) return 0;
+        ServerConfig.restore(source, backup, version).whenCompleteAsync((result, error) -> {
+            Result outcome = error == null ? result : ConfigPayload.failureResult(error);
+            if (outcome == Result.SAVED) {
                 source.sendSuccess(() -> Component.translatable("skyrail_on_call.config_screen.history.saved"), true);
-                return 1;
+                return;
             }
-            source.sendFailure(Component.translatable("skyrail_on_call.config_screen." + switch (result) {
+            source.sendFailure(Component.translatable("skyrail_on_call.config_screen." + switch (outcome) {
                 case CONFLICT -> "remote_conflict";
                 case DENIED -> "history.denied";
+                case BUSY -> "admin.busy";
+                case FAILED -> "history.failed";
+                case ROLLBACK_FAILED -> "admin.rollback";
                 default -> "history.invalid";
             }));
-        } catch (RuntimeException error) {
-            LogUtils.getLogger().error("Configuration restore failed", error);
-            source.sendFailure(Component.translatable("skyrail_on_call.config_screen." +
-                (error instanceof Config.RollbackFailure ? "admin.rollback" : "history.failed")));
-        }
-        return 0;
+        }, source.getServer());
+        return 1;
     }
 
     private static int export(CommandSourceStack source, String module) {
@@ -68,8 +70,12 @@ final class DebugCommand {
         }
         var server = source.getServer();
         try {
+            boolean history = module.equals("history") || module.equals("audit");
             String report = DebugReport.capture(server, module);
-            CompletableFuture.supplyAsync(() -> DebugFiles.save("server", module, report), Util.ioPool()).whenComplete((file, error) -> {
+            var writing = history
+                ? ConfigHistory.submit(() -> DebugFiles.save("server", module, report + ConfigHistory.debugText(module)))
+                : CompletableFuture.supplyAsync(() -> DebugFiles.save("server", module, report), Util.ioPool());
+            writing.whenComplete((file, error) -> {
                 WRITING.set(false);
                 server.execute(() -> {
                     if (error != null) {

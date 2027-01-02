@@ -19,6 +19,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.fml.loading.FMLPaths;
 
@@ -26,6 +32,37 @@ import net.neoforged.fml.loading.FMLPaths;
 public final class ConfigHistory {
     private static final Gson JSON = new Gson();
     private static volatile UUID session = UUID.randomUUID();
+
+    private static final ThreadPoolExecutor IO = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(8), task -> {
+            var thread = new Thread(task, "Skyrail Config IO");
+            thread.setDaemon(true);
+            return thread;
+        });
+
+    static {
+        IO.allowCoreThreadTimeOut(true);
+    }
+
+    public static <T> CompletableFuture<T> submit(Supplier<T> work) {
+        var result = new CompletableFuture<T>();
+        try {
+            IO.execute(() -> {
+                try {
+                    result.complete(work.get());
+                } catch (Throwable error) {
+                    result.completeExceptionally(error);
+                }
+            });
+        } catch (RejectedExecutionException busy) {
+            result.completeExceptionally(busy);
+        }
+        return result;
+    }
+
+    static UUID session() {
+        return session;
+    }
 
     public static void beginSession() {
         session = UUID.randomUUID();
@@ -49,8 +86,7 @@ public final class ConfigHistory {
     }
 
     public static UUID currentRevision() {
-        return UUID.nameUUIDFromBytes((session + ":" + Config.version() + ":" + capture().revision())
-            .getBytes(StandardCharsets.UTF_8));
+        return Config.version("all").revision();
     }
 
     private record Backup(int format, String time, Actor actor, Snapshot snapshot) {}
@@ -65,10 +101,10 @@ public final class ConfigHistory {
     public static Snapshot capture() {
         var values = new TreeMap<String, String>();
         for (var field : Config.remoteFields()) {
-            Object value = field.get();
+            Object value = Config.configured(field);
             values.put(String.join(".", field.getPath()), value instanceof Enum<?> e ? e.name() : value.toString());
         }
-        return new Snapshot(values, Config.generation());
+        return new Snapshot(values, Config.configuredGeneration());
     }
 
     private static List<Path> backups() throws IOException {
@@ -131,8 +167,8 @@ public final class ConfigHistory {
         try {
             append(new Event(Instant.now().toString(), transaction.actor, "SAVED", transaction.backup,
                 transaction.before.revision(), after.revision(), changes));
-        } catch (IOException error) {
-            throw new UncheckedIOException(error);
+        } catch (IOException | RuntimeException error) {
+            LogUtils.getLogger().error("Could not record completed configuration save backup={}", transaction.backup, error);
         }
         try {
             var files = backups();
@@ -153,6 +189,16 @@ public final class ConfigHistory {
     }
 
     public static void rejected(Actor actor, String reason) {
+        submit(() -> {
+            recordRejected(actor, reason);
+            return null;
+        }).exceptionally(error -> {
+            LogUtils.getLogger().warn("Could not queue configuration audit result {} for {}", reason, actor);
+            return null;
+        });
+    }
+
+    static void recordRejected(Actor actor, String reason) {
         try {
             append(new Event(Instant.now().toString(), actor, reason, null, null, null, Map.of()));
         } catch (IOException | RuntimeException error) {
@@ -160,7 +206,7 @@ public final class ConfigHistory {
         }
     }
 
-    private static synchronized void append(Event event) throws IOException {
+    private static void append(Event event) throws IOException {
         Path directory = Files.createDirectories(root().resolve("audit"));
         Path file = directory.resolve(event.time.substring(0, 10) + ".log");
         Files.writeString(file, JSON.toJson(event) + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
@@ -195,7 +241,7 @@ public final class ConfigHistory {
     }
 
     /** 从文件尾部按块取最近记录，限制每次读取的字节数。 */
-    public static synchronized List<String> recent() {
+    public static List<String> recent() {
         Path directory = root().resolve("audit");
         if (Files.notExists(directory)) return List.of();
         var rows = new ArrayList<String>();
@@ -223,6 +269,18 @@ public final class ConfigHistory {
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
+    }
+
+    public static String debugText(String module) {
+        var text = new StringBuilder();
+        if (module.equals("audit")) {
+            text.append("配置审计 / UTC\n");
+            recent().forEach(entry -> text.append(entry).append('\n'));
+        } else {
+            text.append("配置备份 / UTC\nrevision=").append(currentRevision()).append('\n');
+            list().forEach((id, time) -> text.append(time).append(" backup=").append(id).append('\n'));
+        }
+        return text.append("=== END ===\n").toString();
     }
 
     public static Map<String, String> audit() {

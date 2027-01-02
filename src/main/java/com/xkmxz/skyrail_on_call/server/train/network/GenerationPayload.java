@@ -4,7 +4,9 @@ import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.ConfigHistory;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
-import com.mojang.logging.LogUtils;
+import com.xkmxz.skyrail_on_call.server.config.ConfigPayload;
+import com.xkmxz.skyrail_on_call.server.config.ServerConfig;
+import java.util.concurrent.CompletableFuture;
 import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
 import com.xkmxz.skyrail_on_call.network.NetworkRegistry;
 import com.xkmxz.skyrail_on_call.server.train.generation.GenerationSettings;
@@ -227,17 +229,27 @@ public final class GenerationPayload {
             NetworkGateway.reply(context, new State(request.token(), Result.FAILED));
             return;
         }
-        CustomPacketPayload response;
+        var server = player.server;
+        CompletableFuture<CustomPacketPayload> response;
         try {
-            response = GenerationSettings.handle(request, player.clientInformation().language(), actor);
-            if (writing && !(response instanceof Saved)) {
-                ConfigHistory.rejected(actor, response instanceof State state ? state.result().name() : "CONFLICT");
-            }
+            response = GenerationSettings.handle(request, player.clientInformation().language(), actor,
+                ServerConfig.permission(player.createCommandSourceStack(), 2));
         } catch (RuntimeException failure) {
-            LogUtils.getLogger().warn("Could not process train generation settings for {}", player.getUUID(), failure);
-            response = new State(request.token(), Result.FAILED);
+            response = CompletableFuture.failedFuture(failure);
         }
-        NetworkGateway.reply(context, response);
+        response.whenCompleteAsync((packet, failure) -> {
+            if (failure != null) {
+                var result = ConfigPayload.failureResult(failure);
+                packet = new State(request.token(), switch (result) {
+                    case CONFLICT -> Result.CONFLICT;
+                    case DENIED -> Result.DENIED;
+                    default -> Result.FAILED;
+                });
+            }
+            if (writing && !(packet instanceof Saved))
+                ConfigHistory.rejected(actor, packet instanceof State state ? state.result().name() : "CONFLICT");
+            if (server.getPlayerList().getPlayer(player.getUUID()) == player) NetworkGateway.reply(context, packet);
+        }, server);
     }
 
     private GenerationPayload() {}

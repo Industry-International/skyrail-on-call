@@ -30,7 +30,7 @@
   "skyrail_on_call.config_screen.admin.unknown": "Save unconfirmed. Refresh to check server state.",
   "skyrail_on_call.config_screen.admin.saved": "Saved on server · %s",
   "skyrail_on_call.config_screen.admin.denied": "Permission denied or remote management disabled.",
-  "skyrail_on_call.config_screen.admin.rollback": "Save and rollback failed. Check server logs.",
+  "skyrail_on_call.config_screen.admin.rollback": "Configuration recovery failed. The server is still using the last valid configuration. Check the server logs.",
   "skyrail_on_call.config_screen.admin.failed": "Save failed. Draft kept. Check server logs and retry.",
   "skyrail_on_call.config_screen.admin.busy": "Too many requests. Try again shortly.",
   "skyrail_on_call.config_screen.admin.invalid": "Invalid or out of range · %s",

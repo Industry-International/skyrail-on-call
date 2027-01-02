@@ -23,30 +23,37 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
+import static java.util.concurrent.CompletableFuture.completedFuture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 public final class GenerationSettings {
-    public static CustomPacketPayload handle(Submission request, String locale, ConfigHistory.Actor actor) {
-        var current = Config.generation();
+    public static CompletableFuture<CustomPacketPayload> handle(Submission request, String locale,
+                                                               ConfigHistory.Actor actor, BooleanSupplier allowed) {
+        var version = Config.version("generation");
+        var current = Config.configuredGeneration();
         var entries = catalog(current, locale);
         if (entries.size() > GenerationPayload.MAX_ROWS || tooLarge(entries)) {
-            return new State(request.token(), Result.TOO_LARGE);
+            return completedFuture(new State(request.token(), Result.TOO_LARGE));
         }
+        if (!version.equals(Config.version("generation")))
+            return completedFuture(new State(request.token(), Result.CONFLICT));
         UUID layout = GenerationPayload.layout(entries);
-        UUID revision = revision(current, layout);
-        if (request instanceof Request) return new State(request.token(), Result.READY, revision, entries);
+        UUID revision = revision(version, layout);
+        if (request instanceof Request) return completedFuture(new State(request.token(), Result.READY, revision, entries));
         var query = (Conditional) request;
         switch (SnapshotPolicy.catalog(query, layout, revision)) {
             case FULL -> {
-                return new State(query.token(), query.saving() ? Result.CONFLICT : Result.READY, revision, entries);
+                return completedFuture(new State(query.token(), query.saving() ? Result.CONFLICT : Result.READY, revision, entries));
             }
             case UNCHANGED -> {
-                return new GenerationPayload.Weights(query.token(), false, revision, new int[0]);
+                return completedFuture(new GenerationPayload.Weights(query.token(), false, revision, new int[0]));
             }
             case WEIGHTS -> {
                 int[] values = entries.stream().mapToInt(Entry::weight).toArray();
-                return new GenerationPayload.Weights(query.token(), query.saving(), revision, values);
+                return completedFuture(new GenerationPayload.Weights(query.token(), query.saving(), revision, values));
             }
             case APPLY -> { }
         }
@@ -59,12 +66,12 @@ public final class GenerationSettings {
         int previous = -1;
         for (var change : changes) {
             int i = change.index();
-            if (i <= previous || i >= entries.size()) return new State(request.token(), Result.FAILED);
+            if (i <= previous || i >= entries.size()) return completedFuture(new State(request.token(), Result.FAILED));
             previous = i;
             var entry = entries.get(i);
             int weight = change.weight();
             if (entry.kind() == Kind.MISSING || entry.kind() == Kind.GROUP && weight == 0) {
-                return new State(request.token(), Result.FAILED);
+                return completedFuture(new State(request.token(), Result.FAILED));
             }
             if (weight == entry.weight()) continue;
             if (entry.kind() == Kind.PACK && weight == 0) {
@@ -74,20 +81,19 @@ public final class GenerationSettings {
             } else if (entry.kind() == Kind.GROUP && TrainGeneration.validGroup(entry.id() + "=" + weight)) {
                 groups.put(entry.id(), weight);
             } else {
-                return new State(request.token(), Result.FAILED);
+                return completedFuture(new State(request.token(), Result.FAILED));
             }
             entries.set(i, entry.withWeight(weight));
             applied.add(change);
         }
         var updated = new TrainGeneration(packs, groups);
-        UUID next = revision(updated, layout);
-        if (!updated.equals(current)) Config.saveGeneration(updated, actor);
-        return new Saved(new Patch(request.token(), next, applied));
+        var updates = updated.equals(current) ? List.<Config.Change>of() : Config.generationChanges(updated);
+        return Config.commit(updates, actor, version, allowed)
+            .thenApply(saved -> new Saved(new Patch(request.token(), revision(saved, layout), applied)));
     }
 
-    private static UUID revision(TrainGeneration settings, UUID layout) {
-        // 保存只更新权重，沿用本次请求已经计算出的目录版本。
-        return UUID.nameUUIDFromBytes((settings.toString() + "|" + layout).getBytes(StandardCharsets.UTF_8));
+    private static UUID revision(Config.Version settings, UUID layout) {
+        return UUID.nameUUIDFromBytes((settings.revision() + "|" + layout).getBytes(StandardCharsets.UTF_8));
     }
 
     private static boolean tooLarge(List<Entry> entries) {

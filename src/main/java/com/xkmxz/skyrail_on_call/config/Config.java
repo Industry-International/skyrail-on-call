@@ -3,8 +3,12 @@ package com.xkmxz.skyrail_on_call.config;
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
 import java.util.EnumMap;
-import java.util.IdentityHashMap;
-import java.util.concurrent.atomic.AtomicLong;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
 import net.neoforged.fml.event.config.ModConfigEvent;
 import java.util.Locale;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
@@ -37,27 +41,110 @@ public final class Config {
     public static final ModConfigSpec.IntValue PREVIEW_BUDGET;
     public static final ModConfigSpec.IntValue PREVIEW_REQUESTS;
 
-    // 集成服与客户端共用 COMMON。只有逻辑服务端线程读取已发布的刻快照。
-    private record TickValues(Thread owner, long version, IdentityHashMap<ModConfigSpec.ConfigValue<?>, Object> values) {}
-    private static final AtomicLong VERSION = new AtomicLong();
-    private static volatile TickValues published;
+    record Values(long version, long reload, Map<String, Long> modules,
+                          Map<ModConfigSpec.ConfigValue<?>, Object> fields) {
+        UUID revision(String scope, UUID session) {
+            long revision = scope.equals("all") ? version : modules.getOrDefault(scope, reload);
+            return UUID.nameUUIDFromBytes((session + ":" + scope + ":" + revision).getBytes(StandardCharsets.UTF_8));
+        }
+    }
 
-    static long version() {
-        return VERSION.get();
+    private record TickValues(Thread owner, Values values) {}
+    private static volatile Values accepted;
+    private static volatile TickValues published;
+    private static volatile ModConfig fileConfig;
+    private static volatile boolean recoveryRequired;
+
+    public record Version(String scope, UUID revision, UUID session) {}
+
+    public static Version version(String scope) {
+        UUID session = ConfigHistory.session();
+        return new Version(scope, accepted.revision(scope, session), session);
+    }
+
+    static Version resultVersion(Version version) {
+        return new Version(version.scope(), accepted.revision(version.scope(), version.session()), version.session());
+    }
+
+    static boolean current(Version version) {
+        return ConfigHistory.session().equals(version.session())
+            && accepted.revision(version.scope(), version.session()).equals(version.revision());
+    }
+
+    public static void loaded(ModConfigEvent.Loading event) {
+        readLoaded(event);
     }
 
     public static void reloaded(ModConfigEvent.Reloading event) {
-        if (event.getConfig().getSpec() == SPEC) VERSION.incrementAndGet();
+        readLoaded(event);
+    }
+
+    private static void readLoaded(ModConfigEvent event) {
+        if (event.getConfig().getSpec() != SPEC) return;
+        fileConfig = event.getConfig();
+        var previous = accepted;
+        // Loader holds the same file lock used by the transaction.
+        var fields = new HashMap<ModConfigSpec.ConfigValue<?>, Object>();
+        for (var field : remoteFields()) fields.put(field, field.get());
+        fields.put(PACK_WEIGHTS, List.copyOf(PACK_WEIGHTS.get()));
+        fields.put(ENABLED_GROUPS, List.copyOf(ENABLED_GROUPS.get()));
+        fields.put(REMOTE_ADMIN, REMOTE_ADMIN.get());
+        if (recoveryRequired) {
+            if (previous.fields.equals(fields)) recoveryRequired = false;
+            return;
+        }
+        if (previous == null || !previous.fields.equals(fields)) {
+            long next = previous == null ? 0 : previous.version + 1;
+            accepted = new Values(next, next, Map.of(), Map.copyOf(fields));
+        }
+    }
+
+    static ModConfig fileConfig() {
+        return fileConfig;
+    }
+
+    static boolean recoveryRequired() {
+        return recoveryRequired;
+    }
+
+    static void freeze() {
+        recoveryRequired = true;
+    }
+
+    static Map<ModConfigSpec.ConfigValue<?>, Object> configuredValues() {
+        return accepted.fields;
+    }
+
+    static <T> void apply(ModConfigSpec.ConfigValue<T> field, Object value) {
+        @SuppressWarnings("unchecked")
+        T typed = (T) value;
+        field.set(typed);
+    }
+
+    static Values prepareValues(List<Change> changes) {
+        var previous = accepted;
+        long next = previous.version + 1;
+        var fields = new HashMap<>(previous.fields);
+        var modules = new HashMap<>(previous.modules);
+        for (var change : changes) {
+            var field = change.field();
+            fields.put(field, change.value());
+            String scope = field == PACK_WEIGHTS || field == ENABLED_GROUPS ? "generation" : remoteModule(field);
+            modules.put(scope, next);
+        }
+        return new Values(next, previous.reload, Map.copyOf(modules), Map.copyOf(fields));
+    }
+
+    static void accept(Values values) {
+        accepted = values;
     }
 
     public static boolean publishTick() {
-        long version = VERSION.get();
+        var values = accepted;
         var previous = published;
-        if (previous != null && previous.owner == Thread.currentThread() && previous.version == version) return false;
-        var values = new IdentityHashMap<ModConfigSpec.ConfigValue<?>, Object>();
-        for (var field : remoteFields()) values.put(field, field.get());
-        if (version != VERSION.get()) return false;
-        published = new TickValues(Thread.currentThread(), version, values);
+        if (values == null || previous != null && previous.owner == Thread.currentThread() && previous.values == values)
+            return false;
+        published = new TickValues(Thread.currentThread(), values);
         return true;
     }
 
@@ -65,13 +152,24 @@ public final class Config {
         published = null;
     }
 
-    public static <T> T runtime(ModConfigSpec.ConfigValue<T> field) {
-        var snapshot = published;
-        if (snapshot == null || snapshot.owner != Thread.currentThread()) return field.get();
-        // 每个键只存入该 ConfigValue 自己的 get() 结果。
+    public static <T> T configured(ModConfigSpec.ConfigValue<T> field) {
+        return read(field, accepted);
+    }
+
+    private static <T> T read(ModConfigSpec.ConfigValue<T> field, Values values) {
+        // Each entry was read from, or written through, this same ConfigValue.
         @SuppressWarnings("unchecked")
-        T value = (T) snapshot.values.get(field);
-        return value != null ? value : field.get();
+        T value = values == null ? null : (T) values.fields.get(field);
+        return value == null ? field.get() : value;
+    }
+
+    public static <T> T runtime(ModConfigSpec.ConfigValue<T> field) {
+        return read(field, runtimeValues());
+    }
+
+    private static Values runtimeValues() {
+        var snapshot = published;
+        return snapshot != null && snapshot.owner == Thread.currentThread() ? snapshot.values : accepted;
     }
 
     public static boolean monitorNetwork() {
@@ -143,12 +241,12 @@ public final class Config {
         return maxWaitSeconds() * 20;
     }
 
-    public static void saveSignals(java.util.Set<Signal> enabled, int seconds) {
+    public static CompletableFuture<Void> saveSignals(java.util.Set<Signal> enabled, int seconds) {
         if (seconds < MIN_WAIT || seconds > MAX_WAIT) throw new IllegalArgumentException(WAIT_KEY);
         var changes = new java.util.ArrayList<Change>();
         changes.add(change(MAX_WAIT_SECONDS, seconds));
         for (Signal option : Signal.values()) changes.add(change(option.value, enabled.contains(option)));
-        commit(changes);
+        return commit(changes);
     }
 
     public static final int DEFAULT_SLOW = 32, MIN_SLOW = 8, MAX_SLOW = 64;
@@ -165,11 +263,11 @@ public final class Config {
         return Math.max(runtime(SLOW_DISTANCE), stopDistance() + 1);
     }
 
-    public static void saveSafety(boolean prevent, boolean intercept, int slow, int stop) {
+    public static CompletableFuture<Void> saveSafety(boolean prevent, boolean intercept, int slow, int stop) {
         if (slow < MIN_SLOW || slow > MAX_SLOW || stop < MIN_STOP || stop > MAX_STOP || stop >= slow) {
             throw new IllegalArgumentException("Invalid safety distances");
         }
-        commit(List.of(change(PREVENT_COLLISIONS, prevent), change(INTERCEPT_COLLISIONS, intercept),
+        return commit(List.of(change(PREVENT_COLLISIONS, prevent), change(INTERCEPT_COLLISIONS, intercept),
             change(SLOW_DISTANCE, slow), change(STOP_DISTANCE, stop)));
     }
 
@@ -231,14 +329,14 @@ public final class Config {
         }
     }
 
-    public static void savePerformance(java.util.Map<Performance, Integer> settings) {
+    public static CompletableFuture<Void> savePerformance(java.util.Map<Performance, Integer> settings) {
         settings.forEach((option, value) -> {
             if (value < option.min || value > option.max) throw new IllegalArgumentException(option.key);
         });
-        if (settings.getOrDefault(Performance.WARMUP_RESUME_MS, Performance.WARMUP_RESUME_MS.value.get())
-            >= settings.getOrDefault(Performance.WARMUP_MS, Performance.WARMUP_MS.value.get()))
+        if (settings.getOrDefault(Performance.WARMUP_RESUME_MS, configured(Performance.WARMUP_RESUME_MS.value))
+            >= settings.getOrDefault(Performance.WARMUP_MS, configured(Performance.WARMUP_MS.value)))
             throw new IllegalArgumentException("warmupResumeMillis");
-        commit(settings.entrySet().stream().map(entry -> change(entry.getKey().value, entry.getValue())).toList());
+        return commit(settings.entrySet().stream().map(entry -> change(entry.getKey().value, entry.getValue())).toList());
     }
 
     public record Settings(int emptySeconds, double maxSpeed, double maxPhysicsSpeed, int stopSeconds, int deleteCooldownSeconds,
@@ -371,7 +469,7 @@ public final class Config {
     }
 
     public static boolean remoteAdministration() {
-        return SPEC.isLoaded() && REMOTE_ADMIN.get();
+        return SPEC.isLoaded() && configured(REMOTE_ADMIN);
     }
 
     public static String remoteModule(ModConfigSpec.ConfigValue<?> field) {
@@ -408,20 +506,30 @@ public final class Config {
     }
 
     public static TrainGeneration generation() {
-        var groups = TrainGeneration.decode(ENABLED_GROUPS.get());
+        var values = runtimeValues();
+        return generation(read(PACK_WEIGHTS, values), read(ENABLED_GROUPS, values));
+    }
+
+    public static TrainGeneration configuredGeneration() {
+        var values = accepted;
+        return generation(read(PACK_WEIGHTS, values), read(ENABLED_GROUPS, values));
+    }
+
+    private static TrainGeneration generation(List<? extends String> packs, List<? extends String> enabled) {
+        var groups = TrainGeneration.decode(enabled);
         var legacyDefault = groups.remove(TrainTemplates.DEFAULT_ID);
         if (legacyDefault != null) groups.putIfAbsent(TrainTemplates.EXAMPLE_SERIES, legacyDefault);
-        return new TrainGeneration(TrainGeneration.decode(PACK_WEIGHTS.get()), groups);
+        return new TrainGeneration(TrainGeneration.decode(packs), groups);
     }
 
     public static int deleteCooldownSeconds() {
-        return DELETE_COOLDOWN_SECONDS.get();
+        return runtime(DELETE_COOLDOWN_SECONDS);
     }
 
     public static Settings settings() {
         return new Settings(runtime(EMPTY_TIMEOUT_SECONDS), runtime(MAX_CRUISE_SPEED), maxPhysicsCruiseSpeed(),
             runtime(STATION_STOP_SECONDS), deleteCooldownSeconds(),
-            CLAIM_LIMIT.get(), claimCostItem(), CLAIM_COST_COUNT.get(), generation(), stationMode(),
+            runtime(CLAIM_LIMIT), claimCostItem(), runtime(CLAIM_COST_COUNT), generation(), stationMode(),
             !allowStandardStationDisassembly());
     }
 
@@ -433,13 +541,13 @@ public final class Config {
         return SPEC.isLoaded();
     }
 
-    public static void saveCompatibility(StationMode mode, boolean blockSummonedTrainDisassembly) {
-        commit(List.of(change(STATION_MODE, mode),
+    public static CompletableFuture<Void> saveCompatibility(StationMode mode, boolean blockSummonedTrainDisassembly) {
+        return commit(List.of(change(STATION_MODE, mode),
             change(ALLOW_STANDARD_STATION_DISASSEMBLY, !blockSummonedTrainDisassembly)));
     }
 
-    public static void save(Settings settings) {
-        commit(List.of(change(EMPTY_TIMEOUT_SECONDS, settings.emptySeconds()),
+    public static CompletableFuture<Void> save(Settings settings) {
+        return commit(List.of(change(EMPTY_TIMEOUT_SECONDS, settings.emptySeconds()),
             change(MAX_CRUISE_SPEED, settings.maxSpeed()), change(MAX_PHYSICS_CRUISE_SPEED, settings.maxPhysicsSpeed()),
             change(STATION_STOP_SECONDS, settings.stopSeconds()), change(DELETE_COOLDOWN_SECONDS, settings.deleteCooldownSeconds()),
             change(ALLOW_STANDARD_STATION_DISASSEMBLY, !settings.blockSummonedTrainDisassembly()),
@@ -454,85 +562,38 @@ public final class Config {
             change(ENABLED_GROUPS, TrainGeneration.encode(generation.groups())));
     }
 
-    public static void saveGeneration(TrainGeneration generation, ConfigHistory.Actor actor) {
-        commit(generationChanges(generation), actor);
-    }
-
-    public record Change(Runnable apply, Runnable restore) {}
+    public record Change(ModConfigSpec.ConfigValue<?> field, Object value) {}
 
     public static <T> Change change(ModConfigSpec.ConfigValue<T> field, T next) {
-        T previous = field.get();
-        return new Change(() -> field.set(next), () -> field.set(previous));
+        return new Change(field, next);
     }
 
+    public static final class Conflict extends RuntimeException {}
+    public static final class PermissionDenied extends RuntimeException {}
     public static final class RollbackFailure extends RuntimeException {
-        private RollbackFailure(RuntimeException cause) {
-            super("Could not restore common.toml", cause);
+        RollbackFailure(Throwable cause) {
+            super("Could not restore the loaded common configuration", cause);
         }
     }
 
-    public static void commit(List<Change> changes) {
+    private static CompletableFuture<Void> commit(List<Change> changes) {
         var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
         if (server != null && server.isSameThread() && !server.isDedicatedServer()) {
             for (var player : server.getPlayerList().getPlayers()) {
                 if (server.isSingleplayerOwner(player.getGameProfile())) {
-                    commit(changes, ConfigHistory.Actor.player(player, "LOCAL_GUI", "common"));
-                    return;
+                    return commit(changes, ConfigHistory.Actor.player(player, "LOCAL_GUI", "common"),
+                        version("all"), () -> true).thenAccept(saved -> {});
                 }
             }
         }
-        commit(changes, new ConfigHistory.Actor("local", null, 0, "LOCAL_GUI", "common"));
+        return commit(changes, new ConfigHistory.Actor("local", null, 0, "LOCAL_GUI", "common"),
+            version("all"), () -> true).thenAccept(saved -> {});
     }
 
-    public static void commit(List<Change> changes, ConfigHistory.Actor actor) {
-        commit(changes, actor, null);
-    }
-
-    public static synchronized void commit(List<Change> changes, ConfigHistory.Actor actor,
-                                           ConfigHistory.Snapshot expected) {
-        if (changes.isEmpty()) return;
-        ConfigHistory.Transaction transaction;
-        try {
-            transaction = ConfigHistory.prepare(actor);
-        } catch (RuntimeException error) {
-            ConfigHistory.rejected(actor, "BACKUP_FAILED");
-            throw error;
-        }
-        int started = 0;
-        try {
-            for (var change : changes) {
-                started++;
-                change.apply.run();
-            }
-            SPEC.save();
-            if (expected != null && !expected.revision().equals(ConfigHistory.capture().revision()))
-                throw new IllegalStateException("Restored configuration differs from backup");
-            ConfigHistory.saved(transaction);
-            VERSION.incrementAndGet();
-        } catch (RuntimeException failure) {
-            boolean restored = true;
-            while (started > 0) {
-                try {
-                    changes.get(--started).restore.run();
-                } catch (RuntimeException error) {
-                    restored = false;
-                    if (error != failure) failure.addSuppressed(error);
-                }
-            }
-            // NeoForge 原子替换文件后还会派发重载事件，事件异常时磁盘可能已经更新。
-            if (restored) {
-                try {
-                    SPEC.save();
-                    restored = transaction.before().revision().equals(ConfigHistory.capture().revision());
-                } catch (RuntimeException error) {
-                    restored = false;
-                    if (error != failure) failure.addSuppressed(error);
-                }
-            }
-            ConfigHistory.failed(transaction, restored);
-            if (!restored) throw new RollbackFailure(failure);
-            throw failure;
-        }
+    public static CompletableFuture<Version> commit(List<Change> changes, ConfigHistory.Actor actor,
+                                                  Version version, BooleanSupplier allowed) {
+        var updates = List.copyOf(changes);
+        return ConfigHistory.submit(() -> ConfigTransaction.commit(updates, actor, version, allowed));
     }
 
     public static double maxCruiseSpeed() {
@@ -553,15 +614,15 @@ public final class Config {
     }
 
     public static int claimLimit() {
-        return CLAIM_LIMIT.get();
+        return runtime(CLAIM_LIMIT);
     }
 
     public static ResourceLocation claimCostItem() {
-        return ResourceLocation.parse(CLAIM_COST_ITEM.get());
+        return ResourceLocation.parse(runtime(CLAIM_COST_ITEM));
     }
 
     public static int claimCostCount() {
-        return CLAIM_COST_COUNT.get();
+        return runtime(CLAIM_COST_COUNT);
     }
 
     private Config() {

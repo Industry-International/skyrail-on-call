@@ -6,13 +6,16 @@ import com.xkmxz.skyrail_on_call.server.network.SnapshotPolicy;
 import com.xkmxz.skyrail_on_call.server.config.ConfigPayload.Request;
 import com.xkmxz.skyrail_on_call.server.config.ConfigPayload.Result;
 import com.xkmxz.skyrail_on_call.server.config.ConfigPayload.State;
-import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
+import static java.util.concurrent.CompletableFuture.completedFuture;
 import com.xkmxz.skyrail_on_call.config.TrainGeneration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -72,7 +75,7 @@ public final class ServerConfig {
         // 限定为字段默认值的实际类型，枚举、整数和小数均不可混用。
         @SuppressWarnings("unchecked")
         T value = (T) field.getDefault().getClass().cast(parse(field, text));
-        if (!value.equals(field.get())) updates.add(Config.change(field, value));
+        if (!value.equals(Config.configured(field))) updates.add(Config.change(field, value));
         return format(value);
     }
 
@@ -86,25 +89,21 @@ public final class ServerConfig {
         };
     }
 
-    private static UUID revision(String module, Map<String, String> values) {
-        var text = new StringBuilder(module);
-        values.forEach((key, value) -> text.append('|').append(key).append('=').append(value));
-        return UUID.nameUUIDFromBytes(text.toString().getBytes(StandardCharsets.UTF_8));
-    }
-
-    static State handle(ServerPlayer player, Request request) {
+    static CompletableFuture<State> handle(ServerPlayer player, Request request) {
         var module = MODULES.get(request.module());
         if (module == null || !player.hasPermissions(module.permission))
-            return ConfigPayload.error(request, Result.DENIED);
+            return completedFuture(ConfigPayload.error(request, Result.DENIED));
+        var version = Config.version(request.module());
         var draft = new TreeMap<String, String>();
-        module.fields.forEach((key, value) -> draft.put(key, format(value.get())));
-        var version = revision(request.module(), draft);
-        var policy = SnapshotPolicy.config(request.changes().isEmpty(), request.revision(), version);
+        module.fields.forEach((key, value) -> draft.put(key, format(Config.configured(value))));
+        if (!version.equals(Config.version(request.module())))
+            return completedFuture(ConfigPayload.error(request, Result.CONFLICT));
+        var policy = SnapshotPolicy.config(request.changes().isEmpty(), request.revision(), version.revision());
         if (policy != SnapshotPolicy.Menu.PATCH) {
             if (draft.values().stream().anyMatch(value -> value.length() > 128))
-                return ConfigPayload.error(request, Result.INVALID);
+                return completedFuture(ConfigPayload.error(request, Result.INVALID));
             Result result = policy == SnapshotPolicy.Menu.FULL ? Result.READY : Result.CONFLICT;
-            return new State(request.token(), request.module(), result, version, draft);
+            return completedFuture(new State(request.token(), request.module(), result, version.revision(), draft));
         }
 
         var updates = new ArrayList<Config.Change>();
@@ -113,57 +112,98 @@ public final class ServerConfig {
             for (var entry : request.changes().entrySet()) {
                 String key = entry.getKey();
                 var field = module.fields.get(key);
-                if (field == null) return ConfigPayload.error(request, Result.INVALID);
+                if (field == null) return completedFuture(ConfigPayload.error(request, Result.INVALID));
                 String canonical = stage(field, entry.getValue(), updates);
-                if (canonical.length() > 128) return ConfigPayload.error(request, Result.INVALID);
-                if (!canonical.equals(draft.put(key, canonical))) {
-                    applied.put(key, canonical);
-                }
+                if (canonical.length() > 128)
+                    return completedFuture(ConfigPayload.error(request, Result.INVALID));
+                if (!canonical.equals(draft.put(key, canonical))) applied.put(key, canonical);
             }
-            if (!valid(request.module(), draft)) return ConfigPayload.error(request, Result.INVALID);
+            if (!valid(request.module(), draft))
+                return completedFuture(ConfigPayload.error(request, Result.INVALID));
         } catch (IllegalArgumentException invalid) {
-            return ConfigPayload.error(request, Result.INVALID);
+            return completedFuture(ConfigPayload.error(request, Result.INVALID));
         }
-        Config.commit(updates, ConfigHistory.Actor.player(player, "REMOTE_GUI", request.module()));
-        return new State(request.token(), request.module(), Result.SAVED, revision(request.module(), draft), applied);
+        return Config.commit(updates, ConfigHistory.Actor.player(player, "REMOTE_GUI", request.module()), version,
+                permission(player.createCommandSourceStack(), module.permission))
+            .thenApply(saved -> new State(request.token(), request.module(), Result.SAVED, saved.revision(), applied));
     }
 
-    static State history(ServerPlayer player, Request request) {
-        if (!player.hasPermissions(4)) return ConfigPayload.error(request, Result.DENIED);
-        return processHistory(request, ConfigHistory.Actor.player(player, "REMOTE_GUI", request.module()));
+    static CompletableFuture<State> history(ServerPlayer player, Request request) {
+        if (!player.hasPermissions(4)) return completedFuture(ConfigPayload.error(request, Result.DENIED));
+        return processHistory(player.createCommandSourceStack(), request,
+            ConfigHistory.Actor.player(player, "REMOTE_GUI", request.module()));
     }
 
-    public static Result restore(net.minecraft.commands.CommandSourceStack source, String id, UUID revision) {
-        if (!source.hasPermission(4) || source.isPlayer() && !Config.remoteAdministration()) return Result.DENIED;
+    public static CompletableFuture<Result> restore(CommandSourceStack source, String id, UUID revision) {
+        if (!source.hasPermission(4) || source.isPlayer() && !Config.remoteAdministration())
+            return completedFuture(Result.DENIED);
+        if (id.length() != 50) return completedFuture(Result.INVALID);
         var actor = source.getEntity() instanceof ServerPlayer player
             ? ConfigHistory.Actor.player(player, "COMMAND", "history")
             : new ConfigHistory.Actor(source.getTextName(), null, 4, "COMMAND", "history");
-        if (id.length() != 50) return Result.INVALID;
         var request = new Request(1, "history", revision, Map.of("restore", id));
-        var result = processHistory(request, actor).result();
-        if (result != Result.SAVED) ConfigHistory.rejected(actor, result.name());
-        return result;
+        return processHistory(source, request, actor).thenApply(state -> {
+            if (state.result() != Result.SAVED) ConfigHistory.rejected(actor, state.result().name());
+            return state.result();
+        });
     }
 
-    private static State processHistory(Request request, ConfigHistory.Actor actor) {
-        UUID revision = ConfigHistory.currentRevision();
+    public static BooleanSupplier permission(CommandSourceStack source, int level) {
+        var server = source.getServer();
+        return () -> {
+            var check = new CompletableFuture<Boolean>();
+            server.execute(() -> {
+                if (source.getEntity() instanceof ServerPlayer player) {
+                    check.complete(server.getPlayerList().getPlayer(player.getUUID()) == player
+                        && player.hasPermissions(level) && Config.remoteAdministration());
+                } else {
+                    check.complete(source.hasPermission(level));
+                }
+            });
+            try {
+                return check.get(2, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                return false;
+            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException error) {
+                return false;
+            }
+        };
+    }
+
+    private static CompletableFuture<State> processHistory(CommandSourceStack source,
+                                                          Request request, ConfigHistory.Actor actor) {
+        var version = Config.version("all");
         if (request.changes().isEmpty()) {
-            var entries = request.module().equals("audit") ? ConfigHistory.audit() : ConfigHistory.list();
-            return new State(request.token(), request.module(), Result.READY, revision, entries);
+            return ConfigHistory.submit(() -> {
+                var entries = request.module().equals("audit") ? ConfigHistory.audit() : ConfigHistory.list();
+                return new State(request.token(), request.module(), Result.READY, version.revision(), entries);
+            });
         }
         if (!request.module().equals("history") || !request.changes().keySet().equals(java.util.Set.of("restore")))
-            return ConfigPayload.error(request, Result.INVALID);
-        if (!revision.equals(request.revision())) return ConfigPayload.error(request, Result.CONFLICT);
-        var current = ConfigHistory.capture();
-        ConfigHistory.Snapshot backup;
+            return completedFuture(ConfigPayload.error(request, Result.INVALID));
+        if (!version.revision().equals(request.revision()))
+            return completedFuture(ConfigPayload.error(request, Result.CONFLICT));
         String id = request.changes().get("restore");
+        return ConfigHistory.submit(() -> ConfigHistory.load(id)).handleAsync((backup, error) -> {
+            if (error instanceof IllegalArgumentException || error instanceof com.google.gson.JsonParseException)
+                return completedFuture(ConfigPayload.error(request, Result.INVALID));
+            if (error != null) return CompletableFuture.<State>failedFuture(error);
+            return restoreBackup(source, request, actor, version, backup, id);
+        }, source.getServer()).thenCompose(result -> result);
+    }
+
+    private static CompletableFuture<State> restoreBackup(CommandSourceStack source,
+            Request request, ConfigHistory.Actor actor, Config.Version version, ConfigHistory.Snapshot backup, String id) {
+        if (!version.equals(Config.version("all"))) return completedFuture(ConfigPayload.error(request, Result.CONFLICT));
+        var current = ConfigHistory.capture();
         var updates = new ArrayList<Config.Change>();
         try {
-            backup = ConfigHistory.load(id);
             if (!backup.values().keySet().equals(current.values().keySet())) throw new IllegalArgumentException();
             for (var module : MODULES.entrySet()) {
                 for (var field : module.getValue().fields.entrySet()) {
-                    stage(field.getValue(), backup.values().get(field.getKey()), updates);
+                    String value = backup.values().get(field.getKey());
+                    if (!value.equals(stage(field.getValue(), value, updates))) throw new IllegalArgumentException();
                 }
                 if (!valid(module.getKey(), backup.values())) throw new IllegalArgumentException();
             }
@@ -171,17 +211,14 @@ public final class ServerConfig {
             if (!generation.packs().entrySet().stream().allMatch(e -> TrainGeneration.validPack(e.toString()))
                 || !generation.groups().entrySet().stream().allMatch(e -> TrainGeneration.validGroup(e.toString())))
                 throw new IllegalArgumentException();
-            if (!generation.toString().equals(current.generation().toString()))
-                updates.addAll(Config.generationChanges(generation));
-        } catch (IllegalArgumentException | com.google.gson.JsonParseException invalid) {
-            return ConfigPayload.error(request, Result.INVALID);
+            if (!generation.equals(current.generation())) updates.addAll(Config.generationChanges(generation));
+        } catch (IllegalArgumentException invalid) {
+            return completedFuture(ConfigPayload.error(request, Result.INVALID));
         }
-        if (!ConfigHistory.currentRevision().equals(revision)) return ConfigPayload.error(request, Result.CONFLICT);
         var operation = new ConfigHistory.Actor(actor.name(), actor.id(), actor.permission(),
             actor.source() + ":RESTORE:" + id, "history");
-        if (updates.isEmpty()) ConfigHistory.rejected(operation, "UNCHANGED");
-        else Config.commit(updates, operation, backup);
-        return new State(request.token(), request.module(), Result.SAVED, ConfigHistory.currentRevision(), Map.of());
+        return Config.commit(updates, operation, version, permission(source, 4))
+            .thenApply(saved -> new State(request.token(), request.module(), Result.SAVED, saved.revision(), Map.of()));
     }
 
     private ServerConfig() {}

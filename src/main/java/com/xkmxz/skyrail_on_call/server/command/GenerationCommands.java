@@ -4,7 +4,8 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
-import com.mojang.logging.LogUtils;
+import com.xkmxz.skyrail_on_call.server.config.ConfigPayload;
+import com.xkmxz.skyrail_on_call.server.config.ServerConfig;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.ConfigHistory;
 import com.xkmxz.skyrail_on_call.config.TrainGeneration;
@@ -92,7 +93,8 @@ final class GenerationCommands {
             return 0;
         }
 
-        var current = Config.generation();
+        var version = Config.version("generation");
+        var current = Config.configuredGeneration();
         var packs = new LinkedHashMap<>(current.packs());
         var groups = new LinkedHashMap<>(current.groups());
         switch (action) {
@@ -112,17 +114,33 @@ final class GenerationCommands {
         }
         var updated = new TrainGeneration(packs, groups);
         if (!updated.equals(current)) {
-            try {
-                var actor = source.getEntity() instanceof ServerPlayer player
-                    ? ConfigHistory.Actor.player(player, "COMMAND", "generation")
-                    : new ConfigHistory.Actor(source.getTextName(), null, 4, "COMMAND", "generation");
-                Config.saveGeneration(updated, actor);
-            } catch (RuntimeException failure) {
-                LogUtils.getLogger().warn("Could not save generation settings for {}", id, failure);
-                source.sendFailure(Component.translatable("skyrail_on_call.config_screen.save_failed"));
-                return 0;
-            }
+            var actor = source.getEntity() instanceof ServerPlayer player
+                ? ConfigHistory.Actor.player(player, "COMMAND", "generation")
+                : new ConfigHistory.Actor(source.getTextName(), null, 4, "COMMAND", "generation");
+            Config.commit(Config.generationChanges(updated), actor, version,
+                ServerConfig.permission(source, 2))
+                .whenCompleteAsync((saved, failure) -> {
+                    if (failure != null) {
+                        String status = switch (ConfigPayload.failureResult(failure)) {
+                            case CONFLICT -> "remote_conflict";
+                            case DENIED -> "history.denied";
+                            case BUSY -> "admin.busy";
+                            case ROLLBACK_FAILED -> "admin.rollback";
+                            default -> "save_failed";
+                        };
+                        source.sendFailure(Component.translatable("skyrail_on_call.config_screen." + status));
+                    } else {
+                        report(source, id, pack, members, packs, groups);
+                    }
+                }, source.getServer());
+        } else {
+            report(source, id, pack, members, packs, groups);
         }
+        return 1;
+    }
+
+    private static void report(CommandSourceStack source, String id, boolean pack, List<String> members,
+                               Map<String, Integer> packs, Map<String, Integer> groups) {
         if (pack) {
             long enabled = members.stream().filter(key -> groups.getOrDefault(key, 0) > 0).count();
             Component mode = packs.containsKey(id) ? text("weight", packs.get(id)) : text("direct");
@@ -130,7 +148,6 @@ final class GenerationCommands {
         } else {
             source.sendSuccess(() -> groupStatus(id, groups), false);
         }
-        return 1;
     }
 
     private static Component groupStatus(String id, Map<String, Integer> groups) {

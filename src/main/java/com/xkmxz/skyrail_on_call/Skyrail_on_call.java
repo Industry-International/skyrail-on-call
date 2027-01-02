@@ -25,6 +25,7 @@ public final class Skyrail_on_call {
 
     public Skyrail_on_call(IEventBus bus, ModContainer container) {
         Config.register(container);
+        bus.addListener(Config::loaded);
         bus.addListener(Config::reloaded);
         bus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(TrainTemplates::installDefault));
         CallSigns.register(bus);
