@@ -64,7 +64,7 @@ final class NavigationMapCache {
     }
 
     int queued() {
-        return pending.size();
+        return (int) pending.values().stream().filter(task -> !task.isDone()).count();
     }
 
     void clear() {
@@ -202,7 +202,7 @@ final class NavigationMapCache {
                     var previous = tiles.get(key);
                     if (pending.containsKey(key)) continue;
                     if (previous != null && now - previous.checkedAt < 30_000) {
-                        hits++;
+                        if (previous.pixels != null) hits++;
                         continue;
                     }
                     misses++;

@@ -8,9 +8,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-/** 每个服务端一个串行工作线程。锁只保护队列，磁盘操作在锁外进行。 */
+/** 每条队列一个串行工作线程。锁只保护队列，磁盘操作在锁外进行。 */
 final class CacheIoScheduler {
-    enum Priority { READ, WRITE, WARMUP, GEOMETRY, MAINTENANCE }
+    enum Priority { REROUTE, READ, WRITE, WARMUP, GEOMETRY, MAINTENANCE }
 
     interface Job {
         boolean runBatch() throws Exception;
@@ -29,8 +29,17 @@ final class CacheIoScheduler {
     }
 
     private final List<Entry> queue = new ArrayList<>();
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(
-        Thread.ofPlatform().daemon().name("Skyrail route cache").factory());
+    private final ExecutorService worker;
+    private final boolean carriage;
+    private int readCredits;
+    private boolean enabled = true;
+    private int sinceMaintenance;
+
+    CacheIoScheduler(boolean carriage) {
+        this.carriage = carriage;
+        String name = carriage ? "Skyrail carriage cache" : "Skyrail route cache";
+        worker = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name(name).factory());
+    }
     private boolean running;
     private boolean closing;
     private boolean paused = true;
@@ -45,23 +54,24 @@ final class CacheIoScheduler {
     private long writeNanos;
 
     synchronized void metrics(java.util.Map<String, Long> values) {
-        values.put("queued", (long) queue.size());
-        values.put("reads", queue.stream().filter(e -> e.priority == Priority.READ).count());
-        values.put("writes", queue.stream().filter(e -> e.priority == Priority.WRITE).count());
-        values.put("active", active == null ? 0L : 1L);
-        values.put("dropped", dropped);
-        values.put("promoted", promoted);
-        values.put("batches", batches);
-        values.put("waitUs", maxWaitNanos / 1000);
-        values.put("readUs", readNanos / 1000);
-        values.put("writeUs", writeNanos / 1000);
+        values.merge("queued", (long) queue.size(), Long::sum);
+        values.merge("reads", queue.stream().filter(e -> e.priority.compareTo(Priority.READ) <= 0).count(), Long::sum);
+        values.merge("writes", queue.stream().filter(e -> e.priority == Priority.WRITE).count(), Long::sum);
+        values.merge("active", active == null ? 0L : 1L, Long::sum);
+        values.merge("dropped", dropped, Long::sum);
+        values.merge("promoted", promoted, Long::sum);
+        values.merge("batches", batches, Long::sum);
+        values.put(carriage ? "carWaitUs" : "waitUs", maxWaitNanos / 1000);
+        values.put(carriage ? "carReadUs" : "readUs", readNanos / 1000);
+        values.put(carriage ? "carWriteUs" : "writeUs", writeNanos / 1000);
     }
 
     synchronized boolean submit(Priority priority, Job job) {
         // 后台最多占一半队列，普通写入也要留出八个前台读取位置。
         int limit = switch (priority) {
-            case READ -> 32;
-            case WRITE -> 24;
+            case REROUTE -> 32;
+            case READ -> carriage ? 32 : 28;
+            case WRITE -> carriage ? 15 : 24;
             default -> 16;
         };
         if (closing || queue.size() + (active == null ? 0 : 1) >= limit) {
@@ -88,12 +98,17 @@ final class CacheIoScheduler {
     synchronized void beginTick() {
         credits = 0;
         paused = true;
+        if (carriage) {
+            enabled = com.xkmxz.skyrail_on_call.config.Config.Performance.CARRIAGE_FILES.get() > 0;
+            readCredits = com.xkmxz.skyrail_on_call.config.Config.Performance.CARRIAGE_READS.get();
+            schedule();
+        }
     }
 
     synchronized void allowBackground(boolean maintenanceOnly) {
         this.maintenanceOnly = maintenanceOnly;
         paused = false;
-        credits = com.xkmxz.skyrail_on_call.config.Config.Performance.IO_BATCHES.get();
+        credits = carriage ? 1 : com.xkmxz.skyrail_on_call.config.Config.Performance.IO_BATCHES.get();
         schedule();
     }
 
@@ -103,7 +118,7 @@ final class CacheIoScheduler {
     }
 
     synchronized boolean yieldBackground() {
-        return closing || paused || foregroundBusy();
+        return closing || paused || !carriage && foregroundBusy();
     }
 
     private void schedule() {
@@ -112,20 +127,32 @@ final class CacheIoScheduler {
         worker.execute(this::drain);
     }
 
+    private boolean eligible(Entry entry) {
+        if (closing || !enabled) return true;
+        if (entry.priority.compareTo(Priority.READ) <= 0) return !carriage || readCredits > 0;
+        if (!carriage && entry.priority == Priority.WRITE) return true;
+        if (maintenanceOnly && (entry.priority == Priority.WARMUP || entry.priority == Priority.GEOMETRY)) return false;
+        return !paused && credits > 0;
+    }
+
+    private int rank(Entry entry) {
+        if (entry.priority == Priority.MAINTENANCE && sinceMaintenance >= 4) return Priority.WRITE.ordinal() * 2 - 1;
+        return entry.priority.ordinal() * 2;
+    }
+
     private synchronized Entry take() {
-        var next = queue.stream()
-            .filter(entry -> closing || !maintenanceOnly || entry.priority != Priority.WARMUP && entry.priority != Priority.GEOMETRY)
-            .min(Comparator.comparing(entry -> entry.priority)).orElse(null);
-        if (next == null || !closing && next.priority.ordinal() >= Priority.WARMUP.ordinal()
-            && (paused || credits == 0)) {
+        var next = queue.stream().filter(this::eligible).min(Comparator.comparingInt(this::rank)).orElse(null);
+        if (next == null) {
             running = false;
             return null;
         }
         queue.remove(next);
         active = next;
-        if (next.priority == Priority.READ) {
+        if (next.priority.compareTo(Priority.READ) <= 0) {
+            if (carriage) readCredits--;
             maxWaitNanos = Math.max(maxWaitNanos, System.nanoTime() - next.submitted);
-        } else if (next.priority.ordinal() >= Priority.WARMUP.ordinal()) {
+        } else if (carriage || next.priority != Priority.WRITE) {
+            sinceMaintenance = next.priority == Priority.MAINTENANCE ? 0 : Math.min(4, sinceMaintenance + 1);
             credits--;
             batches++;
         }
@@ -145,7 +172,7 @@ final class CacheIoScheduler {
                 LogUtils.getLogger().debug("Cache I/O batch failed", failure);
             } finally {
                 synchronized (this) {
-                    if (!cancel && entry.priority == Priority.READ) readNanos += System.nanoTime() - start;
+                    if (!cancel && entry.priority.compareTo(Priority.READ) <= 0) readNanos += System.nanoTime() - start;
                     if (!cancel && entry.priority == Priority.WRITE) writeNanos += System.nanoTime() - start;
                     active = null;
                     if (resume) queue.add(entry);
@@ -156,7 +183,7 @@ final class CacheIoScheduler {
     }
 
     private synchronized boolean cancelOnClose(Entry entry) {
-        return closing && entry.priority != Priority.WRITE;
+        return !enabled || closing && entry.priority != Priority.WRITE;
     }
 
     synchronized String describe() {

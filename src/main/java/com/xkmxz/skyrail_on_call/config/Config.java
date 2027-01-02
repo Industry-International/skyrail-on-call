@@ -165,6 +165,7 @@ public final class Config {
         DISK_MB("routeDiskMiB", 256, 0, 4096),
         DISK_DAYS("routeDiskDays", 30, 0, 3650),
         IO_BATCHES("cacheIoBatches", 4, 1, 32),
+        CARRIAGE_READS("carriageReadsPerTick", 1, 1, 8),
         CARRIAGE_FILES("carriageFiles", 256, 0, 4096),
         GEOMETRY_CACHE("routeGeometryKiB", 4096, 0, 65536),
         WARMUP_STEPS("warmupSteps", 16, 0, 128),

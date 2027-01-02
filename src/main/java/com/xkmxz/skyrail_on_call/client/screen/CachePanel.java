@@ -102,24 +102,32 @@ final class CachePanel {
         if (tab == 0 || local()) table(g, font, modules);
         else {
             var keys = switch (tab) {
-                case 1 -> List.of("searched", "shared", "restored", "fallback", "reused", "warming", "warmed", "paused");
+                case 1 -> List.of("searched", "shared", "restored", "fallback", "reused", "adopted", "warming", "warmed", "paused", "warmRestored", "warmFallback", "carJoins");
                 case 2 -> List.of("diskHits", "diskMisses", "saved", "errors", "expired", "removed",
-                    "carHits", "carMisses", "carSaved", "carRemoved");
+                    "carHits", "carMisses", "carSaved", "carRemoved", "callRate", "rerouteRate", "warmRate", "geometryRate");
                 default -> List.of("reads", "writes", "active", "merged", "dropped", "promoted", "batches",
-                    "waitUs", "readUs", "writeUs");
+                    "waitUs", "readUs", "writeUs", "carWaitUs", "carReadUs", "carWriteUs", "carMergedWrites", "carOverruns", "carMaxOverUs");
             };
+            int height = 232 / Math.ceilDiv(keys.size(), 2);
             for (int i = 0; i < keys.size(); i++) {
                 int x = 20 + i % 2 * 414;
-                int y = 165 + i / 2 * 46;
+                int y = 165 + i / 2 * height;
+                int baseline = y + (height - 17) / 2;
                 String key = keys.get(i);
-                g.fill(x, y, x + 406, y + 42, 0xff273139);
-                ConfigScreen.drawText(g, font, text(key), x + 14, y + 12, 248, TEXT, 1.6f, false);
-                center(g, font, Component.literal(number(values.getOrDefault(key, -1L))), x + 262, y + 12, 140, 1.7f, TEAL);
+                g.fill(x, y, x + 406, y + height - 2, 0xff273139);
+                ConfigScreen.drawText(g, font, text(key), x + 14, baseline, 248, TEXT, 1.6f, false);
+                String value = number(values.getOrDefault(key, -1L));
+                if (key.endsWith("Rate")) {
+                    String source = key.substring(0, key.length() - 4);
+                    value = rate(values.getOrDefault(source + "Hits", 0L), values.getOrDefault(source + "Misses", 0L));
+                }
+                center(g, font, Component.literal(value), x + 262, baseline, 140, 1.7f, TEAL);
             }
         }
         if (tab == 2) {
             center(g, font, label("cache.usage", number(values.getOrDefault("routeKiB", -1L)),
-                number(values.getOrDefault("carKiB", -1L))), 20, 410, 820, 1.55f, MUTED);
+                number(values.getOrDefault("carKiB", -1L)), number(values.getOrDefault("scanned", -1L)),
+                number(values.getOrDefault("directories", -1L))), 20, 410, 820, 1.55f, MUTED);
         } else if (!local()) {
             center(g, font, label("cache.ecs", values.get("bodies"), values.get("signals"), values.get("traffic")),
                 20, 410, 820, 1.6f, MUTED);

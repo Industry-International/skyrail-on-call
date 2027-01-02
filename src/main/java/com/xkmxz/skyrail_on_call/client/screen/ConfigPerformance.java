@@ -14,7 +14,7 @@ final class ConfigPerformance {
         DISPATCH("dispatch", Performance.DISPATCH_LIMIT, Performance.CHUNKS, Performance.CHECKS),
         CACHE("cache", Performance.SNAPSHOTS, Performance.PREPARATIONS, Performance.BUDGET,
             Performance.APPROACH_CACHE, Performance.GEOMETRY_CACHE, Performance.PREVIEW_LIMIT,
-            Performance.DISK_MB, Performance.DISK_DAYS, Performance.CARRIAGE_FILES, Performance.IO_BATCHES,
+            Performance.DISK_MB, Performance.DISK_DAYS, Performance.CARRIAGE_FILES, Performance.CARRIAGE_READS, Performance.IO_BATCHES,
             Performance.WARMUP_STEPS, Performance.WARMUP_MS,
             Performance.WARMUP_MICROS, Performance.WARMUP_RESUME_MS, Performance.WARMUP_HEALTHY),
         TRAFFIC("traffic", Performance.NAVIGATION, Performance.MEETINGS, Performance.CYCLES,

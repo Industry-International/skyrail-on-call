@@ -49,7 +49,7 @@ final class ApproachHeat {
         if (file == null) {
             file = storage.key("history", "approach-heat");
             if (file == null) return;
-            loading = storage.read(file, History.class, true);
+            loading = storage.read(file, History.class, RouteStorage.Source.HISTORY);
         }
         if (loading != null) {
             if (!loading.isDone()) return;

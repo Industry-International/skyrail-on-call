@@ -2,6 +2,9 @@ package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.content.trains.entity.Train;
+import com.simibubi.create.content.trains.entity.CarriageContraption;
+import net.minecraft.core.BlockPos;
+import java.util.Iterator;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
@@ -30,7 +33,7 @@ final class TrainPreparation {
     private final ArrayDeque<Request> requests = new ArrayDeque<>();
     private final MemoryCache<CacheKey, TemplateContraptions.Snapshot> cache;
     private final CacheManager caches;
-    private final Map<CacheKey, CompletableFuture<CarriageDiskCache.Lookup>> lookups = new HashMap<>();
+    private final Map<CacheKey, Lookup> lookups = new HashMap<>();
     private ExecutorService workers;
     private final DispatchBudget budget;
 
@@ -53,6 +56,16 @@ final class TrainPreparation {
         return true;
     }
 
+    private long joins;
+    private long overruns;
+    private long maxOverrun;
+
+    void metrics(Map<String, Long> values) {
+        values.put("carJoins", joins);
+        values.put("carOverruns", overruns);
+        values.put("carMaxOverUs", maxOverrun / 1000);
+    }
+
     void tick() {
         if (requests.isEmpty()) return;
         long deadline = System.nanoTime() + Performance.BUDGET.get() * 1_000_000L;
@@ -70,15 +83,21 @@ final class TrainPreparation {
                 requests.addLast(request);
             } else {
                 if (request.train != null) TrainRuntime.syncQueue().broadcasts().finishPreparation(request.train);
+                request.releaseLookup();
                 request.copies.forEach(copy -> copy.cancel(false));
                 request.complete.accept(result);
+            }
+            long excess = System.nanoTime() - deadline;
+            if (excess > 0) {
+                overruns++;
+                maxOverrun = Math.max(maxOverrun, excess);
             }
         }
     }
 
     void close() {
         for (var request : requests) request.copies.forEach(copy -> copy.cancel(false));
-        lookups.values().forEach(lookup -> lookup.cancel(false));
+        lookups.values().forEach(Lookup::cancel);
         requests.clear();
         cache.clear();
         lookups.clear();
@@ -97,6 +116,89 @@ final class TrainPreparation {
 
     private static TemporaryTrains.SpawnResult failure(String status) {
         return new TemporaryTrains.SpawnResult(status, null);
+    }
+
+    private final class Lookup {
+        final CacheKey key;
+        int users;
+        long lastAdvance = -1;
+        CompletableFuture<CarriageDiskCache.Lookup> disk;
+        CompletableFuture<TemplateContraptions.Snapshot> validationCopy;
+        CarriageContraption restored;
+        Iterator<BlockPos> blocks;
+        TemplateContraptions.Snapshot result;
+        boolean rebuild;
+
+        Lookup(CacheKey key) {
+            this.key = key;
+        }
+
+        void cancel() {
+            if (disk != null) disk.cancel(false);
+            if (validationCopy != null) validationCopy.cancel(false);
+        }
+
+        void advance(long deadline) {
+            if (result != null || lastAdvance == budget.tick() || System.nanoTime() >= deadline) return;
+            lastAdvance = budget.tick();
+            if (disk == null) {
+                var empty = new CarriageDiskCache.Lookup(null, null);
+                if (Performance.CARRIAGE_FILES.get() == 0) {
+                    disk = CompletableFuture.completedFuture(empty);
+                } else {
+                    var input = CarriageDiskCache.input(key.level, key.blueprint, key.forward);
+                    disk = caches.readCarriage(() -> CarriageDiskCache.load(input), empty);
+                    return;
+                }
+            }
+            if (!disk.isDone()) return;
+            var entry = disk.join();
+            if (!rebuild && entry.snapshot() != null) {
+                try {
+                    if (!validate(entry.snapshot(), deadline)) return;
+                    caches.carriageResult(true);
+                    result = entry.snapshot();
+                    cache.put(key, result);
+                } catch (RuntimeException error) {
+                    LogUtils.getLogger().debug("Rebuilding invalid carriage cache {}", entry.file(), error);
+                    rebuild = true;
+                }
+                restored = null;
+                validationCopy = null;
+                return;
+            }
+            if (System.nanoTime() >= deadline) return;
+            var fresh = TemplateContraptions.snapshot(key.blueprint, key.level, key.forward);
+            result = fresh;
+            cache.put(key, fresh);
+            if (entry.file() != null) {
+                caches.carriageResult(false);
+                caches.writeCarriage(() -> CarriageDiskCache.save(entry.file(), fresh), entry.file());
+            }
+        }
+
+        private boolean validate(TemplateContraptions.Snapshot saved, long deadline) {
+            if (validationCopy == null) {
+                validationCopy = CompletableFuture.supplyAsync(saved::copy, workers());
+                return false;
+            }
+            if (!validationCopy.isDone() || System.nanoTime() >= deadline) return false;
+            if (restored == null) {
+                restored = validationCopy.join().restore(key.level);
+                var body = restored.getBlocks();
+                if (body.size() != key.blueprint.blocks().size() + 2 || !body.containsKey(BlockPos.ZERO)
+                    || !body.containsKey(BlockPos.ZERO.relative(FORWARD, -key.blueprint.bogeySpacing()))) {
+                    throw new IllegalStateException("Invalid carriage layout");
+                }
+                blocks = key.blueprint.blocks().iterator();
+            }
+            while (blocks.hasNext()) {
+                if (System.nanoTime() >= deadline) return false;
+                if (!restored.getBlocks().containsKey(TrainTemplate.orient(blocks.next(), FORWARD)))
+                    throw new IllegalStateException("Missing carriage block");
+            }
+            return true;
+        }
     }
 
     private final class Request {
@@ -130,7 +232,7 @@ final class TrainPreparation {
         }
 
         TemporaryTrains.SpawnResult step(long deadline) {
-            if (!queueCopies()) return null;
+            if (!queueCopies(deadline) || System.nanoTime() >= deadline) return null;
             if (train == null) {
                 if (station != null && !budget.prepare()) return null;
                 placement = resolve.get();
@@ -162,56 +264,34 @@ final class TrainPreparation {
             return TemporaryTrains.register(level, train, station, journey.get(), series);
         }
 
-        private boolean queueCopies() {
-            // Queue the cached copies together so the workers can overlap them.
-            // At most one cache miss runs its Create assembly per request per tick.
+        private Lookup lookup;
+
+        private void releaseLookup() {
+            if (lookup == null) return;
+            if (--lookup.users == 0) {
+                lookups.remove(lookup.key, lookup);
+                lookup.cancel();
+            }
+            lookup = null;
+        }
+
+        private boolean queueCopies(long deadline) {
             while (copies.size() < formation.size()) {
-                var blueprint = formation.get(copies.size());
-                var key = new CacheKey(level, blueprint, FORWARD);
-                var snapshot = cache.get(key);
-                if (snapshot != null) {
-                    copies.add(CompletableFuture.supplyAsync(snapshot::copy, workers()));
-                    continue;
-                }
-                var lookup = lookups.get(key);
+                if (System.nanoTime() >= deadline) return false;
                 if (lookup == null) {
-                    if (lookups.size() >= Performance.PREPARATIONS.get()) {
-                        lookups.values().removeIf(CompletableFuture::isDone);
-                        if (lookups.size() >= Performance.PREPARATIONS.get()) return false;
-                    }
-                    var input = CarriageDiskCache.input(level, blueprint, FORWARD);
-                    lookups.put(key, caches.readCarriage(() -> CarriageDiskCache.load(input),
-                        new CarriageDiskCache.Lookup(null, null)));
-                    return false;
-                }
-                if (!lookup.isDone()) return false;
-                lookups.remove(key);
-                var entry = lookup.join();
-                if (entry.snapshot() != null) {
-                    // Validate the disk payload once before sharing it with the in-memory cache.
-                    try {
-                        var saved = entry.snapshot();
-                        var restored = saved.copy().restore(level);
-                        if (restored.getBlocks().size() != blueprint.blocks().size() + 2
-                            || !blueprint.blocks().stream().allMatch(pos ->
-                                restored.getBlocks().containsKey(TrainTemplate.orient(pos, FORWARD)))
-                            || !restored.getBlocks().containsKey(net.minecraft.core.BlockPos.ZERO)
-                            || !restored.getBlocks().containsKey(net.minecraft.core.BlockPos.ZERO.relative(FORWARD, -blueprint.bogeySpacing()))) {
-                            throw new IllegalStateException("Cached carriage does not match its blueprint");
-                        }
-                        caches.carriageResult(true);
-                        cache.put(key, saved);
+                    var key = new CacheKey(level, formation.get(copies.size()), FORWARD);
+                    var snapshot = cache.get(key);
+                    if (snapshot != null) {
+                        copies.add(CompletableFuture.supplyAsync(snapshot::copy, workers()));
                         continue;
-                    } catch (RuntimeException error) {
-                        LogUtils.getLogger().debug("Rebuilding invalid carriage cache {}", entry.file(), error);
                     }
+                    lookup = lookups.computeIfAbsent(key, Lookup::new);
+                    if (lookup.users++ > 0) joins++;
                 }
-                if (entry.file() != null) caches.carriageResult(false);
-                var fresh = TemplateContraptions.snapshot(blueprint, level, FORWARD);
-                cache.put(key, fresh);
-                if (entry.file() != null) {
-                    caches.writeCarriage(() -> CarriageDiskCache.save(entry.file(), fresh), entry.file().getParent());
-                }
+                lookup.advance(deadline);
+                if (lookup.result == null) return false;
+                copies.add(CompletableFuture.supplyAsync(lookup.result::copy, workers()));
+                releaseLookup();
                 return false;
             }
             return true;

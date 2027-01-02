@@ -77,12 +77,18 @@ final class CallDispatch {
         values.put("searched", searchesStarted);
         values.put("shared", sharedSearches);
         values.put("reused", reusedExits);
+        values.put("adopted", cachedReroutes);
+        values.put("warmRestored", warmRestored);
+        values.put("warmFallback", warmFallback);
         values.put("restored", diskRestored);
         values.put("fallback", diskFallback);
         values.put("warming", (long) heat.queued() + (warming == null ? 0 : 1));
         values.put("warmed", warmed);
         values.put("paused", paused);
     }
+    private long cachedReroutes;
+    private long warmRestored;
+    private long warmFallback;
     private long reusedExits;
     private long diskRestored;
     private long diskFallback;
@@ -491,14 +497,16 @@ final class CallDispatch {
                 result = restore.result();
                 restore = null;
                 if (result != null) {
-                    diskRestored++;
+                    if (this == warming) warmRestored++;
+                    else diskRestored++;
                     return;
                 }
-                diskFallback++;
+                if (this == warming) warmFallback++;
+                else diskFallback++;
             }
             if (!probing) {
                 probing = true;
-                searchesStarted++;
+                if (this != warming) searchesStarted++;
             }
             var probe = queue.removeFirst();
             dependencies.include(probe.point.edge);
@@ -674,6 +682,7 @@ final class CallDispatch {
 
     void warmup(MinecraftServer server) {
         boolean allowed = TrainRuntime.warmupAllowed(server);
+        if (allowed) caches.storage().allowCarriageWrites();
         if (Performance.WARMUP_STEPS.get() == 0) {
             warming = null;
             if (allowed && budget.warmupTimeLeft()) caches.storage().allowBackground(true);
@@ -1390,6 +1399,7 @@ final class CallDispatch {
         final ArrayDeque<Probe> queue = new ArrayDeque<>();
         final ArrayDeque<ApproachRoute> deferred = new ArrayDeque<>();
         final ArrayDeque<Exit> cached = new ArrayDeque<>();
+        final Set<ApproachRoute> cachedRoutes = new HashSet<>();
         final Set<ApproachRoute> attempted = new HashSet<>();
         HeadKey headKey;
         final Dependencies dependencies;
@@ -1556,6 +1566,7 @@ final class CallDispatch {
                         SignalControl.release(train);
                         RailTraffic.register(train, null);
                         journey.withExits(route.exits());
+                        if (cachedRoutes.contains(route)) cachedReroutes++;
                         tickets.junctionPending = false;
                         TrainRuntime.changed(train, TrainChange.NAVIGATION);
                         Create.RAILWAYS.markTracksDirty();
@@ -1573,6 +1584,7 @@ final class CallDispatch {
                     var exit = cached.removeFirst();
                     if (exit.position() >= head.position && attempted.add(exit.route())) {
                         route = exit.route();
+                        cachedRoutes.add(route);
                         reusedExits++;
                     }
                     continue;

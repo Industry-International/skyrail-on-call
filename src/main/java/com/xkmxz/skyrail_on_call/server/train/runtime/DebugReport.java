@@ -33,9 +33,11 @@ public final class DebugReport {
         if (module.equals("all") || module.equals("config")) report.section("配置与模板", report::settings);
         boolean routes = module.equals("routes");
         boolean cache = module.equals("cache");
-        if (cache || routes || module.equals("all")) {
+        if (cache || routes || module.equals("dispatch") || module.equals("all")) {
             report.section("缓存与 ECS", () -> {
                 if (cache) TrainRuntime.caches().describe(report::line);
+                report.line("前台物理读盘 = call + reroute，合并只计一次。warm / history / geometry 为后台读取。");
+                report.line("restored 为前台重绑成功，reused 为缓存出口复核，adopted 为最终采用。耗时单位为微秒。");
                 report.line(TrainRuntime.cacheMetrics().toString());
             });
         }

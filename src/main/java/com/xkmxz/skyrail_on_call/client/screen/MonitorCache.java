@@ -28,6 +28,13 @@ final class MonitorCache {
     // 同一路径快速重开时，先完成上个界面的写入。
     private static CompletableFuture<Void> pending = CompletableFuture.completedFuture(null);
     private final Path file;
+    private final java.util.concurrent.atomic.AtomicInteger tasks = new java.util.concurrent.atomic.AtomicInteger();
+
+    private void track(CompletableFuture<Void> task) {
+        tasks.incrementAndGet();
+        pending = task.whenComplete((ignored, error) -> tasks.decrementAndGet());
+    }
+
     private volatile int entries = -1;
     private volatile long hits;
     private volatile long misses;
@@ -38,7 +45,7 @@ final class MonitorCache {
     }
 
     int queued() {
-        return pending.isDone() ? 0 : 1;
+        return tasks.get();
     }
 
     MonitorCache(Minecraft client) {
@@ -64,11 +71,11 @@ final class MonitorCache {
             LogUtils.getLogger().warn("Monitor cache read failed", error);
             return null;
         });
-        pending = result.thenAccept(state -> {
+        track(result.thenAccept(state -> {
             entries = state == null ? 0 : 1;
             if (state == null) misses++;
             else hits++;
-        });
+        }));
         return result;
     }
 
@@ -114,7 +121,7 @@ final class MonitorCache {
     }
 
     void discard() {
-        if (file != null) pending = pending.thenRunAsync(() -> {
+        if (file != null) track(pending.thenRunAsync(() -> {
             var source = CacheDirectories.monitorSource(file);
             delete(source);
             if (entries == 1) invalidations++;
@@ -122,7 +129,7 @@ final class MonitorCache {
         }, Util.ioPool()).exceptionally(error -> {
             LogUtils.getLogger().warn("Monitor cache discard failed", error);
             return null;
-        });
+        }));
     }
 
     private static void delete(Path source) {
@@ -136,7 +143,7 @@ final class MonitorCache {
     void save(State live, List<Sample> samples) {
         if (file == null) return;
         var snapshot = new State(1, live.world(), live.now(), live.seconds(), live.mask(), samples);
-        pending = pending.thenRunAsync(() -> {
+        track(pending.thenRunAsync(() -> {
             var buf = new FriendlyByteBuf(Unpooled.buffer());
             try {
                 buf.writeByte(2);
@@ -160,6 +167,6 @@ final class MonitorCache {
         }, Util.ioPool()).exceptionally(error -> {
             LogUtils.getLogger().warn("Monitor cache write failed", error);
             return null;
-        });
+        }));
     }
 }

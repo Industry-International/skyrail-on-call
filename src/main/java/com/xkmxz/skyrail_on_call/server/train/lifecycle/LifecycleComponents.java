@@ -30,6 +30,7 @@ public final class LifecycleComponents {
 
     public void metrics(Map<String, Long> values) {
         calls.metrics(values);
+        preparation.metrics(values);
     }
 
     public void describeDispatch(java.util.function.Consumer<String> output) {

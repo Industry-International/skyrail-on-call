@@ -40,8 +40,21 @@ public final class RouteStorage {
     private static final int MAX_BYTES = 4 * 1024 * 1024;
     private static final Gson JSON = new Gson();
     private final CacheIoScheduler scheduler;
-    private final AtomicLong hits = new AtomicLong();
-    private final AtomicLong misses = new AtomicLong();
+    public enum Source {
+        REROUTE("reroute", Priority.REROUTE), CALL("call", Priority.READ),
+        WARMUP("warm", Priority.WARMUP), HISTORY("history", Priority.WARMUP), GEOMETRY("geometry", Priority.GEOMETRY);
+
+        final String key;
+        final Priority priority;
+
+        Source(String key, Priority priority) {
+            this.key = key;
+            this.priority = priority;
+        }
+    }
+
+    private final long[] hits = new long[Source.values().length];
+    private final long[] misses = new long[Source.values().length];
     private final AtomicLong expired = new AtomicLong();
     private final AtomicLong removed = new AtomicLong();
     private final AtomicLong carRemoved = new AtomicLong();
@@ -49,24 +62,36 @@ public final class RouteStorage {
     private volatile long lifetime;
     private volatile int carriageLimit = 256;
     private boolean trimmingCarriages;
+    private boolean initialScan;
     private boolean carriageDirty;
+    private final java.util.Set<Path> directories = new java.util.HashSet<>();
+    private final java.util.Set<Path> unscanned = new java.util.LinkedHashSet<>();
     private final Map<Path, Long> routeSizes = new HashMap<>();
     private volatile long routeBytes = -1;
     private volatile long carriageBytes = -1;
 
-    RouteStorage(CacheIoScheduler scheduler) {
+    private final CacheIoScheduler carriageScheduler;
+
+    RouteStorage(CacheIoScheduler scheduler, CacheIoScheduler carriageScheduler) {
+        this.carriageScheduler = carriageScheduler;
         this.scheduler = scheduler;
     }
 
     synchronized void metrics(Map<String, Long> values) {
-        values.put("diskHits", hits.get());
-        values.put("diskMisses", misses.get());
+        for (var source : Source.values()) {
+            values.put(source.key + "Hits", hits[source.ordinal()]);
+            values.put(source.key + "Misses", misses[source.ordinal()]);
+        }
+        values.put("diskHits", hits[Source.CALL.ordinal()] + hits[Source.REROUTE.ordinal()]);
+        values.put("diskMisses", misses[Source.CALL.ordinal()] + misses[Source.REROUTE.ordinal()]);
         values.put("saved", writes.get());
         values.put("errors", errors.get());
         values.put("expired", expired.get());
         values.put("removed", removed.get());
         values.put("carRemoved", carRemoved.get());
         values.put("merged", merged);
+        values.put("scanned", (long) routeSizes.size());
+        values.put("directories", (long) directories.size());
         values.put("routeKiB", routeBytes >> 10);
         values.put("carKiB", carriageBytes >> 10);
     }
@@ -80,7 +105,7 @@ public final class RouteStorage {
         carriageDirty = false;
         var job = new DirectoryJob<>(directory, null, null);
         job.carriages = true;
-        trimmingCarriages = scheduler.submit(Priority.MAINTENANCE, job);
+        trimmingCarriages = carriageScheduler.submit(Priority.MAINTENANCE, job);
     }
 
     private boolean expired(long time) {
@@ -99,13 +124,33 @@ public final class RouteStorage {
 
     void beginTick() {
         scheduler.beginTick();
+        carriageScheduler.beginTick();
         limitBytes = (long) Performance.DISK_MB.get() << 20;
         lifetime = Performance.DISK_DAYS.get() * 86_400_000L;
         carriageLimit = Performance.CARRIAGE_FILES.get();
     }
 
-    public void allowBackground(boolean maintenanceOnly) {
+    private void observe(Path directory) {
+        if (directories.add(directory)) unscanned.add(directory);
+    }
+
+    public synchronized void allowBackground(boolean maintenanceOnly) {
+        if (!unscanned.isEmpty()) {
+            var path = unscanned.iterator().next();
+            if (scheduler.submit(Priority.MAINTENANCE, new DirectoryJob<>(path, null, null)))
+                unscanned.remove(path);
+        }
         scheduler.allowBackground(maintenanceOnly);
+    }
+
+    public void allowCarriageWrites() {
+        if (!initialScan && carriageLimit > 0) {
+            initialScan = carriageScheduler.submit(Priority.MAINTENANCE, () -> {
+                trimCarriages(CacheDirectories.trains());
+                return true;
+            });
+        }
+        carriageScheduler.allowBackground(true);
     }
 
     public boolean busy() {
@@ -131,9 +176,10 @@ public final class RouteStorage {
         return new FileKey(root.resolve(segment(dimension)).resolve("v1"), world + "\n" + dimension + "\n" + request);
     }
 
-    public <T> CompletableFuture<Map<String, T>> recentGeometry(String dimension, Class<T> type) {
+    public synchronized <T> CompletableFuture<Map<String, T>> recentGeometry(String dimension, Class<T> type) {
         var prefix = key(dimension, "geometry/");
         if (prefix == null) return CompletableFuture.completedFuture(Map.of());
+        observe(prefix.directory.resolve("geometry"));
         var job = new DirectoryJob<>(prefix.directory.resolve("geometry"), prefix.identity, type);
         if (!scheduler.submit(Priority.GEOMETRY, job)) job.cancel();
         return job.result;
@@ -144,14 +190,21 @@ public final class RouteStorage {
         final Class<T> type;
         final CompletableFuture<T> result = new CompletableFuture<>();
 
-        ReadJob(FileKey file, Class<T> type) {
+        Source source;
+
+        ReadJob(FileKey file, Class<T> type, Source source) {
+            this.source = source;
             key = new ReadKey(file, type);
             this.type = type;
         }
 
         @Override
         public boolean runBatch() {
-            finish(load(key.file, type));
+            Source started;
+            synchronized (RouteStorage.this) {
+                started = source;
+            }
+            finish(load(key.file, type, started));
             return true;
         }
 
@@ -168,8 +221,9 @@ public final class RouteStorage {
         }
     }
 
-    public synchronized <T> CompletableFuture<T> read(FileKey file, Class<T> type, boolean warmup) {
+    public synchronized <T> CompletableFuture<T> read(FileKey file, Class<T> type, Source source) {
         if (file == null || closed || limitBytes == 0) return CompletableFuture.completedFuture(null);
+        observe(file.directory);
         var write = pendingWrites.get(file);
         if (write != null && type.isInstance(write.snapshot)) {
             return CompletableFuture.completedFuture(type.cast(write.snapshot));
@@ -177,19 +231,24 @@ public final class RouteStorage {
         var existing = reads.get(new ReadKey(file, type));
         if (existing != null) {
             merged++;
-            if (!warmup) scheduler.promote(existing, Priority.READ);
+            if (source.priority.compareTo(existing.source.priority) < 0) {
+                existing.source = source;
+                scheduler.promote(existing, source.priority);
+            }
             return existing.result.thenApply(type::cast);
         }
-        var job = new ReadJob<>(file, type);
+        var job = new ReadJob<>(file, type, source);
         reads.put(job.key, job);
-        if (!scheduler.submit(warmup ? Priority.WARMUP : Priority.READ, job)) job.cancel();
+        if (!scheduler.submit(source.priority, job)) job.cancel();
         return job.result.copy();
     }
 
-    private <T> T load(FileKey key, Class<T> type) {
+    private <T> T load(FileKey key, Class<T> type, Source source) {
         var result = decode(key, type);
-        if (result == null) misses.incrementAndGet();
-        else hits.incrementAndGet();
+        synchronized (this) {
+            if (result == null) misses[source.ordinal()]++;
+            else hits[source.ordinal()]++;
+        }
         return result;
     }
 
@@ -222,6 +281,7 @@ public final class RouteStorage {
 
     public synchronized boolean write(FileKey file, Object snapshot, boolean warmup) {
         if (file == null || closed || limitBytes == 0) return false;
+        observe(file.directory);
         var previous = pendingWrites.get(file);
         if (previous != null && !previous.started) {
             previous.snapshot = snapshot;
@@ -315,8 +375,23 @@ public final class RouteStorage {
             this.type = type;
         }
 
+        private void publishSize() {
+            synchronized (RouteStorage.this) {
+                long previous = routeSizes.getOrDefault(directory, 0L);
+                routeSizes.put(directory, bytes);
+                routeBytes = Math.max(0, routeBytes) + bytes - previous;
+            }
+        }
+
         @Override
         public boolean runBatch() throws IOException {
+            if (cursor == null && prefix == null && Files.notExists(directory)) {
+                if (carriages) {
+                    carriageBytes = 0;
+                    trimmingCarriages = false;
+                } else publishSize();
+                return true;
+            }
             if (result.isCancelled() || (carriages ? carriageLimit == 0 : limitBytes == 0) || !Files.isDirectory(directory)) {
                 cancel();
                 return true;
@@ -327,7 +402,7 @@ public final class RouteStorage {
             }
             if (stream != null) {
                 for (int i = 0; i < 64; i++) {
-                    if (scheduler.yieldBackground()) return false;
+                    if ((carriages ? carriageScheduler : scheduler).yieldBackground()) return false;
                     if (!cursor.hasNext()) {
                         stream.close();
                         stream = null;
@@ -348,7 +423,7 @@ public final class RouteStorage {
                 }
             } else {
                 for (int i = 0; i < 64 && index < files.size(); i++) {
-                    if (scheduler.yieldBackground()) return false;
+                    if ((carriages ? carriageScheduler : scheduler).yieldBackground()) return false;
                     var file = files.get(index++);
                     bytes += file.bytes;
                     boolean excess = carriages ? index > carriageLimit
@@ -368,9 +443,7 @@ public final class RouteStorage {
                     trimmingCarriages = false;
                     if (carriageDirty) trimCarriages(directory);
                 } else {
-                    long previous = routeSizes.getOrDefault(directory, 0L);
-                    routeSizes.put(directory, bytes);
-                    routeBytes = Math.max(0, routeBytes) + bytes - previous;
+                    publishSize();
                 }
             }
             result.complete(loaded);
@@ -382,7 +455,7 @@ public final class RouteStorage {
                 String identity = in.readUTF();
                 var file = new FileKey(directory, identity);
                 if (!identity.startsWith(prefix) || !file.file().equals(path)) return;
-                var value = load(file, type);
+                var value = load(file, type, Source.GEOMETRY);
                 if (value != null) loaded.put(identity, value);
             } catch (IOException failure) {
                 failed(path, failure);
@@ -413,5 +486,6 @@ public final class RouteStorage {
     public void close() {
         scheduler.close();
         closed = true;
+        carriageScheduler.close();
     }
 }

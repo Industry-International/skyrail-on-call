@@ -22,8 +22,9 @@ public final class CacheManager {
 
     private final Map<String, MemoryCache<?, ?>> modules = new LinkedHashMap<>();
     private World world;
-    private final CacheIoScheduler scheduler = new CacheIoScheduler();
-    private final RouteStorage storage = new RouteStorage(scheduler);
+    private final CacheIoScheduler scheduler = new CacheIoScheduler(false);
+    private final CacheIoScheduler carriages = new CacheIoScheduler(true);
+    private final RouteStorage storage = new RouteStorage(scheduler, carriages);
     private long carriageHits;
     private long carriageMisses;
     private final java.util.concurrent.atomic.AtomicLong saved = new java.util.concurrent.atomic.AtomicLong();
@@ -41,7 +42,7 @@ public final class CacheManager {
                 result.complete(fallback);
             }
         };
-        if (!scheduler.submit(CacheIoScheduler.Priority.READ, job)) job.cancel();
+        if (!carriages.submit(CacheIoScheduler.Priority.READ, job)) job.cancel();
         return result;
     }
 
@@ -50,20 +51,38 @@ public final class CacheManager {
         else carriageMisses++;
     }
 
-    public void writeCarriage(BooleanSupplier write, Path directory) {
+    private final java.util.Set<Path> pending = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private long mergedWrites;
+
+    public void writeCarriage(BooleanSupplier write, Path file) {
         if (Performance.CARRIAGE_FILES.get() == 0) return;
-        scheduler.submit(CacheIoScheduler.Priority.WRITE, () -> {
-            if (write.getAsBoolean()) {
-                saved.incrementAndGet();
-                storage.trimCarriages(directory);
+        // 文件名由模板内容及版本决定，相同文件只需提交一次。
+        if (!pending.add(file)) {
+            mergedWrites++;
+            return;
+        }
+        var job = new CacheIoScheduler.Job() {
+            public boolean runBatch() {
+                if (write.getAsBoolean()) {
+                    saved.incrementAndGet();
+                    storage.trimCarriages(file.getParent());
+                }
+                pending.remove(file);
+                return true;
             }
-            return true;
-        });
+
+            public void cancel() {
+                pending.remove(file);
+            }
+        };
+        if (!carriages.submit(CacheIoScheduler.Priority.WRITE, job)) job.cancel();
     }
 
     public Map<String, Long> metrics() {
         var values = new LinkedHashMap<String, Long>();
         scheduler.metrics(values);
+        carriages.metrics(values);
+        values.put("carMergedWrites", mergedWrites);
         storage.metrics(values);
         values.put("carHits", carriageHits);
         values.put("carMisses", carriageMisses);
@@ -112,7 +131,7 @@ public final class CacheManager {
     public void describe(Consumer<String> output) {
         if (world != null) output.accept("缓存世界=" + world.folder + " uuid=" + world.id);
         output.accept(storage.describe());
-        output.accept("缓存统计 " + metrics());
+        output.accept("车厢磁盘 " + carriages.describe());
         modules.forEach((name, module) -> output.accept("缓存 " + name + " " + module.stats()));
     }
 

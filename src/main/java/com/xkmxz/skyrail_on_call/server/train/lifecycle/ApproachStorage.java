@@ -112,11 +112,11 @@ final class ApproachStorage {
     }
 
     Restore read(long tick) {
-        return read(tick, false);
+        return new Restore(storage.read(file, Data.class, RouteStorage.Source.REROUTE), tick + 4);
     }
 
     Restore read(long tick, boolean warmup) {
-        return new Restore(storage.read(file, Data.class, warmup), warmup ? Long.MAX_VALUE : tick + 4);
+        return new Restore(storage.read(file, Data.class, warmup ? RouteStorage.Source.WARMUP : RouteStorage.Source.CALL), warmup ? Long.MAX_VALUE : tick + 4);
     }
 
     final class Restore {
@@ -142,7 +142,7 @@ final class ApproachStorage {
         }
 
         void promote(long tick) {
-            if (!future.isDone()) future = storage.read(file, Data.class, false);
+            if (!future.isDone()) future = storage.read(file, Data.class, RouteStorage.Source.CALL);
             deadline = tick + 4;
         }
 
