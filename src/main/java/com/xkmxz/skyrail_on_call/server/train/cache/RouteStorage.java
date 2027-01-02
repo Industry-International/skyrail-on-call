@@ -46,6 +46,15 @@ public final class RouteStorage {
     private String world;
     private Path root;
     private volatile boolean closed;
+    private volatile boolean warmupPaused;
+
+    public void pauseWarmup(boolean paused) {
+        warmupPaused = paused;
+    }
+
+    public boolean busy() {
+        return worker.getActiveCount() > 0 || !worker.getQueue().isEmpty();
+    }
 
     private static String hash(String key) {
         return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
@@ -78,12 +87,13 @@ public final class RouteStorage {
                     record Recent(Path path, long time) {}
                     var paths = new java.util.ArrayList<Recent>();
                     for (var path : files) {
+                        if (closed || warmupPaused || !worker.getQueue().isEmpty()) return results;
                         if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
                             paths.add(new Recent(path, Files.getLastModifiedTime(path).toMillis()));
                     }
                     paths.sort(Comparator.comparingLong(Recent::time).reversed());
                     for (var recent : paths.subList(0, Math.min(paths.size(), 16))) {
-                        if (closed) break;
+                        if (closed || warmupPaused || !worker.getQueue().isEmpty()) break;
                         var path = recent.path();
                         try (var in = new DataInputStream(new GZIPInputStream(Files.newInputStream(path)))) {
                             String identity = in.readUTF();

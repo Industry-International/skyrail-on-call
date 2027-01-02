@@ -122,7 +122,11 @@ public final class CallJourney {
                     }
                     double remaining = journey.graphApproach() ? distanceAlongTrack(stop, train, journey, ApproachRoute.of(train))
                         : legacyPlatform ? 0 : distanceToStop(train, journey);
-                    if (!Double.isFinite(remaining)) {
+                    boolean unresolved = journey.graphApproach() && journey.direction() == 1 && Double.isNaN(remaining);
+                    TemporaryTrains.junctionPending(train, unresolved);
+                    if (unresolved) {
+                        MotionResolver.park(train, ConstraintSource.JOURNEY);
+                    } else if (!Double.isFinite(remaining)) {
                         failApproach(server, train, journey, now);
                     } else if (remaining <= EPSILON && (remaining <= 0 || stop == null || stop.platform() == null
                         || StationStops.headAligned(train, stop.platform()))) {
@@ -219,6 +223,7 @@ public final class CallJourney {
         }
     }
 
+    /** NaN 表示道岔选择缺失或已失效，允许停车后重新选路。其他不可达情况返回正无穷。 */
     public static double distanceAlongTrack(TrainPlacement.TrackAnchor stop, Train train, JourneyState journey, ApproachRoute route) {
         if (stop == null || stop.graph() != train.graph || stop.forward() != journey.axis()
             || !stop.allows(journey.arrivalSide())
@@ -261,8 +266,9 @@ public final class CallJourney {
             TravellingPoint before = copy(scout);
             var reason = advance(graph, scout, direction * SCOUT_STEP, null,
                 platformProbe == null ? null : platformProbe.listener, false, null, 0, route);
+            if (reason == StopReason.JUNCTION) return Double.NaN;
             if (platformProbe != null && platformProbe.crossed) {
-                if (reason == StopReason.JUNCTION || reason == StopReason.PORTAL
+                if (reason == StopReason.PORTAL
                     || !platform.canApproachFrom(scout.node2)) return Double.POSITIVE_INFINITY;
                 return distance + platformProbe.distance(graph, before, SCOUT_STEP, null);
             }

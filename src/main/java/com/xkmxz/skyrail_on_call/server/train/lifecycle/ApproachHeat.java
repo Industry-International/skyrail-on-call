@@ -63,21 +63,29 @@ final class ApproachHeat {
         }
     }
 
-    Target next(long tick) {
+    Target peek(long tick) {
         if (file == null || loading != null) return null;
         if (pending.isEmpty() && tick >= refresh) {
             refresh = tick + 600;
             var scores = ranked();
             for (var score : scores) if (score.count >= 2) pending.addLast(score.target);
-            if (tick >= decayAt) {
+            boolean decay = tick >= decayAt;
+            if (decay) {
                 decayAt = tick + 12_000;
                 dirty |= !counts.isEmpty();
                 counts.replaceAll((key, value) -> value - Math.max(1, value / 4));
                 counts.values().removeIf(value -> value == 0);
             }
-            save();
+            if (dirty) {
+                storage.write(file, new History(decay ? ranked() : scores));
+                dirty = false;
+            }
         }
-        return pending.pollFirst();
+        return pending.peekFirst();
+    }
+
+    void consume() {
+        pending.removeFirst();
     }
 
     void save() {

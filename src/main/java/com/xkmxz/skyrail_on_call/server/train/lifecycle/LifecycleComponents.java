@@ -32,14 +32,18 @@ public final class LifecycleComponents {
         calls.describe(output);
     }
 
-    public void dispatch(MinecraftServer server, long now) {
+    public void dispatch(long now) {
         TrainRuntime.expect(TrainPhase.LIFECYCLE);
         calls.releaseCompleted();
         budget.beginTick();
         calls.tick(now);
         preparation.tick();
+        budget.finishDispatch();
+    }
+
+    public void warmup(MinecraftServer server) {
+        budget.beginWarmup();
         calls.warmup(server);
-        if (budget.timeLeft() && TrainRuntime.warmupAllowed(server)) TrainRuntime.geometry().preload(server);
     }
 
     private void detach(Train train) {

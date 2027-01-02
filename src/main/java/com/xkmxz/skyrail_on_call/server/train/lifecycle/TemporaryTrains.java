@@ -79,6 +79,10 @@ public final class TemporaryTrains {
         return TrainStatus.hasCall(GlobalPos.of(level.dimension(), signPos));
     }
 
+    public static void junctionPending(Train train, boolean pending) {
+        TrainRuntime.lifecycle().calls.junctionPending(train, pending);
+    }
+
     public static boolean pending(GlobalPos station) {
         return TrainRuntime.lifecycle().calls.pending(station);
     }

@@ -8,6 +8,8 @@ final class DispatchBudget {
     private int checks;
     private int samples;
     private long deadline;
+    private long spareNanos;
+    private long warmupDeadline;
     private boolean preparationPending;
     private boolean reservePreparation;
 
@@ -26,6 +28,18 @@ final class DispatchBudget {
 
     boolean timeLeft() {
         return System.nanoTime() < deadline;
+    }
+
+    void finishDispatch() {
+        spareNanos = Math.max(0, deadline - System.nanoTime());
+    }
+
+    void beginWarmup() {
+        warmupDeadline = System.nanoTime() + Math.min(spareNanos, Performance.WARMUP_MICROS.get() * 1000L);
+    }
+
+    boolean warmupTimeLeft() {
+        return System.nanoTime() < warmupDeadline;
     }
 
     boolean check() {

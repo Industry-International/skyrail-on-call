@@ -29,6 +29,8 @@ import com.xkmxz.skyrail_on_call.server.train.navigation.RemoteTrackDestination;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainChange;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
+import com.xkmxz.skyrail_on_call.train.state.JourneyState;
+import com.xkmxz.skyrail_on_call.train.state.TemporaryTrain;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -228,8 +230,10 @@ public final class SignalControl {
     // Create 在 Carriage.travel 中叠加车厢间距和转向架修正，按轮对的最终位移检查两端。
     public static double limitTravel(Train train, TravellingPoint point, double distance) {
         if (distance > 0 && train.graph != null && point == CallJourney.front(train, 1)) {
-            var route = ApproachRoute.of(train);
-            if (!route.exits().isEmpty()) {
+            var journey = ((TemporaryTrain) train).skyrail$journey();
+            if (journey != null && journey.phase() == JourneyState.Phase.APPROACH
+                && (journey.graphApproach() || !journey.exits().isEmpty())) {
+                var route = ApproachRoute.of(train);
                 var probe = new TravellingPoint(point.node1, point.node2, point.edge, point.position, point.upsideDown);
                 if (!CallJourney.followRoute(train.graph, probe, distance, route)) {
                     MotionResolver.stop(train, CallJourney.StopReason.JUNCTION, ConstraintSource.SIGNAL);
@@ -251,13 +255,13 @@ public final class SignalControl {
         return 0;
     }
 
-    public static boolean canReroute(Train train) {
+    public static boolean canReroute(Train train, boolean junctionPending) {
         if (train.speed != 0 || train.navigation.destination != null || !train.reservedSignalBlocks.isEmpty()
             || NavigationTrips.heldForPassing(train)) return false;
         var scan = components().signals.get(train);
         if (scan != null && (scan.entered != null || !scan.groups.isEmpty() || scan.search != null
             || scan.uncertainEntry || scan.invalidated)) return false;
-        return stoppedAtSignal(train) || RailTraffic.waiting(train);
+        return junctionPending || stoppedAtSignal(train) || RailTraffic.waiting(train);
     }
 
     public static void release(Train train) {

@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import com.simibubi.create.content.trains.graph.TrackEdge;
+import com.simibubi.create.content.trains.graph.TrackNode;
 import com.simibubi.create.content.trains.graph.TrackNodeLocation;
 import com.xkmxz.skyrail_on_call.server.train.cache.RouteStorage;
 import com.xkmxz.skyrail_on_call.server.train.cache.TrackSnapshot;
@@ -23,7 +24,7 @@ import net.minecraft.world.level.ChunkPos;
 
 /** 一侧的静态探测结果。探测过程中增量采集，恢复时按派车配额逐项绑定。 */
 final class ApproachStorage {
-    private record Segment(TrackSnapshot edge, List<TrackSnapshot> incoming) {}
+    private record Segment(TrackSnapshot edge, List<TrackSnapshot> from, List<TrackSnapshot> to) {}
     private record Turn(Node junction, Node exit) {}
     private record Point(int edge, double position, boolean inverted, int distance, int branch, int chunks, int route) {}
     private record Data(List<Segment> edges, List<List<Turn>> routes, List<long[]> chunks, List<Point> points) {}
@@ -45,7 +46,7 @@ final class ApproachStorage {
         this.key = key;
         this.storage = storage;
         var a = key.anchor();
-        String identity = "approach/" + TrackSnapshot.of(a.edge()) + "/" + a.position() + "/" + a.upsideDown()
+        String identity = "approach/v2/" + TrackSnapshot.of(a.edge()) + "/" + a.position() + "/" + a.upsideDown()
             + "/" + a.axis() + "/" + a.platform() + "/" + a.positive() + "/" + a.negative() + "/" + key.side()
             + "/" + a.distance() + "/" + a.steps() + "/" + a.branches() + "/" + a.chunks() + "/" + key.bounds();
         if (incoming != null) identity += "/head/" + TrackSnapshot.of(incoming);
@@ -53,17 +54,23 @@ final class ApproachStorage {
     }
 
     private static Segment segment(SideKey key, TrackEdge edge) {
+        var from = neighbors(key, edge.node1);
+        var to = neighbors(key, edge.node2);
+        return from == null || to == null ? null : new Segment(TrackSnapshot.of(edge), from, to);
+    }
+
+    private static List<TrackSnapshot> neighbors(SideKey key, TrackNode node) {
         var graph = key.anchor().graph();
         var incoming = new ArrayList<TrackSnapshot>();
-        for (var other : graph.getConnectionsFrom(edge.node1).keySet()) {
-            var previous = graph.getConnectionsFrom(other).get(edge.node1);
+        for (var other : graph.getConnectionsFrom(node).keySet()) {
+            var previous = graph.getConnectionsFrom(other).get(node);
             if (previous == null || previous.isInterDimensional()) return null;
             incoming.add(TrackSnapshot.of(previous));
         }
         incoming.sort(java.util.Comparator.comparingInt((TrackSnapshot s) -> s.from().x())
             .thenComparingInt(s -> s.from().y()).thenComparingInt(s -> s.from().z())
             .thenComparingInt(s -> s.from().offset()));
-        return new Segment(TrackSnapshot.of(edge), List.copyOf(incoming));
+        return List.copyOf(incoming);
     }
 
     void observe(TrackEdge edge) {
@@ -182,8 +189,7 @@ final class ApproachStorage {
                     }
                 }
                 if (index < saved.points.size()) return false;
-                exits.replaceAll((edge, list) -> List.copyOf(list));
-                result = new Snapshot(List.copyOf(candidates), Map.copyOf(exits), index, dependencies);
+                result = Snapshot.completed(candidates, exits, index, dependencies);
             } catch (RuntimeException invalid) {
                 result = null;
             }

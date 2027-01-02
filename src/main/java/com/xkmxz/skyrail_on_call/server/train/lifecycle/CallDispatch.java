@@ -104,7 +104,7 @@ final class CallDispatch {
         approachTickets.forEach((train, tickets) -> {
             var work = tickets.reroute;
             output.accept("train=" + train.id + " chunks=" + tickets.chunks + " retryAt=" + tickets.retryAt
-                + (work == null ? "" : " rerouteBranches=" + work.branches[0] + " remaining=" + work.remaining
+                + (work == null ? "" : " rerouteBranches=" + work.branches.count + " remaining=" + work.remaining
                 + " deferred=" + work.deferred.size() + " loading=" + work.extra.chunks));
         });
     }
@@ -136,7 +136,14 @@ final class CallDispatch {
     // 改道搜索遇到车头就停止，局部出口绝不能作为完整的发车点集合使用。
     private record HeadKey(SideKey side, TrackEdge incoming) implements RouteKey {}
     record Exit(double position, ApproachRoute route) {}
-    record Snapshot(List<Candidate> candidates, Map<TrackEdge, List<Exit>> exits, int weight, Dependencies dependencies) {}
+    record Snapshot(List<Candidate> candidates, Map<TrackEdge, List<Exit>> exits, int weight, Dependencies dependencies) {
+        // 搜索和恢复完成后交出集合所有权，避免发布时遍历整个候选集。
+        static Snapshot completed(List<Candidate> candidates, Map<TrackEdge, List<Exit>> exits,
+                                  int weight, Dependencies dependencies) {
+            return new Snapshot(java.util.Collections.unmodifiableList(candidates),
+                java.util.Collections.unmodifiableMap(exits), weight, dependencies);
+        }
+    }
 
     record Candidate(TrackEdge edge, double position, boolean upsideDown,
                              int arrivalSide, int distance, Set<ChunkPos> approach,
@@ -329,6 +336,11 @@ final class CallDispatch {
         return false;
     }
 
+    private static final class Branches {
+        int count = 1;
+        boolean truncated;
+    }
+
     private static final class Probe {
         private TravellingPoint point;
         private final Set<ChunkPos> chunks;
@@ -358,7 +370,7 @@ final class CallDispatch {
         }
 
         // 统一将轮点朝向车站，反向移动半格。每次跨节点时记下正向行驶应取的出口。
-        String advance(TrackGraph graph, int choice, ArrayDeque<Probe> queue, int[] branches) {
+        String advance(TrackGraph graph, int choice, ArrayDeque<Probe> queue, Branches branches) {
             var previous = TrainPlacement.copy(point);
             boolean[] portal = {false};
             boolean[] ambiguous = {false};
@@ -366,12 +378,16 @@ final class CallDispatch {
                 var choices = new ArrayList<>(options.getSecond());
                 choices.sort(Map.Entry.comparingByKey(Comparator.comparing(TrackNode::getLocation)));
                 if (choice == 0) {
-                    for (int i = 1; i < choices.size() && branches[0] < Performance.BRANCHES.get(); i++) {
-                        branches[0]++;
+                    for (int i = 1; i < choices.size(); i++) {
+                        if (branches.count >= Performance.BRANCHES.get()) {
+                            branches.truncated = true;
+                            break;
+                        }
+                        branches.count++;
                         var fork = new Probe(this);
                         fork.point = TrainPlacement.copy(previous);
                         fork.choice = i;
-                        fork.branch = branches[0] - 1;
+                        fork.branch = branches.count - 1;
                         queue.addLast(fork);
                     }
                 }
@@ -419,7 +435,7 @@ final class CallDispatch {
         private final TravellingPoint start;
         private final String detail;
         private final ArrayDeque<Probe> queue = new ArrayDeque<>();
-        private final int[] branches = {1};
+        private final Branches branches = new Branches();
         private final int maxDistance = Performance.DISTANCE.get();
         private int stepsLeft = Performance.SIDE_STEPS.get();
 
@@ -448,11 +464,11 @@ final class CallDispatch {
             }
         }
 
-        Snapshot finish() {
+        void finish() {
             if (disk != null) disk.save();
-            exits.replaceAll((edge, options) -> List.copyOf(options));
-            result = new Snapshot(List.copyOf(candidates), Map.copyOf(exits), candidates.size() + exitCount, dependencies);
-            return result;
+            if (branches.truncated || stepsLeft < 0)
+                TrainRuntime.debug().record("轨道探测", detail + " branchLimit=" + branches.truncated + " stepLimit=" + (stepsLeft < 0));
+            result = Snapshot.completed(candidates, exits, candidates.size() + exitCount, dependencies);
         }
 
         void step() {
@@ -518,7 +534,7 @@ final class CallDispatch {
             }
             TrainRuntime.debug().record("轨道探测", detail + " distance=" + probe.steps * 0.5 + " last=" + last
                 + " stop=" + position + " reason=" + reason + " chunks=" + probe.chunks.size()
-                + " branches=" + branches[0] + " candidates=" + probe.candidates + " minRequired=" + MIN_APPROACH
+                + " branches=" + branches.count + " candidates=" + probe.candidates + " minRequired=" + MIN_APPROACH
                 + (probe.candidates == 0 ? "" : " range=" + probe.firstDistance + ".." + probe.lastDistance));
         }
     }
@@ -618,6 +634,11 @@ final class CallDispatch {
         }
     }
 
+    void junctionPending(Train train, boolean pending) {
+        var tickets = approachTickets.get(train);
+        if (tickets != null) tickets.junctionPending = pending;
+    }
+
     boolean hasTickets(Train train) {
         return approachTickets.containsKey(train);
     }
@@ -629,64 +650,89 @@ final class CallDispatch {
         }
     }
 
+    private boolean spareTime(MinecraftServer server) {
+        return budget.warmupTimeLeft() && TrainRuntime.warmupAllowed(server);
+    }
+
     void warmup(MinecraftServer server) {
-        if (Performance.APPROACH_CACHE.get() == 0 || Performance.WARMUP_STEPS.get() == 0) {
+        boolean allowed = TrainRuntime.warmupAllowed(server);
+        caches.storage().pauseWarmup(!allowed);
+        if (Performance.WARMUP_STEPS.get() == 0) {
             warming = null;
             return;
         }
-        heat.load();
-        if (!TrainRuntime.warmupAllowed(server)) {
+        if (!allowed) {
             paused++;
             return;
         }
-        if (probesLeft <= 0 || !budget.timeLeft()) return;
+        if (Performance.APPROACH_CACHE.get() == 0) warming = null;
+        if (!pendingByStation.isEmpty() || probesLeft <= 0 || !budget.warmupTimeLeft() || caches.storage().busy()) return;
         try {
-            if (warming == null) {
-                var target = heat.next(budget.tick());
-                if (target == null) return;
-                var dimension = ResourceLocation.tryParse(target.dimension());
-                if (dimension == null) return;
-                var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, dimension));
-                if (level == null) return;
-                var pos = BlockPos.of(target.sign());
-                var stop = BlockPos.of(target.stop());
-                if (!hasLoadedChunk(level, pos) || !hasLoadedChunk(level, stop)
-                    || !(level.getBlockEntity(pos) instanceof CallSignEntity sign)
-                    || sign.track() != null && !stop.equals(sign.track())) return;
-                var anchor = TrainPlacement.stopAnchor(level, GlobalPos.of(level.dimension(), pos), stop);
-                if (anchor == null || !anchor.allows(target.side())) return;
-                var key = new SideKey(AnchorKey.of(anchor), target.side(), level.dimension(), Bounds.of(level));
-                if (approaches.retainIfValid(key)) return;
-                for (var request : pendingByStation.values()) {
-                    for (var work : request.searches) if (work.key.equals(key)) return;
-                }
-                warming = new SideSearch(level, "warmup=" + pos, anchor, key);
-            }
-            var work = warming;
-            if (work.queue.isEmpty() || Create.RAILWAYS.trackNetworks.get(work.graph.id) != work.graph
-                || work.revision != ((SignalControl.TrackRevision) work.graph).skyrail$revision()
-                || work.checksum != work.graph.getChecksum() || !work.key.bounds.equals(Bounds.of(work.level))
-                || work.key.anchor.distance != Performance.DISTANCE.get() || work.key.anchor.steps != Performance.SIDE_STEPS.get()
-                || work.key.anchor.branches != Performance.BRANCHES.get() || work.key.anchor.chunks != Performance.CHUNKS.get()) {
+            if (Performance.APPROACH_CACHE.get() > 0) warmApproach(server);
+            if (spareTime(server) && !caches.storage().busy()) TrainRuntime.geometry().preload(server);
+        } catch (RuntimeException failure) {
+            warming = null;
+            LogUtils.getLogger().warn("Could not warm route cache", failure);
+        } finally {
+            caches.storage().pauseWarmup(!TrainRuntime.warmupAllowed(server));
+        }
+    }
+
+    private void warmApproach(MinecraftServer server) {
+        if (warming == null) {
+            heat.load();
+            if (!spareTime(server) || caches.storage().busy()) return;
+            var target = heat.peek(budget.tick());
+            if (target == null || !spareTime(server) || caches.storage().busy()) return;
+            if (initializeWarmup(server, target)) heat.consume();
+            if (warming == null) return;
+        }
+        if (!spareTime(server)) return;
+        var work = warming;
+        if (work.start == null || Create.RAILWAYS.trackNetworks.get(work.graph.id) != work.graph
+            || work.revision != ((SignalControl.TrackRevision) work.graph).skyrail$revision()
+            || work.checksum != work.graph.getChecksum() || !work.key.bounds.equals(Bounds.of(work.level))
+            || work.key.anchor.distance != Performance.DISTANCE.get() || work.key.anchor.steps != Performance.SIDE_STEPS.get()
+            || work.key.anchor.branches != Performance.BRANCHES.get() || work.key.anchor.chunks != Performance.CHUNKS.get()) {
+            warming = null;
+            return;
+        }
+        int quota = Math.min(probesLeft, Math.min(Performance.WARMUP_STEPS.get(), Performance.REQUEST_PROBES.get()));
+        while (spareTime(server)) {
+            if (work.result != null) {
+                if (approaches.putIfSpace(work.key, work.result)) warmed++;
                 warming = null;
                 return;
             }
-            int quota = Math.min(Performance.WARMUP_STEPS.get(), Performance.REQUEST_PROBES.get());
-            while (quota-- > 0 && probesLeft > 0 && budget.timeLeft() && TrainRuntime.warmupAllowed(server)) {
-                if (work.restore != null && work.restore.waiting(budget.tick())) return;
-                probesLeft--;
-                work.step();
-                if (work.queue.isEmpty()) work.finish();
-                if (work.result != null) {
-                    if (approaches.putIfSpace(work.key, work.result)) warmed++;
-                    warming = null;
-                    return;
-                }
+            if (work.queue.isEmpty()) {
+                work.finish();
+                continue;
             }
-        } catch (RuntimeException failure) {
-            warming = null;
-            LogUtils.getLogger().warn("Could not warm approach cache", failure);
+            if (quota-- <= 0 || work.restore != null && work.restore.waiting(budget.tick())) return;
+            work.step();
         }
+    }
+
+    // 只有目标失效、已命中或搜索已接管时才出队。时间不足时保留目标。
+    private boolean initializeWarmup(MinecraftServer server, ApproachHeat.Target target) {
+        var dimension = ResourceLocation.tryParse(target.dimension());
+        if (dimension == null) return true;
+        var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, dimension));
+        if (level == null) return true;
+        var pos = BlockPos.of(target.sign());
+        var stop = BlockPos.of(target.stop());
+        if (!hasLoadedChunk(level, pos) || !hasLoadedChunk(level, stop)
+            || !(level.getBlockEntity(pos) instanceof CallSignEntity sign)
+            || sign.track() != null && !stop.equals(sign.track())) return true;
+        if (!spareTime(server)) return false;
+        var anchor = TrainPlacement.stopAnchor(level, GlobalPos.of(level.dimension(), pos), stop);
+        if (anchor == null || !anchor.allows(target.side())) return true;
+        var key = new SideKey(AnchorKey.of(anchor), target.side(), level.dimension(), Bounds.of(level));
+        if (!spareTime(server)) return false;
+        if (approaches.peekValid(key)) return true;
+        if (!spareTime(server)) return false;
+        warming = new SideSearch(level, "warmup=" + pos, anchor, key);
+        return true;
     }
 
     void close() {
@@ -850,9 +896,16 @@ final class CallDispatch {
         }
 
         private SideSearch sharedSearch(SideKey key) {
-            if (warming != null && warming.key.equals(key) && warming.revision == revision && warming.checksum == checksum) {
+            if (warming != null && warming.start != null && warming.key.equals(key)
+                && warming.revision == revision && warming.checksum == checksum) {
                 var work = warming;
                 warming = null;
+                if (work.result == null && work.queue.isEmpty()) work.finish();
+                if (work.result != null) {
+                    approaches.put(key, work.result);
+                    found.addAll(work.result.candidates());
+                    work.queue.clear();
+                }
                 sharedSearches++;
                 return work;
             }
@@ -1282,7 +1335,7 @@ final class CallDispatch {
             var journey = TemporaryTrains.data(train).skyrail$journey();
             if (journey == null || journey.phase() != JourneyState.Phase.APPROACH || !journey.graphApproach()
                 || journey.direction() != 1 || train.graph == null || train.derailed || train.carriages.isEmpty()
-                || TrainActivity.hasDriver(train) || !SignalControl.canReroute(train)) {
+                || TrainActivity.hasDriver(train) || !SignalControl.canReroute(train, tickets.junctionPending)) {
                 tickets.cancelReroute();
                 continue;
             }
@@ -1328,12 +1381,13 @@ final class CallDispatch {
         final Tickets extra;
         long deadline;
         boolean loading;
-        final int[] branches = {1};
+        final Branches branches = new Branches();
         final List<Vec3> path = new ArrayList<>();
         final Set<ChunkPos> chunks = new HashSet<>();
         int remaining = Performance.SIDE_STEPS.get();
         ApproachRoute route;
         TravellingPoint cursor;
+        boolean changedExit;
         double distance;
         double sampled;
 
@@ -1425,6 +1479,7 @@ final class CallDispatch {
                             continue;
                         }
                         cursor = TrainPlacement.copy(head);
+                        changedExit = false;
                         sampled = 0;
                         path.clear();
                         chunks.clear();
@@ -1444,7 +1499,13 @@ final class CallDispatch {
                     while (sampled < distance) {
                         if (!budget.sample()) return false;
                         double step = Math.min(0.5, distance - sampled);
+                        var previousEdge = cursor.edge;
                         if (!CallJourney.followRoute(graph, cursor, step, route)) break;
+                        if (cursor.edge != previousEdge) {
+                            var junction = cursor.node1.getLocation();
+                            var old = journey.exits().get(junction);
+                            if (old != null && !old.equals(cursor.node2.getLocation())) changedExit = true;
+                        }
                         var pos = cursor.getPosition(graph);
                         if (!tickets.level.getWorldBorder().isWithinBounds(BlockPos.containing(pos))) break;
                         addChunks(chunks, pos, pos, 3);
@@ -1452,7 +1513,8 @@ final class CallDispatch {
                         path.add(pos);
                         sampled += step;
                     }
-                    if (sampled < distance) {
+                    // 只比较车头前方实际走过的出口。原进路已不可解析时也允许补齐新道岔或移除失效选择。
+                    if (sampled < distance || !changedExit && !tickets.junctionPending) {
                         discard();
                         continue;
                     }
@@ -1475,6 +1537,7 @@ final class CallDispatch {
                         SignalControl.release(train);
                         RailTraffic.register(train, null);
                         journey.withExits(route.exits());
+                        tickets.junctionPending = false;
                         TrainRuntime.changed(train, TrainChange.NAVIGATION);
                         Create.RAILWAYS.markTracksDirty();
                         TrainRuntime.debug().record("进站选路", "train=" + train.id + " result=REROUTED distance="
@@ -1489,13 +1552,16 @@ final class CallDispatch {
                     if (quota-- <= 0 || probesLeft <= 0) return false;
                     probesLeft--;
                     var exit = cached.removeFirst();
-                    if (exit.position() >= head.position && alternative(exit.route())) {
+                    if (exit.position() >= head.position && attempted.add(exit.route())) {
                         route = exit.route();
                         reusedExits++;
                     }
                     continue;
                 }
                 if (queue.isEmpty() || remaining <= 0) {
+                    if (!loading && (branches.truncated || !queue.isEmpty()))
+                        TrainRuntime.debug().record("进站选路", "train=" + train.id + " branchLimit=" + branches.truncated
+                            + " stepLimit=" + !queue.isEmpty());
                     if (deferred.isEmpty()) return true;
                     loading = true;
                     route = deferred.removeFirst();
@@ -1508,7 +1574,7 @@ final class CallDispatch {
                 if (localDisk != null) localDisk.observe(probe.point.edge);
                 dependencies.include(probe.point.edge);
                 if (probe.point.edge == head.edge && probe.point.position >= head.position) {
-                    if (alternative(probe.route)) {
+                    if (attempted.add(probe.route)) {
                         route = probe.route;
                         if (discovered.size() < Performance.BRANCHES.get()) {
                             discovered.add(new Exit(probe.point.position, route));
@@ -1529,17 +1595,10 @@ final class CallDispatch {
             return false;
         }
 
-        private boolean alternative(ApproachRoute candidate) {
-            if (!attempted.add(candidate)) return false;
-            for (var exit : candidate.exits().entrySet()) {
-                var old = journey.exits().get(exit.getKey());
-                if (old != null && !old.equals(exit.getValue())) return true;
-            }
-            return false;
-        }
     }
 
     private static final class Tickets {
+        private boolean junctionPending;
         private Reroute reroute;
         private long retryAt;
         private final ServerLevel level;

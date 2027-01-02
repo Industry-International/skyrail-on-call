@@ -12,7 +12,7 @@ public final class MemoryCache<K, V> {
     public record Stats(int entries, int weight, int capacity, long hits, long misses, long evictions, long invalidations) {}
     private record Entry<V>(V value, int weight, long touched) {}
 
-    private final LinkedHashMap<K, Entry<V>> entries = new LinkedHashMap<>(16, 0.75f, true);
+    private final LinkedHashMap<K, Entry<V>> entries = new LinkedHashMap<>();
     private final LongSupplier tick;
     private final IntSupplier capacity;
     private final long idleTicks;
@@ -28,8 +28,8 @@ public final class MemoryCache<K, V> {
         this.validator = validator;
     }
 
-    public boolean retainIfValid(K key) {
-        return lookup(key) != null;
+    public boolean peekValid(K key) {
+        return lookup(key, false) != null;
     }
 
     public boolean putIfSpace(K key, V value) {
@@ -48,14 +48,14 @@ public final class MemoryCache<K, V> {
 
     @Nullable
     public V get(K key) {
-        var value = lookup(key);
+        var value = lookup(key, true);
         if (value == null) misses++;
         else hits++;
         return value;
     }
 
     @Nullable
-    private V lookup(K key) {
+    private V lookup(K key, boolean touch) {
         var entry = entries.get(key);
         long now = tick.getAsLong();
         if (entry != null && !validator.test(entry.value)) {
@@ -70,7 +70,7 @@ public final class MemoryCache<K, V> {
             }
             return null;
         }
-        entries.put(key, new Entry<>(entry.value, entry.weight, now));
+        if (touch) entries.putLast(key, new Entry<>(entry.value, entry.weight, now));
         return entry.value;
     }
 

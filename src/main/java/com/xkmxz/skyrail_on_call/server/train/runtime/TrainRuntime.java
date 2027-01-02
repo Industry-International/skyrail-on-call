@@ -62,7 +62,8 @@ public final class TrainRuntime {
     private final RouteGeometryCache geometry = new RouteGeometryCache(caches);
     private boolean cacheStarted;
     private long tickStart;
-    private int resumeWarmup;
+    private boolean warmupPaused;
+    private int healthyTicks;
     private final JourneyComponents components = new JourneyComponents(events);
     private final Map<ServerGamePacketListenerImpl, NetworkSession> sessions = new IdentityHashMap<>();
     private final NetworkTraffic traffic = new NetworkTraffic();
@@ -274,7 +275,7 @@ public final class TrainRuntime {
             runtime.components.signals.beginSearchTick(Performance.SIGNAL_SEARCH.get(), Performance.REVIEW.get());
             TemporaryTrains.tick(context);
             start = timings.record(Stage.LIFECYCLE, start);
-            runtime.lifecycle.dispatch(server, context.gameTime());
+            runtime.lifecycle.dispatch(context.gameTime());
             start = timings.record(Stage.DISPATCH, start);
             runtime.advance(TrainPhase.LIFECYCLE, TrainPhase.NAVIGATION);
             NavigationTrips.tick(server, context.gameTime(), runtime.components.navigation);
@@ -295,6 +296,8 @@ public final class TrainRuntime {
                 physicsTick.accept(server, runtime.components.physics);
                 timings.record(Stage.PHYSICS, start);
             }
+            runtime.updateWarmupLoad(server);
+            runtime.lifecycle.warmup(server);
         } finally {
             // 移动后的巡航和行程仍要遵守本刻制动，下一刻重新探测。
             runtime.phase = TrainPhase.FINISH;
@@ -308,15 +311,28 @@ public final class TrainRuntime {
         }
     }
 
-    public static boolean warmupAllowed(MinecraftServer server) {
-        var runtime = current;
+    private void updateWarmupLoad(MinecraftServer server) {
+        if (overloaded(server) || !warmupPaused) return;
+        long resume = Performance.WARMUP_RESUME_MS.get() * 1_000_000L;
+        if (server.getAverageTickTimeNanos() > resume || System.nanoTime() - tickStart > resume) {
+            healthyTicks = 0;
+        } else if (++healthyTicks >= Performance.WARMUP_HEALTHY.get()) {
+            warmupPaused = false;
+            healthyTicks = 0;
+        }
+    }
+
+    private boolean overloaded(MinecraftServer server) {
         long threshold = Math.min(Performance.WARMUP_MS.get() * 1_000_000L,
             server.tickRateManager().nanosecondsPerTick() * 9 / 10);
-        int now = server.getTickCount();
-        if (server.getAverageTickTimeNanos() >= threshold || System.nanoTime() - runtime.tickStart >= threshold) {
-            runtime.resumeWarmup = now + 40;
-        }
-        return now >= runtime.resumeWarmup && Performance.WARMUP_STEPS.get() > 0;
+        if (server.getAverageTickTimeNanos() < threshold && System.nanoTime() - tickStart < threshold) return false;
+        warmupPaused = true;
+        healthyTicks = 0;
+        return true;
+    }
+
+    public static boolean warmupAllowed(MinecraftServer server) {
+        return Performance.WARMUP_STEPS.get() > 0 && !current.warmupPaused && !current.overloaded(server);
     }
 
     public static TrainIndex index() {

@@ -163,7 +163,10 @@ public final class Config {
         APPROACH_CACHE("approachCacheCandidates", 16384, 0, 131072),
         GEOMETRY_CACHE("routeGeometryKiB", 4096, 0, 65536),
         WARMUP_STEPS("warmupSteps", 16, 0, 128),
-        WARMUP_MS("warmupPauseMillis", 40, 5, 50);
+        WARMUP_MS("warmupPauseMillis", 40, 5, 50),
+        WARMUP_MICROS("warmupMicros", 250, 50, 2000),
+        WARMUP_RESUME_MS("warmupResumeMillis", 35, 1, 49),
+        WARMUP_HEALTHY("warmupHealthyTicks", 40, 1, 1200);
 
         public final String key;
         public final int initial;
