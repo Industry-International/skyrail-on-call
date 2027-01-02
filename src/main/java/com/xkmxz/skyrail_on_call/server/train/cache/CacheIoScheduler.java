@@ -41,6 +41,21 @@ final class CacheIoScheduler {
     private long batches;
     private long maxWaitNanos;
     private Entry active;
+    private long readNanos;
+    private long writeNanos;
+
+    synchronized void metrics(java.util.Map<String, Long> values) {
+        values.put("queued", (long) queue.size());
+        values.put("reads", queue.stream().filter(e -> e.priority == Priority.READ).count());
+        values.put("writes", queue.stream().filter(e -> e.priority == Priority.WRITE).count());
+        values.put("active", active == null ? 0L : 1L);
+        values.put("dropped", dropped);
+        values.put("promoted", promoted);
+        values.put("batches", batches);
+        values.put("waitUs", maxWaitNanos / 1000);
+        values.put("readUs", readNanos / 1000);
+        values.put("writeUs", writeNanos / 1000);
+    }
 
     synchronized boolean submit(Priority priority, Job job) {
         // 后台最多占一半队列，普通写入也要留出八个前台读取位置。
@@ -78,7 +93,7 @@ final class CacheIoScheduler {
     synchronized void allowBackground(boolean maintenanceOnly) {
         this.maintenanceOnly = maintenanceOnly;
         paused = false;
-        credits = 4;
+        credits = com.xkmxz.skyrail_on_call.config.Config.Performance.IO_BATCHES.get();
         schedule();
     }
 
@@ -119,6 +134,7 @@ final class CacheIoScheduler {
 
     private void drain() {
         for (Entry entry; (entry = take()) != null;) {
+            long start = System.nanoTime();
             boolean resume = false;
             boolean cancel = false;
             try {
@@ -129,6 +145,8 @@ final class CacheIoScheduler {
                 LogUtils.getLogger().debug("Cache I/O batch failed", failure);
             } finally {
                 synchronized (this) {
+                    if (!cancel && entry.priority == Priority.READ) readNanos += System.nanoTime() - start;
+                    if (!cancel && entry.priority == Priority.WRITE) writeNanos += System.nanoTime() - start;
                     active = null;
                     if (resume) queue.add(entry);
                 }

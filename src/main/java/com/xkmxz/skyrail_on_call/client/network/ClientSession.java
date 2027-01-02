@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.client.network;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.client.screen.ClientCaches;
 import com.xkmxz.skyrail_on_call.network.NetworkSession;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.State;
 import javax.annotation.Nullable;
@@ -31,7 +32,10 @@ public final class ClientSession extends NetworkSession {
         var listener = Minecraft.getInstance().getConnection();
         if (listener == null || !listener.getConnection().isConnected()) return null;
         if (current == null || current.connection != listener) {
-            if (current != null) current.catalog = null;
+            if (current != null) {
+                current.catalog = null;
+                ClientCaches.disconnect();
+            }
             current = new ClientSession(listener);
         }
         return current;
@@ -42,6 +46,7 @@ public final class ClientSession extends NetworkSession {
         if (current == null) return;
         if (event.getConnection() != null && event.getConnection() != current.connection.getConnection()) return;
         current.catalog = null;
+        ClientCaches.disconnect();
         current = null;
     }
 

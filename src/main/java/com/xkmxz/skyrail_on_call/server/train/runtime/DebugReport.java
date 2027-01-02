@@ -23,7 +23,7 @@ import net.neoforged.fml.ModList;
 /** 在命令执行刻复制诊断信息。后台写入只接收文本。 */
 public final class DebugReport {
     public static final java.util.List<String> MODULES = java.util.List.of("all", "environment", "config",
-        "dispatch", "stations", "signals", "trains", "navigation", "performance", "network", "memory", "gui");
+        "dispatch", "stations", "signals", "trains", "navigation", "performance", "network", "memory", "gui", "cache", "routes");
     private final StringBuilder text = new StringBuilder();
 
     public static String capture(MinecraftServer server, String module) {
@@ -31,9 +31,17 @@ public final class DebugReport {
         report.line("云轨应召 / Skyrail On Call   " + OffsetDateTime.now() + " server module=" + module + "   tick=" + server.getTickCount());
         if (module.equals("all") || module.equals("environment")) report.section("运行环境", () -> report.environment(server));
         if (module.equals("all") || module.equals("config")) report.section("配置与模板", report::settings);
-        if (module.equals("all") || module.equals("gui") || module.equals("dispatch") || module.equals("signals") || module.equals("network"))
+        boolean routes = module.equals("routes");
+        boolean cache = module.equals("cache");
+        if (cache || routes || module.equals("all")) {
+            report.section("缓存与 ECS", () -> {
+                if (cache) TrainRuntime.caches().describe(report::line);
+                report.line(TrainRuntime.cacheMetrics().toString());
+            });
+        }
+        if (cache || routes || module.equals("all") || module.equals("gui") || module.equals("dispatch") || module.equals("signals") || module.equals("network"))
             report.section("事件时间线 / 最近 2048 条，UTC", () -> TrainRuntime.debug().snapshot(module).forEach(report::line));
-        if (module.equals("all") || module.equals("dispatch")) report.section("叫车队列与生成", () -> TrainRuntime.lifecycle().describeDispatch(report::line));
+        if (routes || module.equals("all") || module.equals("dispatch")) report.section("叫车队列与生成", () -> TrainRuntime.lifecycle().describeDispatch(report::line));
         if (module.equals("all") || module.equals("stations")) report.section("站点绑定与轨道图", () -> report.stations(server));
         if (module.equals("all") || module.equals("signals")) report.section("Create 信号区间", report::signals);
         if (module.equals("all") || module.equals("trains")) report.section("列车、车厢与运动裁决", report::trains);

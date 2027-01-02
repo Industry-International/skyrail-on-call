@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.cache;
 
 import com.google.gson.Gson;
+import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.config.CacheDirectories;
 import com.xkmxz.skyrail_on_call.server.train.cache.CacheIoScheduler.Priority;
@@ -38,7 +39,53 @@ public final class RouteStorage {
 
     private static final int MAX_BYTES = 4 * 1024 * 1024;
     private static final Gson JSON = new Gson();
-    private final CacheIoScheduler scheduler = new CacheIoScheduler();
+    private final CacheIoScheduler scheduler;
+    private final AtomicLong hits = new AtomicLong();
+    private final AtomicLong misses = new AtomicLong();
+    private final AtomicLong expired = new AtomicLong();
+    private final AtomicLong removed = new AtomicLong();
+    private final AtomicLong carRemoved = new AtomicLong();
+    private volatile long limitBytes = 256L << 20;
+    private volatile long lifetime;
+    private volatile int carriageLimit = 256;
+    private boolean trimmingCarriages;
+    private boolean carriageDirty;
+    private final Map<Path, Long> routeSizes = new HashMap<>();
+    private volatile long routeBytes = -1;
+    private volatile long carriageBytes = -1;
+
+    RouteStorage(CacheIoScheduler scheduler) {
+        this.scheduler = scheduler;
+    }
+
+    synchronized void metrics(Map<String, Long> values) {
+        values.put("diskHits", hits.get());
+        values.put("diskMisses", misses.get());
+        values.put("saved", writes.get());
+        values.put("errors", errors.get());
+        values.put("expired", expired.get());
+        values.put("removed", removed.get());
+        values.put("carRemoved", carRemoved.get());
+        values.put("merged", merged);
+        values.put("routeKiB", routeBytes >> 10);
+        values.put("carKiB", carriageBytes >> 10);
+    }
+
+    // 仅磁盘线程调用，复用分批扫描和删除前的文件校验。
+    void trimCarriages(Path directory) {
+        if (trimmingCarriages) {
+            carriageDirty = true;
+            return;
+        }
+        carriageDirty = false;
+        var job = new DirectoryJob<>(directory, null, null);
+        job.carriages = true;
+        trimmingCarriages = scheduler.submit(Priority.MAINTENANCE, job);
+    }
+
+    private boolean expired(long time) {
+        return lifetime > 0 && System.currentTimeMillis() - time >= lifetime;
+    }
     private final AtomicLong writes = new AtomicLong();
     private final AtomicLong errors = new AtomicLong();
     private final Map<Path, Integer> writesByDirectory = new HashMap<>();
@@ -52,6 +99,9 @@ public final class RouteStorage {
 
     void beginTick() {
         scheduler.beginTick();
+        limitBytes = (long) Performance.DISK_MB.get() << 20;
+        lifetime = Performance.DISK_DAYS.get() * 86_400_000L;
+        carriageLimit = Performance.CARRIAGE_FILES.get();
     }
 
     public void allowBackground(boolean maintenanceOnly) {
@@ -77,7 +127,7 @@ public final class RouteStorage {
     }
 
     public FileKey key(String dimension, String request) {
-        if (root == null || closed) return null;
+        if (root == null || closed || limitBytes == 0) return null;
         return new FileKey(root.resolve(segment(dimension)).resolve("v1"), world + "\n" + dimension + "\n" + request);
     }
 
@@ -119,7 +169,7 @@ public final class RouteStorage {
     }
 
     public synchronized <T> CompletableFuture<T> read(FileKey file, Class<T> type, boolean warmup) {
-        if (file == null || closed) return CompletableFuture.completedFuture(null);
+        if (file == null || closed || limitBytes == 0) return CompletableFuture.completedFuture(null);
         var write = pendingWrites.get(file);
         if (write != null && type.isInstance(write.snapshot)) {
             return CompletableFuture.completedFuture(type.cast(write.snapshot));
@@ -137,9 +187,20 @@ public final class RouteStorage {
     }
 
     private <T> T load(FileKey key, Class<T> type) {
+        var result = decode(key, type);
+        if (result == null) misses.incrementAndGet();
+        else hits.incrementAndGet();
+        return result;
+    }
+
+    private <T> T decode(FileKey key, Class<T> type) {
         Path file = key.file();
         try {
             if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > MAX_BYTES) return null;
+            if (expired(Files.getLastModifiedTime(file).toMillis())) {
+                expired.incrementAndGet();
+                return null;
+            }
             try (var in = new DataInputStream(new GZIPInputStream(new BufferedInputStream(Files.newInputStream(file))))) {
                 if (!key.identity.equals(in.readUTF())) return null;
                 long expected = in.readLong();
@@ -160,7 +221,7 @@ public final class RouteStorage {
     }
 
     public synchronized boolean write(FileKey file, Object snapshot, boolean warmup) {
-        if (file == null || closed) return false;
+        if (file == null || closed || limitBytes == 0) return false;
         var previous = pendingWrites.get(file);
         if (previous != null && !previous.started) {
             previous.snapshot = snapshot;
@@ -246,6 +307,7 @@ public final class RouteStorage {
         Iterator<Path> cursor;
         int index;
         long bytes;
+        boolean carriages;
 
         DirectoryJob(Path directory, String prefix, Class<T> type) {
             this.directory = directory;
@@ -255,12 +317,12 @@ public final class RouteStorage {
 
         @Override
         public boolean runBatch() throws IOException {
-            if (result.isCancelled() || !Files.isDirectory(directory)) {
+            if (result.isCancelled() || (carriages ? carriageLimit == 0 : limitBytes == 0) || !Files.isDirectory(directory)) {
                 cancel();
                 return true;
             }
             if (cursor == null) {
-                stream = Files.newDirectoryStream(directory, "*.route");
+                stream = Files.newDirectoryStream(directory, carriages ? "*.nbt" : "*.route");
                 cursor = stream.iterator();
             }
             if (stream != null) {
@@ -273,6 +335,7 @@ public final class RouteStorage {
                         return false;
                     }
                     var path = cursor.next();
+                    if (carriages && !path.getFileName().toString().matches("[0-9a-f]{64}\\.nbt")) continue;
                     if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
                         files.add(new Stored(path, Files.getLastModifiedTime(path).toMillis(), Files.size(path)));
                 }
@@ -288,12 +351,27 @@ public final class RouteStorage {
                     if (scheduler.yieldBackground()) return false;
                     var file = files.get(index++);
                     bytes += file.bytes;
-                    if ((index > 2048 || bytes > 256L * 1024 * 1024)
+                    boolean excess = carriages ? index > carriageLimit
+                        : index > 2048 || bytes > limitBytes || expired(file.time);
+                    if (excess
                         && Files.isRegularFile(file.path, LinkOption.NOFOLLOW_LINKS)
                         && Files.getLastModifiedTime(file.path).toMillis() == file.time
-                        && Files.size(file.path) == file.bytes) Files.deleteIfExists(file.path);
+                        && Files.size(file.path) == file.bytes && Files.deleteIfExists(file.path)) {
+                        bytes -= file.bytes;
+                        if (carriages) carRemoved.incrementAndGet();
+                        else removed.incrementAndGet();
+                    }
                 }
                 if (index < files.size()) return false;
+                if (carriages) {
+                    carriageBytes = bytes;
+                    trimmingCarriages = false;
+                    if (carriageDirty) trimCarriages(directory);
+                } else {
+                    long previous = routeSizes.getOrDefault(directory, 0L);
+                    routeSizes.put(directory, bytes);
+                    routeBytes = Math.max(0, routeBytes) + bytes - previous;
+                }
             }
             result.complete(loaded);
             return true;
@@ -318,6 +396,7 @@ public final class RouteStorage {
             } catch (IOException failure) {
                 failed(directory, failure);
             }
+            if (carriages) trimmingCarriages = false;
             result.complete(loaded);
         }
     }

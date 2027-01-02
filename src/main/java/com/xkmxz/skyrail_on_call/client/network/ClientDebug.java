@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.client.network;
 
 import com.mojang.logging.LogUtils;
+import com.xkmxz.skyrail_on_call.client.screen.ClientCaches;
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import com.xkmxz.skyrail_on_call.config.DebugFiles;
 import java.time.Instant;
@@ -30,7 +31,7 @@ public final class ClientDebug {
     @SubscribeEvent
     public static void register(RegisterClientCommandsEvent event) {
         var client = Commands.literal("client").executes(context -> export("all"));
-        for (var module : List.of("all", "gui", "network", "map")) {
+        for (var module : List.of("all", "gui", "network", "map", "cache")) {
             client.then(Commands.literal(module).executes(context -> export(module)));
         }
         event.getDispatcher().register(Commands.literal("skyrail").then(Commands.literal("debug").then(client)));
@@ -48,6 +49,11 @@ public final class ClientDebug {
         var report = new StringBuilder("Skyrail On Call client module=").append(module)
             .append(" player=").append(minecraft.player.getUUID()).append(" time=").append(Instant.now())
             .append(" fps=").append(minecraft.getFps()).append(" Java=").append(Runtime.version()).append('\n');
+        if (module.equals("all") || module.equals("cache")) {
+            var caches = ClientCaches.current();
+            report.append("pending=").append(caches.queued()).append('\n');
+            caches.snapshot().forEach((name, stats) -> report.append(name).append(' ').append(stats).append('\n'));
+        }
         for (var event : history.events) {
             if (module.equals("all") || module.equals(event.module)) report.append(event.line).append('\n');
         }

@@ -26,6 +26,10 @@ public final class SignalComponents<S extends SignalComponents.Reservation> {
         boolean stopped();
     }
 
+    public int size() {
+        return scans.size();
+    }
+
     private final Map<Train, S> scans = new HashMap<>();
 
     // 上一刻申请过信号搜索的列车轮流获得配额，避免固定遍历顺序饿死后面的车。

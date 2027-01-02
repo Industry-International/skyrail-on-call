@@ -22,6 +22,7 @@ public final class MemoryCache<K, V> {
     private long misses;
     private long evictions;
     private long invalidations;
+    private final String name;
     private Predicate<V> validator = value -> true;
 
     public void validateWith(Predicate<V> validator) {
@@ -39,7 +40,8 @@ public final class MemoryCache<K, V> {
         return true;
     }
 
-    MemoryCache(LongSupplier tick, IntSupplier capacity, long idleTicks, ToIntFunction<V> weigh) {
+    MemoryCache(String name, LongSupplier tick, IntSupplier capacity, long idleTicks, ToIntFunction<V> weigh) {
+        this.name = name;
         this.tick = tick;
         this.capacity = capacity;
         this.idleTicks = idleTicks;
@@ -48,7 +50,16 @@ public final class MemoryCache<K, V> {
 
     @Nullable
     public V get(K key) {
+        return get(key, value -> true);
+    }
+
+    public V get(K key, Predicate<V> matches) {
         var value = lookup(key, true);
+        if (value != null && !matches.test(value)) {
+            invalidate(key);
+            invalid("预检条件或有效期变化");
+            value = null;
+        }
         if (value == null) misses++;
         else hits++;
         return value;
@@ -60,7 +71,7 @@ public final class MemoryCache<K, V> {
         long now = tick.getAsLong();
         if (entry != null && !validator.test(entry.value)) {
             invalidate(key);
-            invalidations++;
+            invalid("轨道依赖失效");
             return null;
         }
         if (entry == null || now - entry.touched >= idleTicks || entry.weight > capacity.getAsInt()) {
@@ -92,6 +103,11 @@ public final class MemoryCache<K, V> {
         if (previous != null) weight -= previous.weight;
     }
 
+    private void invalid(String reason) {
+        invalidations++;
+        com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime.debug().record("缓存", name + " " + reason);
+    }
+
     private void evict() {
         weight -= entries.pollFirstEntry().getValue().weight;
         evictions++;
@@ -112,6 +128,7 @@ public final class MemoryCache<K, V> {
     }
 
     public void clear() {
+        invalidations += entries.size();
         entries.clear();
         weight = 0;
     }

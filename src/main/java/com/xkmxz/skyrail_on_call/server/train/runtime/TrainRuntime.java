@@ -134,6 +134,26 @@ public final class TrainRuntime {
         current.phase = previous;
     }
 
+    private final com.xkmxz.skyrail_on_call.server.train.navigation.PreviewCache.Store previews =
+        new com.xkmxz.skyrail_on_call.server.train.navigation.PreviewCache.Store(caches);
+
+    public static com.xkmxz.skyrail_on_call.server.train.navigation.PreviewCache.Store previews() {
+        return current.previews;
+    }
+
+    public static java.util.Map<String, Long> cacheMetrics() {
+        var values = current.caches.metrics();
+        current.lifecycle.metrics(values);
+        values.put("bodies", components().bodyStatistics().queries());
+        values.put("signals", (long) components().signals.size());
+        values.put("traffic", (long) components().traffic.dispatched().size());
+        return values;
+    }
+
+    public static CacheManager caches() {
+        return current.caches;
+    }
+
     public static RouteGeometryCache geometry() {
         return current.geometry;
     }

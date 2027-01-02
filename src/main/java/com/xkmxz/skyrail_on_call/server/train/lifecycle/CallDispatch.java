@@ -70,7 +70,19 @@ final class CallDispatch {
     private final DispatchBudget budget;
     private final CacheManager caches;
     private final MemoryCache<RouteKey, Snapshot> approaches;
+    private long searchesStarted;
     private long sharedSearches;
+
+    void metrics(Map<String, Long> values) {
+        values.put("searched", searchesStarted);
+        values.put("shared", sharedSearches);
+        values.put("reused", reusedExits);
+        values.put("restored", diskRestored);
+        values.put("fallback", diskFallback);
+        values.put("warming", (long) heat.queued() + (warming == null ? 0 : 1));
+        values.put("warmed", warmed);
+        values.put("paused", paused);
+    }
     private long reusedExits;
     private long diskRestored;
     private long diskFallback;
@@ -471,6 +483,8 @@ final class CallDispatch {
             result = Snapshot.completed(candidates, exits, candidates.size() + exitCount, dependencies);
         }
 
+        private boolean probing;
+
         void step() {
             if (restore != null) {
                 if (!restore.advance()) return;
@@ -481,6 +495,10 @@ final class CallDispatch {
                     return;
                 }
                 diskFallback++;
+            }
+            if (!probing) {
+                probing = true;
+                searchesStarted++;
             }
             var probe = queue.removeFirst();
             dependencies.include(probe.point.edge);

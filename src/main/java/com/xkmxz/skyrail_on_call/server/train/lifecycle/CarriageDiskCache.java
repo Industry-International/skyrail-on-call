@@ -15,7 +15,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.nio.file.attribute.FileTime;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
@@ -34,7 +33,6 @@ final class CarriageDiskCache {
     private static final int FORMAT = 1;
     private static final long MAX_FILE_BYTES = 4 * 1024 * 1024;
     private static final long MAX_NBT_BYTES = 32 * 1024 * 1024;
-    private static final int MAX_FILES = 256;
     private static final Logger LOGGER = LogUtils.getLogger();
 
     record Lookup(Path file, TemplateContraptions.Snapshot snapshot) {}
@@ -84,8 +82,8 @@ final class CarriageDiskCache {
         return new Lookup(file, null);
     }
 
-    static void save(Path file, TemplateContraptions.Snapshot snapshot) {
-        if (file == null) return;
+    static boolean save(Path file, TemplateContraptions.Snapshot snapshot) {
+        if (file == null) return false;
         try {
             var tag = new CompoundTag();
             tag.putString("Key", file.getFileName().toString().replace(".nbt", ""));
@@ -96,7 +94,7 @@ final class CarriageDiskCache {
                 NbtIo.writeCompressed(tag, staging);
                 if (Files.size(staging) <= MAX_FILE_BYTES && tag.sizeInBytes() <= MAX_NBT_BYTES) {
                     Files.move(staging, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                    prune(file.getParent());
+                    return true;
                 }
             } finally {
                 Files.deleteIfExists(staging);
@@ -104,6 +102,7 @@ final class CarriageDiskCache {
         } catch (IOException | RuntimeException error) {
             LOGGER.debug("Could not write carriage cache {}", file, error);
         }
+        return false;
     }
 
     private static void touch(Path file) {
@@ -111,25 +110,6 @@ final class CarriageDiskCache {
             Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis()));
         } catch (IOException ignored) {
             // A read-only cache can still serve this entry.
-        }
-    }
-
-    private static void prune(Path directory) throws IOException {
-        try (var files = Files.list(directory)) {
-            var entries = files.filter(path -> path.getFileName().toString().matches("[0-9a-f]{64}\\.nbt"))
-                .filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
-                .sorted(Comparator.comparingLong(CarriageDiskCache::lastUsed)).toList();
-            for (int i = 0; i < entries.size() - MAX_FILES; i++) {
-                Files.deleteIfExists(entries.get(i));
-            }
-        }
-    }
-
-    private static long lastUsed(Path path) {
-        try {
-            return Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS).toMillis();
-        } catch (IOException ignored) {
-            return Long.MIN_VALUE;
         }
     }
 

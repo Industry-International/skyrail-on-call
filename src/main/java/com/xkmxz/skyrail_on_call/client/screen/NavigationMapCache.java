@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.client.screen;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
+import com.xkmxz.skyrail_on_call.server.train.cache.MemoryCache.Stats;
 import com.xkmxz.skyrail_on_call.config.CacheDirectories;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -37,7 +38,10 @@ final class NavigationMapCache {
         thread.setDaemon(true);
         return thread;
     });
-    private static final NavigationMapCache INSTANCE = new NavigationMapCache();
+    private long hits;
+    private long misses;
+    private long evictions;
+    private long invalidations;
 
     private record Scope(Path source, Path disk, Path legacy) {}
     private record Region(int x, int z) {}
@@ -53,12 +57,35 @@ final class NavigationMapCache {
     private DynamicTexture texture;
     private ResourceLocation textureId;
 
-    static NavigationMapCache get() { return INSTANCE; }
+    static NavigationMapCache get() { return ClientCaches.current().map; }
 
-    private static Map<Region, Tile> tileCache() {
+    Stats stats() {
+        return new Stats(tiles.size(), tiles.size(), MAX_TILES, hits, misses, evictions, invalidations);
+    }
+
+    int queued() {
+        return pending.size();
+    }
+
+    void clear() {
+        pending.values().forEach(task -> task.cancel(false));
+        pending.clear();
+        invalidations += tiles.size();
+        tiles.clear();
+        if (texture != null) Minecraft.getInstance().getTextureManager().release(textureId);
+        texture = null;
+        textureId = null;
+        view = null;
+        scope = null;
+        level = null;
+    }
+
+    private Map<Region, Tile> tileCache() {
         return new LinkedHashMap<>(16, 0.75f, true) {
             @Override protected boolean removeEldestEntry(Map.Entry<Region, Tile> eldest) {
-                return size() > MAX_TILES;
+                if (size() <= MAX_TILES) return false;
+                evictions++;
+                return true;
             }
         };
     }
@@ -75,6 +102,7 @@ final class NavigationMapCache {
             pending.clear();
             if (!singleplayer || level != current || scope == null || next == null
                 || !Objects.equals(scope.disk, next.disk)) {
+                invalidations += tiles.size();
                 tiles.clear();
             } else {
                 tiles.replaceAll((region, tile) -> new Tile(tile.pixels, tile.sourceTime, 0));
@@ -172,7 +200,12 @@ final class NavigationMapCache {
                     if (Math.max(Math.abs(X - rx), Math.abs(Z - rz)) != ring) continue;
                     var key = new Region(X, Z);
                     var previous = tiles.get(key);
-                    if (pending.containsKey(key) || previous != null && now - previous.checkedAt < 30_000) continue;
+                    if (pending.containsKey(key)) continue;
+                    if (previous != null && now - previous.checkedAt < 30_000) {
+                        hits++;
+                        continue;
+                    }
+                    misses++;
                     pending.put(key, CompletableFuture.supplyAsync(() -> load(requested, key, previous), IO));
                 }
             }

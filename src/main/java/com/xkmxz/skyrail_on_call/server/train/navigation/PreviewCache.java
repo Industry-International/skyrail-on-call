@@ -3,6 +3,9 @@ package com.xkmxz.skyrail_on_call.server.train.navigation;
 import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
 
 import com.simibubi.create.Create;
+import com.xkmxz.skyrail_on_call.server.train.cache.CacheManager;
+import com.xkmxz.skyrail_on_call.server.train.cache.MemoryCache;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackEdge;
@@ -25,7 +28,17 @@ import net.minecraft.server.level.ServerPlayer;
 /** 仅供当前菜单的预检使用。缓存命中不延长有效期，发车时仍走原有校验。 */
 public final class PreviewCache {
     private static final int LIFETIME = 40;
-    private Entry last;
+    public static final class Store {
+        private final MemoryCache<PreviewCache, Entry> entries;
+
+        public Store(CacheManager caches) {
+            entries = caches.register("preview", Config.Performance.PREVIEW_LIMIT::get, LIFETIME, value -> 1);
+        }
+    }
+
+    private MemoryCache<PreviewCache, Entry> entries() {
+        return TrainRuntime.previews().entries;
+    }
 
     private record Wheel(TrackEdge edge, double position) {
         Wheel(TravellingPoint point) {
@@ -50,11 +63,11 @@ public final class PreviewCache {
     }
 
     public void clear() {
-        last = null;
+        entries().invalidate(this);
     }
 
     public int size() {
-        return last == null ? 0 : 1;
+        return entries().peekValid(this) ? 1 : 0;
     }
 
     private static Key key(ServerPlayer player, TrackGraph graph, GlobalPos target, GlobalPos sign,
@@ -79,9 +92,10 @@ public final class PreviewCache {
             train.carriages.size(), List.copyOf(train.carriageSpacing), NavigationTrips.hasRearCab(train), train.doubleEnded);
         var requested = key(player, train.graph, target, sign, position, null);
         int tick = player.server.getTickCount();
-        if (last != null && last.matches(tick, requested)) return last.plan;
+        var last = entries().get(this, entry -> entry.matches(tick, requested));
+        if (last != null) return last.plan;
         var plan = NavigationTrips.plan(player.server, train, target, sign, position.rearCab);
-        last = plan == null || requested == null ? null : new Entry(tick, requested, plan, null);
+        if (plan != null && requested != null) entries().put(this, new Entry(tick, requested, plan, null));
         return plan;
     }
 
@@ -96,10 +110,11 @@ public final class PreviewCache {
         var spawn = new Spawn(pickup, new Wheel(anchor.point()), binding, Config.generation(), TrainTemplates.revision());
         var requested = key(player, anchor.graph(), destination.target(), destination.sign(), null, spawn);
         int tick = player.server.getTickCount();
-        if (last != null && last.call != null && last.matches(tick, requested)
-            && anchor.allows(last.call.arrivalSide())) return last.call;
+        var last = entries().get(this, entry -> entry.call != null && entry.matches(tick, requested)
+            && anchor.allows(entry.call.arrivalSide()));
+        if (last != null) return last.call;
         var call = TemporaryTrains.previewNavigation(player, pickup.sign(), pickup.track(), destination);
-        last = call == null || requested == null ? null : new Entry(tick, requested, call.plan(), call);
+        if (call != null && requested != null) entries().put(this, new Entry(tick, requested, call.plan(), call));
         return call;
     }
 }

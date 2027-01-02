@@ -5,6 +5,11 @@ import com.xkmxz.skyrail_on_call.server.train.runtime.MonitorWorld;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
+import java.util.function.BooleanSupplier;
+import java.nio.file.Path;
+import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import java.util.function.ToIntFunction;
@@ -17,7 +22,54 @@ public final class CacheManager {
 
     private final Map<String, MemoryCache<?, ?>> modules = new LinkedHashMap<>();
     private World world;
-    private final RouteStorage storage = new RouteStorage();
+    private final CacheIoScheduler scheduler = new CacheIoScheduler();
+    private final RouteStorage storage = new RouteStorage(scheduler);
+    private long carriageHits;
+    private long carriageMisses;
+    private final java.util.concurrent.atomic.AtomicLong saved = new java.util.concurrent.atomic.AtomicLong();
+
+    public <T> CompletableFuture<T> readCarriage(Supplier<T> read, T fallback) {
+        if (Performance.CARRIAGE_FILES.get() == 0) return CompletableFuture.completedFuture(fallback);
+        var result = new CompletableFuture<T>();
+        var job = new CacheIoScheduler.Job() {
+            public boolean runBatch() {
+                if (!result.isCancelled()) result.complete(read.get());
+                return true;
+            }
+
+            public void cancel() {
+                result.complete(fallback);
+            }
+        };
+        if (!scheduler.submit(CacheIoScheduler.Priority.READ, job)) job.cancel();
+        return result;
+    }
+
+    public void carriageResult(boolean valid) {
+        if (valid) carriageHits++;
+        else carriageMisses++;
+    }
+
+    public void writeCarriage(BooleanSupplier write, Path directory) {
+        if (Performance.CARRIAGE_FILES.get() == 0) return;
+        scheduler.submit(CacheIoScheduler.Priority.WRITE, () -> {
+            if (write.getAsBoolean()) {
+                saved.incrementAndGet();
+                storage.trimCarriages(directory);
+            }
+            return true;
+        });
+    }
+
+    public Map<String, Long> metrics() {
+        var values = new LinkedHashMap<String, Long>();
+        scheduler.metrics(values);
+        storage.metrics(values);
+        values.put("carHits", carriageHits);
+        values.put("carMisses", carriageMisses);
+        values.put("carSaved", saved.get());
+        return values;
+    }
     private long tick;
 
     public CacheManager(ComponentLifecycle events) {
@@ -44,7 +96,7 @@ public final class CacheManager {
 
     public <K, V> MemoryCache<K, V> register(String name, IntSupplier capacity, long idleTicks,
                                              ToIntFunction<V> weight) {
-        var module = new MemoryCache<K, V>(() -> tick, capacity, idleTicks, weight);
+        var module = new MemoryCache<K, V>(name, () -> tick, capacity, idleTicks, weight);
         if (modules.putIfAbsent(name, module) != null) throw new IllegalArgumentException(name);
         return module;
     }
@@ -60,7 +112,19 @@ public final class CacheManager {
     public void describe(Consumer<String> output) {
         if (world != null) output.accept("缓存世界=" + world.folder + " uuid=" + world.id);
         output.accept(storage.describe());
+        output.accept("缓存统计 " + metrics());
         modules.forEach((name, module) -> output.accept("缓存 " + name + " " + module.stats()));
+    }
+
+    public Map<String, MemoryCache.Stats> snapshot() {
+        var result = new LinkedHashMap<String, MemoryCache.Stats>();
+        modules.forEach((name, module) -> result.put(name, module.stats()));
+        return java.util.Collections.unmodifiableMap(result);
+    }
+
+    public void clear(String name) {
+        var module = modules.get(name);
+        if (module != null) module.clear();
     }
 
     public void clear() {

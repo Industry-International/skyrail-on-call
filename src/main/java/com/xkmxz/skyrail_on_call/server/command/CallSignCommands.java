@@ -43,11 +43,27 @@ public final class CallSignCommands {
     private static final int DEFAULT_QUERY_RADIUS = 64;
     private static final int MAX_QUERY_RADIUS = 256;
 
+    private static LiteralArgumentBuilder<CommandSourceStack> cacheCommands() {
+        var clear = Commands.literal("clear");
+        for (String name : List.of("approaches", "geometryKiB", "preview", "templates")) {
+            clear.then(Commands.literal(name).then(Commands.literal("confirm").executes(context -> {
+                TrainRuntime.caches().clear(name);
+                if (name.equals("geometryKiB")) TrainRuntime.geometry().expirePreload(Integer.MAX_VALUE);
+                TrainRuntime.debug().record("缓存", "clear=" + name);
+                context.getSource().sendSuccess(() -> Component.translatable(
+                    "skyrail_on_call.command.cache_cleared", name), true);
+                return 1;
+            })));
+        }
+        return Commands.literal("cache").requires(source -> source.hasPermission(2)).then(clear);
+    }
+
     public static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("skyrail")
             .executes(CallSignCommands::help)
             .then(Commands.literal("help").executes(CallSignCommands::help))
             .then(DebugCommand.tree())
+            .then(cacheCommands())
             .then(ClaimCommands.personal())
             .then(ClaimCommands.admin())
             .then(TemplateCommands.template())

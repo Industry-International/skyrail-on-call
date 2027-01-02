@@ -8,6 +8,7 @@ import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Request;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Resume;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.State;
 import com.xkmxz.skyrail_on_call.server.train.network.MemoryPayload;
+import com.xkmxz.skyrail_on_call.server.train.network.CachePayload;
 import com.xkmxz.skyrail_on_call.server.train.network.DiagnosticsPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.PreviewPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.TrafficPayload;
@@ -55,6 +56,7 @@ public final class PerformanceScreen extends ConfigScreen {
     private boolean network;
     private boolean preview;
     private boolean memory;
+    private CachePanel caches;
     private MemoryPanel memoryPanel;
     private PreviewPanel previewPanel;
     private boolean diagnostics;
@@ -94,9 +96,23 @@ public final class PerformanceScreen extends ConfigScreen {
         if (packet.token() == 0) {
             client.setScreen(new PerformanceScreen(null));
         } else if (client.screen instanceof PerformanceScreen screen && !screen.network && !screen.preview
-            && !screen.memory && screen.awaiting(packet.token())) {
+            && !screen.memory && screen.caches == null && screen.awaiting(packet.token())) {
             screen.accept(packet, resumed);
         }
+    }
+
+    public static void receiveCache(CachePayload.State packet) {
+        if (!(Minecraft.getInstance().screen instanceof PerformanceScreen screen)
+            || screen.caches == null || !screen.awaiting(packet.token())) return;
+        screen.pending = 0;
+        screen.timedOut = false;
+        screen.caches.state = packet;
+        screen.nextRequest = packet.allowed() ? Util.getMillis() + 5000 : Long.MAX_VALUE;
+    }
+
+    private void toggleCaches() {
+        caches = caches == null ? new CachePanel() : null;
+        resetView();
     }
 
     public static void receiveMemory(MemoryPayload.State packet) {
@@ -252,7 +268,8 @@ public final class PerformanceScreen extends ConfigScreen {
         }
         long now = Util.getMillis();
         if (now < nextRequest) return;
-        if (!network && !preview && !memory) {
+        if (caches != null && (!caches.available || caches.local())) return;
+        if (!network && !preview && !memory && caches == null) {
             if (live != null && live.seconds() < 0) return;
             if (loading != null) {
                 if (!loading.isDone()) return;
@@ -264,7 +281,9 @@ public final class PerformanceScreen extends ConfigScreen {
         timedOut = pending != 0;
         pending = session.nextToken();
         nextRequest = now + 6000;
-        if (memory) {
+        if (caches != null) {
+            ClientNetwork.send(new CachePayload.Request(pending));
+        } else if (memory) {
             ClientNetwork.send(new MemoryPayload.Request(pending, memoryPanel.cursor()));
         } else if (preview) {
             ClientNetwork.send(new PreviewPayload.Request(pending));
@@ -296,10 +315,29 @@ public final class PerformanceScreen extends ConfigScreen {
     @Override
     protected void layoutScreen() {
         if (cache == null) {
-            cache = new MonitorCache(Minecraft.getInstance());
+            cache = ClientCaches.current().monitor();
             loading = cache.load();
         }
         columns = null;
+        if (caches != null) {
+            for (int i = 0; i < CachePanel.TABS.size(); i++) {
+                int tab = i;
+                control(172 + i * 116, 10, 110, 38, CachePanel.text(CachePanel.TABS.get(i)), () -> {
+                    caches.tab = tab;
+                    resetView();
+                });
+            }
+            control(756, 8, 88, 40, label("back"), this::onClose);
+            if (caches.local()) {
+                control(20, 458, 200, 42, CachePanel.text("clearMap"), () -> clearLocal("map"));
+                control(230, 458, 220, 42, CachePanel.text("clearMonitor"), () -> clearLocal("monitor"));
+            } else {
+                control(560, 458, 110, 42, CachePanel.text("refresh"), () -> nextRequest = 0);
+            }
+            control(680, 458, 160, 42, CachePanel.text("manage"),
+                () -> Minecraft.getInstance().setScreen(ModConfigScreen.cacheSettings(this)));
+            return;
+        }
         if (memory) {
             if (memoryPanel.canSwitch()) control(360, 10, 214, 38, memoryPanel.sourceText(), () -> {
                 memoryPanel.switchSource();
@@ -319,9 +357,13 @@ public final class PerformanceScreen extends ConfigScreen {
             return;
         }
         if (selected == TOTAL) {
-            if (!network) control(276, 8, 144, 40, label("preview"), this::togglePreview);
-            control(426, 8, network ? 138 : 100, 40, label(network ? "overview" : "network"), this::toggleNetwork);
-            if (!network) control(530, 10, 116, 38, label("memory.title"), this::toggleMemory);
+            if (network) control(426, 8, 138, 40, label("overview"), this::toggleNetwork);
+            else {
+                control(220, 10, 100, 38, label("preview"), this::togglePreview);
+                control(326, 10, 100, 38, label("network"), this::toggleNetwork);
+                control(432, 10, 100, 38, label("memory.title"), this::toggleMemory);
+                control(538, 10, 100, 38, CachePanel.text("title"), this::toggleCaches);
+            }
         }
         if (network) {
             if (diagnostics && !details) {
@@ -336,7 +378,7 @@ public final class PerformanceScreen extends ConfigScreen {
         }
         boolean home = overview();
         control(756, home ? 8 : 12, 88, 40, label("back"), this::onClose);
-        control(home ? 654 : 608, home ? 8 : 82, home ? 96 : 228, home ? 40 : 38,
+        control(home ? 644 : 608, home ? 10 : 82, home ? 100 : 228, 38,
             label(home ? "minutes" : "range", MINUTES[range]), this::nextRange);
         if (home) {
             for (int i = 0; i < TOTAL; i++) {
@@ -353,6 +395,20 @@ public final class PerformanceScreen extends ConfigScreen {
                 select(next);
             });
         }
+    }
+
+    private void clearLocal(String name) {
+        var client = Minecraft.getInstance();
+        client.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(accepted -> {
+            if (accepted && session != null && session.active()) {
+                ClientCaches.current().clear(name);
+                if (name.equals("monitor")) {
+                    cached = null;
+                    loading = null;
+                }
+            }
+            client.setScreen(this);
+        }, CachePanel.text("confirm"), CachePanel.text(name)));
     }
 
     private void select(int stage) {
@@ -376,7 +432,8 @@ public final class PerformanceScreen extends ConfigScreen {
 
     @Override
     public void onClose() {
-        if (memory) toggleMemory();
+        if (caches != null) toggleCaches();
+        else if (memory) toggleMemory();
         else if (preview) togglePreview();
         else if (diagnostics) toggleDiagnostics();
         else if (network) toggleNetwork();
@@ -427,6 +484,11 @@ public final class PerformanceScreen extends ConfigScreen {
         g.pose().pushPose();
         g.pose().translate(X, Y, 0);
         g.pose().scale(0.5f, 0.5f, 1);
+        if (caches != null) {
+            caches.draw(g, font, timedOut || session == null || !session.active());
+            g.pose().popPose();
+            return;
+        }
         if (memory) {
             networkTooltip = memoryPanel.draw(g, font, (mouseX - X) * 2, (mouseY - Y) * 2,
                 MINUTES[range], timedOut || session == null || !session.active());
@@ -445,16 +507,19 @@ public final class PerformanceScreen extends ConfigScreen {
             g.pose().popPose();
             return;
         }
-        if (!network && selected == TOTAL) caption(g, label("preview"), 286, 20, 130, TEAL);
         String heading = details ? "details_title" : diagnostics ? "diagnostics" : "network";
         drawText(g, font, network ? label(heading) : title, 24, home ? 16 : 19,
-            (diagnostics && !details || !network && selected == TOTAL) ? 242 : 392, AMBER, 2.3f, true);
+            !network && selected == TOTAL ? 184 : diagnostics && !details ? 242 : 392, AMBER, 2.3f, true);
         if (selected == TOTAL) {
-            caption(g, label(network ? "overview" : "network"), 440, 20, 120, TEAL);
-            if (!network) {
-                g.fill(530, 10, 646, 48, 0xff3f4e57);
-                g.fill(530, 46, 646, 48, TEAL);
-                MemoryPanel.center(g, font, label("memory.title"), 530, 20, 116, 1.7f, TEAL);
+            if (network) caption(g, label("overview"), 440, 20, 120, TEAL);
+            else {
+                var links = List.of(label("preview"), label("network"), label("memory.title"), CachePanel.text("title"));
+                for (int i = 0; i < links.size(); i++) {
+                    int x = 220 + 106 * i;
+                    g.fill(x, 10, x + 100, 48, 0xff3f4e57);
+                    g.fill(x, 46, x + 100, 48, TEAL);
+                    MemoryPanel.center(g, font, links.get(i), x, 20, 100, 1.7f, TEAL);
+                }
             }
         }
         caption(g, label("back"), 780, home ? 20 : 23, 64, TEXT);
@@ -471,7 +536,7 @@ public final class PerformanceScreen extends ConfigScreen {
             return;
         }
         if (home) {
-            caption(g, label("minutes", MINUTES[range]), 658, 20, 92, TEXT);
+            MemoryPanel.center(g, font, label("minutes", MINUTES[range]), 644, 20, 100, 1.7f, TEXT);
             dashboard(g);
         } else {
             g.fill(24, 82, 270, 120, 0xff43515a);

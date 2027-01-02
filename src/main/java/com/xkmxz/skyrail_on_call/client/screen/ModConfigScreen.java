@@ -93,6 +93,12 @@ public final class ModConfigScreen extends ConfigScreen {
     private boolean blockSummonedTrainDisassembly;
     private Component feedback = Component.empty();
 
+    static ModConfigScreen cacheSettings(Screen parent) {
+        var screen = new ModConfigScreen(parent);
+        screen.page = Page.PERFORMANCE;
+        return screen;
+    }
+
     public ModConfigScreen(Screen parent) {
         super(label("title"));
         this.parent = parent;
@@ -156,6 +162,7 @@ public final class ModConfigScreen extends ConfigScreen {
                 packs.putAll(saved.generation().packs());
                 groups.putAll(saved.generation().groups());
             }
+            if (page == Page.PERFORMANCE) performance.openCache();
             if (page == Page.GENERATION) openGeneration();
         }
         redraw();

@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
 import com.mojang.logging.LogUtils;
+import com.xkmxz.skyrail_on_call.server.train.cache.MemoryCache.Stats;
 import com.xkmxz.skyrail_on_call.config.CacheDirectories;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Combined;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.State;
@@ -27,6 +28,18 @@ final class MonitorCache {
     // 同一路径快速重开时，先完成上个界面的写入。
     private static CompletableFuture<Void> pending = CompletableFuture.completedFuture(null);
     private final Path file;
+    private volatile int entries = -1;
+    private volatile long hits;
+    private volatile long misses;
+    private volatile long invalidations;
+
+    Stats stats() {
+        return new Stats(entries, entries, 1, hits, misses, 0, invalidations);
+    }
+
+    int queued() {
+        return pending.isDone() ? 0 : 1;
+    }
 
     MonitorCache(Minecraft client) {
         var server = client.getSingleplayerServer();
@@ -51,7 +64,11 @@ final class MonitorCache {
             LogUtils.getLogger().warn("Monitor cache read failed", error);
             return null;
         });
-        pending = result.thenAccept(unused -> {});
+        pending = result.thenAccept(state -> {
+            entries = state == null ? 0 : 1;
+            if (state == null) misses++;
+            else hits++;
+        });
         return result;
     }
 
@@ -90,13 +107,22 @@ final class MonitorCache {
             }
         } catch (IOException | RuntimeException error) {
             LogUtils.getLogger().warn("Skipping unreadable monitor cache {}", source, error);
+            invalidations++;
             delete(source);
             return null;
         }
     }
 
     void discard() {
-        if (file != null) pending = pending.thenRunAsync(() -> delete(file), Util.ioPool());
+        if (file != null) pending = pending.thenRunAsync(() -> {
+            var source = CacheDirectories.monitorSource(file);
+            delete(source);
+            if (entries == 1) invalidations++;
+            entries = Files.isRegularFile(source) ? 1 : 0;
+        }, Util.ioPool()).exceptionally(error -> {
+            LogUtils.getLogger().warn("Monitor cache discard failed", error);
+            return null;
+        });
     }
 
     private static void delete(Path source) {
@@ -125,6 +151,7 @@ final class MonitorCache {
                 } catch (AtomicMoveNotSupportedException ignored) {
                     Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
                 }
+                entries = 1;
             } catch (IOException error) {
                 LogUtils.getLogger().warn("Cannot save monitor cache {}", file, error);
             } finally {

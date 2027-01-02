@@ -10,7 +10,8 @@ import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import com.xkmxz.skyrail_on_call.server.train.cache.CacheManager;
+import com.xkmxz.skyrail_on_call.server.train.cache.MemoryCache;
 import java.util.Map;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -27,13 +28,15 @@ import net.minecraft.server.level.ServerPlayer;
 final class TrainPreparation {
     private static final Direction FORWARD = Direction.EAST;
     private final ArrayDeque<Request> requests = new ArrayDeque<>();
-    private final LinkedHashMap<CacheKey, TemplateContraptions.Snapshot> cache =
-        new LinkedHashMap<>(16, 0.75f, true);
+    private final MemoryCache<CacheKey, TemplateContraptions.Snapshot> cache;
+    private final CacheManager caches;
     private final Map<CacheKey, CompletableFuture<CarriageDiskCache.Lookup>> lookups = new HashMap<>();
     private ExecutorService workers;
     private final DispatchBudget budget;
 
-    TrainPreparation(DispatchBudget budget) {
+    TrainPreparation(DispatchBudget budget, CacheManager caches) {
+        this.caches = caches;
+        cache = caches.register("templates", Performance.SNAPSHOTS::get, Long.MAX_VALUE, value -> 1);
         this.budget = budget;
     }
 
@@ -51,7 +54,6 @@ final class TrainPreparation {
     }
 
     void tick() {
-        trimCache();
         if (requests.isEmpty()) return;
         long deadline = System.nanoTime() + Performance.BUDGET.get() * 1_000_000L;
         int turns = requests.size();
@@ -178,7 +180,8 @@ final class TrainPreparation {
                         if (lookups.size() >= Performance.PREPARATIONS.get()) return false;
                     }
                     var input = CarriageDiskCache.input(level, blueprint, FORWARD);
-                    lookups.put(key, CompletableFuture.supplyAsync(() -> CarriageDiskCache.load(input), workers()));
+                    lookups.put(key, caches.readCarriage(() -> CarriageDiskCache.load(input),
+                        new CarriageDiskCache.Lookup(null, null)));
                     return false;
                 }
                 if (!lookup.isDone()) return false;
@@ -196,31 +199,23 @@ final class TrainPreparation {
                             || !restored.getBlocks().containsKey(net.minecraft.core.BlockPos.ZERO.relative(FORWARD, -blueprint.bogeySpacing()))) {
                             throw new IllegalStateException("Cached carriage does not match its blueprint");
                         }
-                        remember(key, saved);
+                        caches.carriageResult(true);
+                        cache.put(key, saved);
                         continue;
                     } catch (RuntimeException error) {
                         LogUtils.getLogger().debug("Rebuilding invalid carriage cache {}", entry.file(), error);
                     }
                 }
+                if (entry.file() != null) caches.carriageResult(false);
                 var fresh = TemplateContraptions.snapshot(blueprint, level, FORWARD);
-                remember(key, fresh);
-                // 共享线程池由 close() 统一关闭。
-                //noinspection resource
-                workers().execute(() -> CarriageDiskCache.save(entry.file(), fresh));
+                cache.put(key, fresh);
+                if (entry.file() != null) {
+                    caches.writeCarriage(() -> CarriageDiskCache.save(entry.file(), fresh), entry.file().getParent());
+                }
                 return false;
             }
             return true;
         }
-    }
-
-    private void remember(CacheKey key, TemplateContraptions.Snapshot snapshot) {
-        cache.put(key, snapshot);
-        trimCache();
-    }
-
-    private void trimCache() {
-        int limit = Performance.SNAPSHOTS.get();
-        while (cache.size() > limit) cache.pollFirstEntry();
     }
 
     private static boolean sameWheels(TrainPlacement old, TrainPlacement current) {

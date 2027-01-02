@@ -19,6 +19,9 @@ public final class DebugHistory {
 
     public List<String> snapshot(String module) {
         return events.stream().filter(event -> switch (module) {
+            case "cache" -> event.category.equals("缓存");
+            case "routes" -> event.category.equals("缓存") || event.category.equals("进站选路")
+                || event.category.equals("轨道探测") || event.category.equals("链式信号");
             case "signals" -> event.category.equals("进站超时") || event.category.equals("进站选路") || event.category.equals("链式信号") || event.category.equals("等灯超时");
             case "network" -> event.category.equals("菜单首包");
             case "gui" -> event.category.equals("菜单首包") || event.category.equals("叫车牌菜单");
