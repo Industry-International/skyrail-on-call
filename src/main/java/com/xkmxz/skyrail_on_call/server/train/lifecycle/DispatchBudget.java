@@ -42,24 +42,24 @@ final class DispatchBudget {
         return System.nanoTime() < warmupDeadline;
     }
 
-    boolean check() {
-        if (!timeLeft() || checks <= (reservePreparation ? 1 : 0)) return false;
+    boolean deferCheck() {
+        if (!timeLeft() || checks <= (reservePreparation ? 1 : 0)) return true;
         checks--;
-        return true;
+        return false;
     }
 
-    boolean sample() {
-        if (!timeLeft() || samples == 0) return false;
+    boolean deferSample() {
+        if (!timeLeft() || samples == 0) return true;
         samples--;
-        return true;
+        return false;
     }
 
-    boolean prepare() {
+    boolean deferPreparation() {
         if (checks == 0) {
             preparationPending = true;
-            return false;
+            return true;
         }
         checks--;
-        return true;
+        return false;
     }
 }

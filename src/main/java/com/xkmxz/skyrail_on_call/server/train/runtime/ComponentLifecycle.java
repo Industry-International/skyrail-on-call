@@ -35,7 +35,7 @@ public final class ComponentLifecycle {
     void seal() { sealed = true; }
 
     void beginTick() {
-        for (int i = 0; i < begin.size(); i++) begin.get(i).run();
+        for (var handler : begin) handler.run();
     }
 
     void finishTick() {
@@ -62,9 +62,9 @@ public final class ComponentLifecycle {
 
     private static <T> void runAll(List<T> handlers, Consumer<T> invoke) {
         RuntimeException failure = null;
-        for (int i = 0; i < handlers.size(); i++) {
+        for (var handler : handlers) {
             try {
-                invoke.accept(handlers.get(i));
+                invoke.accept(handler);
             } catch (RuntimeException exception) {
                 if (failure == null) failure = exception;
                 else if (failure != exception) failure.addSuppressed(exception);

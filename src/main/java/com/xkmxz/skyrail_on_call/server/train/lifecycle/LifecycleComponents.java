@@ -21,6 +21,8 @@ public final class LifecycleComponents {
         events.onDetach(this::detach);
         events.onUnload(level -> {
             activeEditors.remove(level);
+            // 世界由服务端管理，这里只比较实例身份。
+            //noinspection resource
             trackChecks.removeIf(check -> check.level() == level);
         });
         events.onUnload(calls::unload);

@@ -246,7 +246,7 @@ final class TrainPreparation {
         TemporaryTrains.SpawnResult step(long deadline) {
             if (!queueCopies(deadline) || System.nanoTime() >= deadline) return null;
             if (train == null) {
-                if (station != null && !budget.prepare()) return null;
+                if (station != null && budget.deferPreparation()) return null;
                 placement = resolve.get();
                 if (placement == null) return failure("invalid_track");
                 train = TemporaryTrains.probe(player, placement);
@@ -267,7 +267,7 @@ final class TrainPreparation {
             }
             if (attached < formation.size() || System.nanoTime() >= deadline) return null;
 
-            if (station != null && !budget.prepare()) return null;
+            if (station != null && budget.deferPreparation()) return null;
             if (TrainRuntime.syncQueue().broadcasts().deferSpawn(train)) return null;
             var current = resolve.get();
             if (current == null || !sameWheels(placement, current)) return failure("invalid_track");

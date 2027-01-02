@@ -34,6 +34,8 @@ public final class CruiseControls {
     private static boolean stationHeld;
 
     public static void unload(ClientLevel level) {
+        // 车厢所属世界由客户端管理。
+        //noinspection resource
         if (level == null || pressedCarriage != null && pressedCarriage.level() == level) resetStation();
         PhysicsCabControls.unload(level);
     }

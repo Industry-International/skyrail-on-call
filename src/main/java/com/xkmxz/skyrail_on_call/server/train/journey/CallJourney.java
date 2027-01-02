@@ -52,6 +52,7 @@ public final class CallJourney {
 
     public static final int MAX_APPROACH_DISTANCE = 256;
 
+    @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     public static boolean followTrack(TrackGraph graph, TravellingPoint point, double distance) {
         return advance(graph, point, distance, null, null, false) == StopReason.NONE;
     }

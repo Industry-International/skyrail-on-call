@@ -19,6 +19,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.annotation.Nullable;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.FriendlyByteBuf;
@@ -33,12 +34,12 @@ final class MonitorCache {
     }
 
     private volatile int entries = -1;
-    private volatile long hits;
-    private volatile long misses;
-    private volatile long invalidations;
+    private final AtomicLong hits = new AtomicLong();
+    private final AtomicLong misses = new AtomicLong();
+    private final AtomicLong invalidations = new AtomicLong();
 
     Stats stats() {
-        return new Stats(entries, entries, 1, hits, misses, 0, invalidations);
+        return new Stats(entries, entries, 1, hits.get(), misses.get(), 0, invalidations.get());
     }
 
     int queued() {
@@ -68,8 +69,8 @@ final class MonitorCache {
             State state = read();
             if (!io.active()) return null;
             entries = state == null ? 0 : 1;
-            if (state == null) misses++;
-            else hits++;
+            if (state == null) misses.incrementAndGet();
+            else hits.incrementAndGet();
             return state;
         });
     }
@@ -111,7 +112,7 @@ final class MonitorCache {
             }
         } catch (IOException | RuntimeException error) {
             LogUtils.getLogger().warn("Skipping unreadable monitor cache {}", source, error);
-            invalidations++;
+            invalidations.incrementAndGet();
             delete(source);
             return null;
         }
@@ -139,7 +140,7 @@ final class MonitorCache {
         io.execute(() -> {
             if (CacheFiles.busy(file)) return;
             var source = source();
-            if (delete(source) && entries == 1) invalidations++;
+            if (delete(source) && entries == 1) invalidations.incrementAndGet();
             entries = Files.isRegularFile(source) ? 1 : 0;
         });
     }

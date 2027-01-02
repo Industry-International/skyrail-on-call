@@ -215,7 +215,9 @@ final class CacheIoScheduler {
 
     void await(long deadline) {
         try {
-            worker.awaitTermination(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+            if (!worker.awaitTermination(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) {
+                LogUtils.getLogger().warn("Timed out draining {} cache: {}", carriage ? "carriage" : "route", describe());
+            }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }

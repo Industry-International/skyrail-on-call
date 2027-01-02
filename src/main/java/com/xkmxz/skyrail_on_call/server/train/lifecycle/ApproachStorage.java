@@ -150,22 +150,22 @@ final class ApproachStorage {
             return result;
         }
 
-        // true 表示已结束；只有完整通过的快照才会发布。
-        boolean advance() {
+        // 返回 true 时仍需下一批恢复。结束时只有完整通过的快照才会发布。
+        boolean advanceAndNeedsMore() {
             try {
                 if (saved == null) {
                     saved = future.getNow(null);
                     if (saved == null || saved.points.isEmpty() || saved.points.size() > key.anchor().steps() * 2
                         || saved.edges.size() > key.anchor().steps() + 1 || saved.routes.size() > saved.points.size()
-                        || saved.chunks.size() > saved.points.size()) return true;
+                        || saved.chunks.size() > saved.points.size()) return false;
                 }
                 if (bound.size() < saved.edges.size()) {
                     var entry = saved.edges.get(bound.size());
                     var edge = entry.edge.bind(key.anchor().graph(), key.dimension());
-                    if (edge == null || !entry.equals(segment(key, edge))) return true;
+                    if (edge == null || !entry.equals(segment(key, edge))) return false;
                     bound.add(edge);
                     dependencies.include(edge);
-                    return false;
+                    return true;
                 }
                 if (paths.size() < saved.routes.size()) {
                     var graph = key.anchor().graph();
@@ -173,40 +173,40 @@ final class ApproachStorage {
                     for (var turn : saved.routes.get(paths.size())) {
                         var from = graph.locateNode(turn.junction.location(key.dimension()));
                         var to = graph.locateNode(turn.exit.location(key.dimension()));
-                        if (from == null || to == null || !graph.getConnectionsFrom(from).containsKey(to)) return true;
+                        if (from == null || to == null || !graph.getConnectionsFrom(from).containsKey(to)) return false;
                         exitsByNode.put(from.getLocation(), to.getLocation());
                     }
                     paths.add(new ApproachRoute(Map.copyOf(exitsByNode)));
-                    return false;
+                    return true;
                 }
                 if (required.size() < saved.chunks.size()) {
                     var values = saved.chunks.get(required.size());
-                    if (values.length > key.anchor().chunks()) return true;
+                    if (values.length > key.anchor().chunks()) return false;
                     var positions = new HashSet<ChunkPos>();
                     for (long packed : values) positions.add(new ChunkPos(packed));
                     required.add(Set.copyOf(positions));
-                    return false;
+                    return true;
                 }
                 for (int stop = Math.min(index + 8, saved.points.size()); index < stop; index++) {
                     var point = saved.points.get(index);
                     var edge = bound.get(point.edge);
                     var route = paths.get(point.route);
-                    if (!Double.isFinite(point.position) || point.position < 0 || point.position > edge.getLength()) return true;
+                    if (!Double.isFinite(point.position) || point.position < 0 || point.position > edge.getLength()) return false;
                     if (point.distance == 0) {
                         exits.computeIfAbsent(edge, ignored -> new ArrayList<>()).add(new Exit(point.position, route));
                     } else {
                         if (point.distance < CallDispatch.MIN_APPROACH || point.distance > key.anchor().distance() || point.branch < 0
-                            || point.branch >= key.anchor().branches() || required.get(point.chunks).isEmpty()) return true;
+                            || point.branch >= key.anchor().branches() || required.get(point.chunks).isEmpty()) return false;
                         candidates.add(new Candidate(edge, point.position, point.inverted, key.side(), point.distance,
                             required.get(point.chunks), route, point.branch));
                     }
                 }
-                if (index < saved.points.size()) return false;
+                if (index < saved.points.size()) return true;
                 result = Snapshot.completed(candidates, exits, index, dependencies);
             } catch (RuntimeException invalid) {
                 result = null;
             }
-            return true;
+            return false;
         }
     }
 }

@@ -77,8 +77,8 @@ final class DiskMaintenance {
             scheduler.submit(Priority.MAINTENANCE, new DirectoryJob<>(directory, null));
     }
 
-    boolean routesEnabled() {
-        return limitBytes > 0;
+    boolean routesDisabled() {
+        return limitBytes <= 0;
     }
 
     void beginTick() {

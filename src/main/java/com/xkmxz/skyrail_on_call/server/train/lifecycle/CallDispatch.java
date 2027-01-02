@@ -360,7 +360,7 @@ final class CallDispatch {
     }
 
     private static final class Probe {
-        private TravellingPoint point;
+        private final TravellingPoint point;
         private final Set<ChunkPos> chunks;
         private final Set<TrackNode> visited;
         private Set<ChunkPos> snapshot;
@@ -378,8 +378,11 @@ final class CallDispatch {
             route = ApproachRoute.EMPTY;
         }
 
-        Probe(Probe parent) {
-            point = TrainPlacement.copy(parent.point);
+        // 分支继承道岔前的路径，候选数量和距离按新出口独立统计。
+        Probe(Probe parent, TravellingPoint previous, int choice, int branch) {
+            point = TrainPlacement.copy(previous);
+            this.choice = choice;
+            this.branch = branch;
             chunks = new LinkedHashSet<>(parent.chunks);
             visited = new HashSet<>(parent.visited);
             snapshot = parent.snapshot;
@@ -402,11 +405,7 @@ final class CallDispatch {
                             break;
                         }
                         branches.count++;
-                        var fork = new Probe(this);
-                        fork.point = TrainPlacement.copy(previous);
-                        fork.choice = i;
-                        fork.branch = branches.count - 1;
-                        queue.addLast(fork);
+                        queue.addLast(new Probe(this, previous, i, branches.count - 1));
                     }
                 }
                 if (choice >= choices.size()) ambiguous[0] = true;
@@ -493,7 +492,7 @@ final class CallDispatch {
 
         void step() {
             if (restore != null) {
-                if (!restore.advance()) return;
+                if (restore.advanceAndNeedsMore()) return;
                 result = restore.result();
                 restore = null;
                 if (result != null) {
@@ -853,7 +852,7 @@ final class CallDispatch {
 
             boolean samplePath() {
                 while (path.size() <= candidate.distance()) {
-                    if (!budget.sample()) return false;
+                    if (budget.deferSample()) return false;
                     if (!CallJourney.followRoute(graph, point, 1, candidate.route())) {
                         checked("进站轨道中断");
                         evaluation = null;
@@ -1011,7 +1010,7 @@ final class CallDispatch {
             rounds.forEach(candidates::addAll);
             initialCandidates = candidates.size();
             found.clear();
-            loadDeadline = now + 20 * Performance.LOAD_SECONDS.get();
+            loadDeadline = now + 20L * Performance.LOAD_SECONDS.get();
             return true;
         }
 
@@ -1042,7 +1041,7 @@ final class CallDispatch {
                 return true;
             }
             if (preparing) {
-                if (now - preparationStarted < 20 * Performance.PREP_SECONDS.get()) return false;
+                if (now - preparationStarted < 20L * Performance.PREP_SECONDS.get()) return false;
                 LogUtils.getLogger().warn("Carriage preparation timed out in {} at {} after {} ticks (series: {})",
                     level.dimension().location(), stop, now - preparationStarted, series.id());
                 notifyCaller("call_preparation_timeout");
@@ -1079,7 +1078,7 @@ final class CallDispatch {
                     layoutCursor = null;
                 }
                 if (evaluation == null || evaluation.candidate != candidate) {
-                    if (!budget.check()) return false;
+                    if (budget.deferCheck()) return false;
                     evaluation = evaluate(candidate, false);
                     if (layoutCursor != null) return false;
                     if (evaluation == null) {
@@ -1090,7 +1089,7 @@ final class CallDispatch {
                 var work = evaluation;
                 var chunks = work.chunks;
                 if (work.charged != budget.tick()) {
-                    if (!budget.check()) return false;
+                    if (budget.deferCheck()) return false;
                     work.charged = budget.tick();
                 }
                 if (work.screened < 0) {
@@ -1104,11 +1103,11 @@ final class CallDispatch {
                 }
                 if (!tickets.chunks.equals(chunks)) {
                     tickets.update(chunks);
-                    candidateDeadline = now + 20 * Performance.CANDIDATE_SECONDS.get();
+                    candidateDeadline = now + 20L * Performance.CANDIDATE_SECONDS.get();
                 }
                 if (!tickets.ready(chunks)) {
                     if (now >= nextLoadedCandidateCheck || now >= loadDeadline) {
-                        nextLoadedCandidateCheck = now + 20 * Performance.CANDIDATE_SECONDS.get();
+                        nextLoadedCandidateCheck = now + 20L * Performance.CANDIDATE_SECONDS.get();
                         alternatives = candidates.iterator();
                         alternatives.next();
                     }
@@ -1125,7 +1124,6 @@ final class CallDispatch {
                         waitingFor = candidate;
                         return false;
                     }
-                    alternatives = null;
                     if (firstSlowCandidate == null) {
                         firstSlowCandidate = candidate;
                     }
@@ -1286,7 +1284,7 @@ final class CallDispatch {
 
         private boolean prioritizeLoadedCandidate() {
             while (loadingAlternative != null || alternatives.hasNext()) {
-                if (!budget.check()) return false;
+                if (budget.deferCheck()) return false;
                 if (loadingAlternative == null) {
                     var next = alternatives.next();
                     if (!tickets.ready(next.approach())) continue;
@@ -1493,7 +1491,7 @@ final class CallDispatch {
                     var reader = local ? localRestore : restore;
                     if (reader.waiting(budget.tick()) || quota-- <= 0 || probesLeft <= 0) return false;
                     probesLeft--;
-                    if (!reader.advance()) continue;
+                    if (reader.advanceAndNeedsMore()) continue;
                     var snapshot = reader.result();
                     if (local) localRestore = null;
                     else restore = null;
@@ -1512,7 +1510,7 @@ final class CallDispatch {
                 }
                 if (route != null) {
                     if (deadline != 0 && !tickets.ready(chunks)) return false;
-                    if (!budget.check()) return false;
+                    if (budget.deferCheck()) return false;
                     if (cursor == null) {
                         distance = CallJourney.distanceAlongTrack(stop, train, journey, route);
                         if (!Double.isFinite(distance) || distance <= 0 || distance > Performance.DISTANCE.get()) {
@@ -1538,7 +1536,7 @@ final class CallDispatch {
                         }
                     }
                     while (sampled < distance) {
-                        if (!budget.sample()) return false;
+                        if (budget.deferSample()) return false;
                         double step = Math.min(0.5, distance - sampled);
                         var previousEdge = cursor.edge;
                         if (!CallJourney.followRoute(graph, cursor, step, route)) break;

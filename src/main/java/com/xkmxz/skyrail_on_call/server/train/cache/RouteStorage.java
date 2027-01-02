@@ -107,7 +107,7 @@ public final class RouteStorage {
     }
 
     public FileKey key(String dimension, String request) {
-        if (root == null || !session.active() || !maintenance.routesEnabled()) return null;
+        if (root == null || !session.active() || maintenance.routesDisabled()) return null;
         return new FileKey(root.resolve(segment(dimension)).resolve("v1"), world + "\n" + dimension + "\n" + request);
     }
 
@@ -166,7 +166,7 @@ public final class RouteStorage {
     }
 
     public synchronized <T> CompletableFuture<T> read(FileKey file, Class<T> type, Source source) {
-        if (file == null || !session.active() || !maintenance.routesEnabled()) return CompletableFuture.completedFuture(null);
+        if (file == null || !session.active() || maintenance.routesDisabled()) return CompletableFuture.completedFuture(null);
         maintenance.observe(file.directory);
         var write = pendingWrites.get(file);
         if (write != null && type.isInstance(write.snapshot)) {
@@ -225,7 +225,7 @@ public final class RouteStorage {
     }
 
     public synchronized boolean write(FileKey file, Object snapshot, boolean warmup) {
-        if (file == null || !session.active() || !maintenance.routesEnabled()) return false;
+        if (file == null || !session.active() || maintenance.routesDisabled()) return false;
         maintenance.observe(file.directory);
         var previous = pendingWrites.get(file);
         if (previous != null && !previous.started) {
