@@ -59,7 +59,7 @@ public final class NetworkRegistry {
         var protocol = NetworkProtocol.lookup(type);
         if (!remaining.remove(protocol)) throw new IllegalStateException("Duplicate handler for " + type.id());
         var registrar = event.registrar("3");
-        StreamCodec<RegistryFriendlyByteBuf, T> playCodec = StreamCodec.of(codec, codec);
+        StreamCodec<RegistryFriendlyByteBuf, T> playCodec = codec.cast();
         var measured = protocol.channel.measure(playCodec, protocol::classify);
         IPayloadHandler<T> activeHandler = (packet, context) -> {
             var connection = context.connection();
