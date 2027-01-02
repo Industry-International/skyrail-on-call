@@ -18,7 +18,7 @@ flowchart TB
         Life["TemporaryTrains"]
         Journey["CallJourney"]
         Cab["DriverCruise"]
-        Nav["NavigationTrips"]
+        Nav["NavigationTrips · 正式行程<br/>PreviewScheduler · 菜单预检"]
         Stops["StationStops"]
     end
     subgraph control["Create 列车的运动控制与安全系统"]
@@ -109,7 +109,7 @@ flowchart TB
     Events -->|玩家退出与停服回调| Physics
     Runtime -->|Post 处理轨道连接| Tracks
     Runtime -->|推进临时车行程| Life
-    Runtime -->|推进导航与接客| Nav
+    Runtime -->|推进导航与接客后轮转预检| Nav
     Runtime -->|更新巡航与驾驶提示| Cab
     Runtime -->|推进停站| Stops
     Runtime -->|清理过期信号预留| SignalsEnd
@@ -172,7 +172,7 @@ flowchart TB
         Life["TemporaryTrains"]
         Journey["CallJourney"]
         Cab["DriverCruise"]
-        Nav["NavigationTrips"]
+        Nav["NavigationTrips · 正式行程<br/>PreviewScheduler · 菜单预检"]
         Stops["StationStops"]
     end
     subgraph control["Create 列车的运动控制与安全系统"]
@@ -240,7 +240,7 @@ flowchart TB
     Events -->|玩家退出与停服回调| Physics
     Runtime -->|Post 处理轨道连接| Tracks
     Runtime -->|推进临时车行程| Life
-    Runtime -->|推进导航与接客| Nav
+    Runtime -->|推进导航与接客后轮转预检| Nav
     Runtime -->|更新巡航与驾驶提示| Cab
     Runtime -->|推进停站| Stops
     Runtime -->|清理过期信号预留| SignalsEnd
@@ -269,7 +269,7 @@ flowchart TB
 | `Life` | `TemporaryTrains` | 生成、查找和回收临时列车，并推进叫车行程 | `systemNode` | `business` 行程、导航与驾驶系统 |
 | `Journey` | `CallJourney` | 推进叫车行程并计算巡航和进站的运动请求 | `systemNode` | `business` 行程、导航与驾驶系统 |
 | `Cab` | `DriverCruise` | 管理 Create 驾驶台会话、巡航挡位和驾驶提示 | `systemNode` | `business` 行程、导航与驾驶系统 |
-| `Nav` | `NavigationTrips` | 规划并推进玩家导航、派车接客和中断恢复 | `systemNode` | `business` 行程、导航与驾驶系统 |
+| `Nav` | `NavigationTrips`、`PreviewScheduler` | 推进行程、接客与中断恢复，随后轮转处理菜单预检 | `systemNode` | `business` 行程、导航与驾驶系统 |
 | `Stops` | `StationStops` | 处理巡航停站、跳站和发车时机 | `systemNode` | `business` 行程、导航与驾驶系统 |
 | `Resolve` | `MotionResolver<br/>移动前检查与请求裁决` | 检查和裁决运动请求，裁剪速度与轮对位移 | `systemNode` | `control` Create 列车的运动控制与安全系统 |
 | `Auth` | `MotionAuthority<br/>当前控制者与自动来源` | 按当前控制者和自动来源检查请求优先级 | `systemNode` | `control` Create 列车的运动控制与安全系统 |
@@ -336,7 +336,7 @@ flowchart TB
 | `E53` | `Events` | `Physics` | 实线 `-->` | `玩家退出与停服回调` | [细表 5](#细表-5) → [细表 5](#细表-5) |
 | `E54` | `Runtime` | `Tracks` | 实线 `-->` | `Post 处理轨道连接` | [细表 5](#细表-5) → [细表 5](#细表-5) |
 | `E55` | `Runtime` | `Life` | 实线 `-->` | `推进临时车行程` | [细表 5](#细表-5) → [细表 2](#细表-2) |
-| `E56` | `Runtime` | `Nav` | 实线 `-->` | `推进导航与接客` | [细表 5](#细表-5) → [细表 2](#细表-2) |
+| `E56` | `Runtime` | `Nav` | 实线 `-->` | `推进导航与接客后轮转预检` | [细表 5](#细表-5) → [细表 2](#细表-2) |
 | `E57` | `Runtime` | `Cab` | 实线 `-->` | `更新巡航与驾驶提示` | [细表 5](#细表-5) → [细表 2](#细表-2) |
 | `E58` | `Runtime` | `Stops` | 实线 `-->` | `推进停站` | [细表 5](#细表-5) → [细表 2](#细表-2) |
 | `E59` | `Runtime` | `SignalsEnd` | 实线 `-->` | `清理过期信号预留` | [细表 5](#细表-5) → [细表 3](#细表-3) |
@@ -376,7 +376,7 @@ flowchart TB
     subgraph business["行程、导航与驾驶系统"]
         Life["TemporaryTrains"]
         Cab["DriverCruise"]
-        Nav["NavigationTrips"]
+        Nav["NavigationTrips · 正式行程<br/>PreviewScheduler · 菜单预检"]
         Stops["StationStops"]
     end
     subgraph control["Create 列车的运动控制与安全系统"]
@@ -454,7 +454,7 @@ flowchart TB
 | `Hooks` | `Create Mixins<br/>注册变更、驾驶、移动、碰撞` | 将 Create 的注册、驾驶、移动和碰撞回调交给服务端系统 | `systemNode` | `entity` 实体与事件入口 |
 | `Life` | `TemporaryTrains` | 生成、查找和回收临时列车，并推进叫车行程 | `systemNode` | `business` 行程、导航与驾驶系统 |
 | `Cab` | `DriverCruise` | 管理 Create 驾驶台会话、巡航挡位和驾驶提示 | `systemNode` | `business` 行程、导航与驾驶系统 |
-| `Nav` | `NavigationTrips` | 规划并推进玩家导航、派车接客和中断恢复 | `systemNode` | `business` 行程、导航与驾驶系统 |
+| `Nav` | `NavigationTrips`、`PreviewScheduler` | 推进行程、接客与中断恢复，随后轮转处理菜单预检 | `systemNode` | `business` 行程、导航与驾驶系统 |
 | `Stops` | `StationStops` | 处理巡航停站、跳站和发车时机 | `systemNode` | `business` 行程、导航与驾驶系统 |
 | `Resolve` | `MotionResolver<br/>移动前检查与请求裁决` | 检查和裁决运动请求，裁剪速度与轮对位移 | `systemNode` | `control` Create 列车的运动控制与安全系统 |
 | `Auth` | `MotionAuthority<br/>当前控制者与自动来源` | 按当前控制者和自动来源检查请求优先级 | `systemNode` | `control` Create 列车的运动控制与安全系统 |
@@ -626,7 +626,7 @@ flowchart TB
         Life["TemporaryTrains"]
         Journey["CallJourney"]
         Cab["DriverCruise"]
-        Nav["NavigationTrips"]
+        Nav["NavigationTrips · 正式行程<br/>PreviewScheduler · 菜单预检"]
         Stops["StationStops"]
     end
     subgraph control["Create 列车的运动控制与安全系统"]
@@ -652,7 +652,7 @@ flowchart TB
     Stops -.->|更新停站| DriveData
     Nav -.->|更新任务| NavData
     Runtime -->|推进临时车行程| Life
-    Runtime -->|推进导航与接客| Nav
+    Runtime -->|推进导航与接客后轮转预检| Nav
     Runtime -->|更新巡航与驾驶提示| Cab
     Runtime -->|推进停站| Stops
     Context -.->|时间与乘客候选| Life
@@ -672,7 +672,7 @@ flowchart TB
 | `Life` | `TemporaryTrains` | 生成、查找和回收临时列车，并推进叫车行程 | `systemNode` | 临时列车标记、叫车站点、乘客和空置回收状态 | `TrainRuntime` 调用 `tick`，读取 `TrainIndex` 与 `TrainTickContext`，更新临时列车数据并调用 `CallJourney`。[TemporaryTrains](../src/main/java/com/xkmxz/skyrail_on_call/server/train/lifecycle/TemporaryTrains.java) | `business` 行程、导航与驾驶系统 |
 | `Journey` | `CallJourney` | 推进叫车行程并计算巡航和进站的运动请求 | `systemNode` | `JourneyState` 中的停车点、方向、站台、行程阶段、阶段起点和等灯计数 | `TemporaryTrains.tick` 调用 `tick`，`DriverCruise.tick` 调用 `driveFromCab`。`CallJourney` 更新行程并向 `MotionResolver` 提交请求。[CallJourney](../src/main/java/com/xkmxz/skyrail_on_call/server/train/journey/CallJourney.java) · [JourneyState](../src/main/java/com/xkmxz/skyrail_on_call/train/state/JourneyState.java) | `business` 行程、导航与驾驶系统 |
 | `Cab` | `DriverCruise` | 管理 Create 驾驶台会话、巡航挡位和驾驶提示 | `systemNode` | 驾驶员、驾驶台会话、挡位和巡航方向 | 驾驶钩子和 `CruiseInputPayload` 提供输入，`DriverCruise` 更新 `DrivingComponents` 并调用 `CallJourney.driveFromCab`。[DriverCruise](../src/main/java/com/xkmxz/skyrail_on_call/server/train/driving/DriverCruise.java) · [CruiseInputPayload](../src/main/java/com/xkmxz/skyrail_on_call/server/train/network/CruiseInputPayload.java) | `business` 行程、导航与驾驶系统 |
-| `Nav` | `NavigationTrips` | 规划并推进玩家导航、派车接客和中断恢复 | `systemNode` | `Trip`、`CollectionRun`、计划路线、目的地、接客和退让阶段 | 菜单和派车逻辑提交任务，`TrainRuntime` 刻末推进。`NavigationTrips` 更新 `NavigationComponents` 并登记交通路线。[NavigationTrips](../src/main/java/com/xkmxz/skyrail_on_call/server/train/navigation/NavigationTrips.java) · [NavigationComponents](../src/main/java/com/xkmxz/skyrail_on_call/server/train/component/NavigationComponents.java) | `business` 行程、导航与驾驶系统 |
+| `Nav` | `NavigationTrips`、`PreviewScheduler` | 推进行程、接客与中断恢复，随后轮转处理菜单预检 | `systemNode` | `Trip`、`CollectionRun`、计划路线、目的地、接客和退让阶段 | [预检调度、缓存与轨道索引](列车ECS架构示意图.md#导航预检与轨道空间索引)。菜单和派车逻辑提交任务，`TrainRuntime` 刻末推进。`NavigationTrips` 更新 `NavigationComponents` 并登记交通路线。[NavigationTrips](../src/main/java/com/xkmxz/skyrail_on_call/server/train/navigation/NavigationTrips.java) · [NavigationComponents](../src/main/java/com/xkmxz/skyrail_on_call/server/train/component/NavigationComponents.java) | `business` 行程、导航与驾驶系统 |
 | `Stops` | `StationStops` | 处理巡航停站、跳站和发车时机 | `systemNode` | 停站时长、跳站和反向设置、即将到达及当前停靠站、发车时间 | 驾驶与设置入口更新配置，`StationStops` 在 `DrivingComponents` 中读写停站状态。[StationStops](../src/main/java/com/xkmxz/skyrail_on_call/server/train/journey/StationStops.java) · [DrivingComponents](../src/main/java/com/xkmxz/skyrail_on_call/server/train/component/DrivingComponents.java) | `business` 行程、导航与驾驶系统 |
 
 **内部连线**
@@ -694,7 +694,7 @@ flowchart TB
 | `E26` | `Stops` | `DriveData` | 虚线 `-.->` | `更新停站` | 出 | [细表 4](#细表-4) |
 | `E27` | `Nav` | `NavData` | 虚线 `-.->` | `更新任务` | 出 | [细表 4](#细表-4) |
 | `E55` | `Runtime` | `Life` | 实线 `-->` | `推进临时车行程` | 入 | [细表 5](#细表-5) |
-| `E56` | `Runtime` | `Nav` | 实线 `-->` | `推进导航与接客` | 入 | [细表 5](#细表-5) |
+| `E56` | `Runtime` | `Nav` | 实线 `-->` | `推进导航与接客后轮转预检` | 入 | [细表 5](#细表-5) |
 | `E57` | `Runtime` | `Cab` | 实线 `-->` | `更新巡航与驾驶提示` | 入 | [细表 5](#细表-5) |
 | `E58` | `Runtime` | `Stops` | 实线 `-->` | `推进停站` | 入 | [细表 5](#细表-5) |
 | `E63` | `Context` | `Life` | 虚线 `-.->` | `时间与乘客候选` | 入 | [细表 5](#细表-5) |
@@ -728,7 +728,7 @@ flowchart TB
     end
     subgraph business["行程、导航与驾驶系统"]
         Journey["CallJourney"]
-        Nav["NavigationTrips"]
+        Nav["NavigationTrips · 正式行程<br/>PreviewScheduler · 菜单预检"]
     end
     subgraph control["Create 列车的运动控制与安全系统"]
         Resolve["MotionResolver<br/>移动前检查与请求裁决"]
@@ -869,7 +869,7 @@ flowchart TB
 flowchart TB
     subgraph business["行程、导航与驾驶系统"]
         Cab["DriverCruise"]
-        Nav["NavigationTrips"]
+        Nav["NavigationTrips · 正式行程<br/>PreviewScheduler · 菜单预检"]
         Stops["StationStops"]
     end
     subgraph control["Create 列车的运动控制与安全系统"]
@@ -997,7 +997,7 @@ flowchart TB
     subgraph business["行程、导航与驾驶系统"]
         Life["TemporaryTrains"]
         Cab["DriverCruise"]
-        Nav["NavigationTrips"]
+        Nav["NavigationTrips · 正式行程<br/>PreviewScheduler · 菜单预检"]
         Stops["StationStops"]
     end
     subgraph control["Create 列车的运动控制与安全系统"]
@@ -1061,7 +1061,7 @@ flowchart TB
     Events -->|清理旧实例路线及让行| RoadData
     Events -->|清理旧实例任务关联| NavData
     Runtime -->|推进临时车行程| Life
-    Runtime -->|推进导航与接客| Nav
+    Runtime -->|推进导航与接客后轮转预检| Nav
     Runtime -->|更新巡航与驾驶提示| Cab
     Runtime -->|推进停站| Stops
     Runtime -->|清理过期信号预留| SignalsEnd
@@ -1136,7 +1136,7 @@ flowchart TB
 | `E51` | `Events` | `RoadData` | 实线 `-->` | `清理旧实例路线及让行` | 出 | [细表 4](#细表-4) |
 | `E52` | `Events` | `NavData` | 实线 `-->` | `清理旧实例任务关联` | 出 | [细表 4](#细表-4) |
 | `E55` | `Runtime` | `Life` | 实线 `-->` | `推进临时车行程` | 出 | [细表 2](#细表-2) |
-| `E56` | `Runtime` | `Nav` | 实线 `-->` | `推进导航与接客` | 出 | [细表 2](#细表-2) |
+| `E56` | `Runtime` | `Nav` | 实线 `-->` | `推进导航与接客后轮转预检` | 出 | [细表 2](#细表-2) |
 | `E57` | `Runtime` | `Cab` | 实线 `-->` | `更新巡航与驾驶提示` | 出 | [细表 2](#细表-2) |
 | `E58` | `Runtime` | `Stops` | 实线 `-->` | `推进停站` | 出 | [细表 2](#细表-2) |
 | `E59` | `Runtime` | `SignalsEnd` | 实线 `-->` | `清理过期信号预留` | 出 | [细表 3](#细表-3) |

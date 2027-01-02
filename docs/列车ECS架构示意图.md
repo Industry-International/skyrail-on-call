@@ -16,7 +16,7 @@ flowchart TB
         Life["TemporaryTrains"]
         Journey["CallJourney"]
         Cab["DriverCruise"]
-        Nav["NavigationTrips"]
+        Nav["NavigationTrips · 正式行程<br/>PreviewScheduler · 菜单预检"]
         Stops["StationStops"]
     end
     subgraph control["Create 列车的运动控制与安全系统"]
@@ -107,7 +107,7 @@ flowchart TB
     Events -->|玩家退出与停服回调| Physics
     Runtime -->|Post 处理轨道连接| Tracks
     Runtime -->|推进临时车行程| Life
-    Runtime -->|推进导航与接客| Nav
+    Runtime -->|推进导航与接客后轮转预检| Nav
     Runtime -->|更新巡航与驾驶提示| Cab
     Runtime -->|推进停站| Stops
     Runtime -->|清理过期信号预留| SignalsEnd
@@ -218,12 +218,43 @@ flowchart TD
     E --> F["Post · 更新上下文，检查轨道连接"]
     F --> G["刷新索引，释放旧实例，清理防撞和交通状态"]
     G --> H["临时车行程 → 派车与生成准备 → 导航任务"]
-    H --> I["驾驶台巡航 → 信号清理 → 停站与驾驶提示"]
+    H --> Preview["PreviewScheduler · 按玩家轮转导航预检"]
+    Preview --> I["驾驶台巡航 → 信号清理 → 停站与驾驶提示"]
     I --> J["执行已注册的物理驾驶回调"]
     J --> K["finally · FINISH 生命周期回调<br/>清空运动状态与上下文，处理广播及菜单失效，提交计时"]
 ```
 
 Create 阶段展示单辆车的关键钩子。刻末的巡航请求仍受移动前建立的约束限制。`ComponentLifecycle` 在 `FINISH` 阶段调用 `MotionComponents` 的刻末清理，本刻的控制权和限速在此时一起清空。
+
+## 导航预检与轨道空间索引
+
+总图的导航节点包含正式行程和菜单预检。登记交通路线、停车和退让由正式行程处理。下图展开菜单预检分支。[四阶段实现与压测](列车ECS架构.md#导航预检四阶段优化)
+
+```mermaid
+flowchart TD
+    Menu["NavigationMenu · 试选与确认"] --> Queue["PreviewScheduler · 同类覆盖并保留队位"]
+    Post["TrainRuntime · 正式行程更新后"] --> Queue
+    Queue --> Budget{"本刻仍有计算预算？"}
+    Budget -->|否| Later["剩余请求顺延至下一刻"]
+    Budget -->|是| Check["轮转取下一位玩家，复核请求"]
+    Check -->|有效| Cache{"PreviewCache · 40 刻内仍有效？"}
+    Cache -->|命中| Result["菜单取得计划与路线几何"]
+    Cache -->|未命中| Target{"目标定位方式"}
+    Target -->|绑定站台或精确锚点| Direct["直接定位"]
+    Target -->|有界搜索| Grid["TrackSpatialIndex · 按维度查询附近网格"]
+    Graph["TrackGraph · 变更失效，按需重建"] -.-> Grid
+    Grid --> Merge["合并长边与坡道候选，按原顺序去重"]
+    Merge --> Filter["投影、距离筛选与排序"]
+    Target -->|远程叫车| Full["无界搜索"]
+    Full --> Filter
+    Direct --> Path["Create 寻路与路径比较"]
+    Filter --> Path
+    Path -->|成功| Geometry["生成胜出路线几何，更新菜单缓存"]
+    Geometry --> Result
+    Result --> Send["快照同步决策与按连接发送预算"]
+    Check -.-> Metrics["PreviewTimings · 预检耗时、寻路、候选、几何和峰值"]
+    Metrics -.->|查看页面时拉取| Screen["性能总览 → 导航预检"]
+```
 
 ## 谁能驾驶，列车能走多快
 
