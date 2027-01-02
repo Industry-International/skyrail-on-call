@@ -174,81 +174,98 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
 
     static TrainPlacement resolve(ServerLevel level, TrackGraph graph, TravellingPoint source,
                                   List<TrainTemplate> formation, FormationLayout layout) {
-        return resolve(level, graph, source, formation, layout, ApproachRoute.EMPTY, null);
+        return new LayoutCursor().resume(level, graph, source, formation, layout, ApproachRoute.EMPTY, null, null);
     }
 
     record Failure(String part, String reason, String detail) {}
 
-    static TrainPlacement resolve(ServerLevel level, TrackGraph graph, TravellingPoint source,
-                                  List<TrainTemplate> formation, FormationLayout layout,
-                                  ApproachRoute approach, java.util.function.Consumer<Failure> log) {
-        String invalid = null;
-        if (Create.RAILWAYS.trackNetworks.get(graph.id) != graph) invalid = "GRAPH_CHANGED";
-        else if (graph.getConnectionsFrom(source.node1).get(source.node2) != source.edge) invalid = "EDGE_CHANGED";
-        else if (!level.dimension().equals(source.node1.getLocation().getDimension())) invalid = "DIMENSION";
-        if (invalid != null) {
-            if (log != null) log.accept(new Failure("part=SOURCE", invalid, ""));
-            return null;
+    static final class LayoutCursor {
+        private final List<Vec3> route = new ArrayList<>();
+        private final List<Unit> units = new ArrayList<>();
+        private final List<AABB> spaces = new ArrayList<>();
+        private TravellingPoint scout;
+        private double offset;
+        private boolean deferred;
+
+        boolean deferred() {
+            return deferred;
         }
 
-        double halfWheelSpacing = formation.getFirst().leading().halfSpacing();
-        var route = new ArrayList<Vec3>();
-        var scout = copy(source);
-        route.add(scout.getPosition(graph));
-        double front = Math.max(layout.max(), halfWheelSpacing);
-        var frontStop = walkUntilStop(graph, scout, front, route, approach);
-        if (frontStop != null) {
-            if (log != null) log.accept(frontStop.failure("part=FRONT_MARGIN", front));
-            return null;
-        }
-        java.util.Collections.reverse(route);
-        scout = copy(source);
-        double offset = 0;
-        var units = new ArrayList<Unit>(formation.size());
-        var spaces = new ArrayList<AABB>();
-        for (int index = 0; index < formation.size(); index++) {
-            TrainTemplate template = formation.get(index);
-            double bogey = layout.offsets().get(index);
-            var wheels = new ArrayList<TravellingPoint>(4);
-            double rear = bogey - template.bogeySpacing();
-            double first = template.leading().halfSpacing();
-            double last = template.trailing().halfSpacing();
-            for (double wheel : new double[] {bogey + first, bogey - first, rear + last, rear - last}) {
-                var point = wheel > 0 ? copy(source) : scout;
-                var stop = walkUntilStop(graph, point, wheel > 0 ? wheel : wheel - offset, wheel > 0 ? null : route,
-                    wheel > 0 ? approach : ApproachRoute.EMPTY);
-                if (stop != null) {
-                    if (log != null) {
-                        int number = wheels.size() + 1;
-                        String part = "part=WHEEL car=" + (index + 1) + " wheel=" + number
-                            + " bogey=" + (number <= 2 ? "FRONT" : "REAR")
-                            + " axle=" + (number % 2 == 1 ? "FRONT" : "REAR") + " template=" + template.name();
-                        log.accept(stop.failure(part, wheel));
-                    }
+        TrainPlacement resume(ServerLevel level, TrackGraph graph, TravellingPoint source,
+                              List<TrainTemplate> formation, FormationLayout layout, ApproachRoute approach,
+                              java.util.function.Consumer<Failure> log, DispatchBudget budget) {
+            deferred = false;
+            String invalid = null;
+            if (Create.RAILWAYS.trackNetworks.get(graph.id) != graph) invalid = "GRAPH_CHANGED";
+            else if (graph.getConnectionsFrom(source.node1).get(source.node2) != source.edge) invalid = "EDGE_CHANGED";
+            else if (!level.dimension().equals(source.node1.getLocation().getDimension())) invalid = "DIMENSION";
+            if (invalid != null) {
+                if (log != null) log.accept(new Failure("part=SOURCE", invalid, ""));
+                return null;
+            }
+
+            if (scout == null) {
+                double halfWheelSpacing = formation.getFirst().leading().halfSpacing();
+                scout = copy(source);
+                route.add(scout.getPosition(graph));
+                double front = Math.max(layout.max(), halfWheelSpacing);
+                var frontStop = walkUntilStop(graph, scout, front, route, approach);
+                if (frontStop != null) {
+                    if (log != null) log.accept(frontStop.failure("part=FRONT_MARGIN", front));
                     return null;
                 }
-                if (wheel <= 0) offset = wheel;
-                wheels.add(copy(point));
+                java.util.Collections.reverse(route);
+                scout = copy(source);
             }
-            var unit = new Unit(template, List.copyOf(wheels));
-            units.add(unit);
-            unit.addSpaces(graph, layout.collisionBoxes().get(index), spaces);
-        }
-        if (layout.min() < offset) {
-            var tailStop = walkUntilStop(graph, scout, layout.min() - offset, route, ApproachRoute.EMPTY);
-            if (tailStop != null) {
-                if (log != null) log.accept(tailStop.failure("part=REAR_MARGIN", layout.min()));
-                return null;
+            for (int index = units.size(); index < formation.size(); index++) {
+                if (budget != null && !budget.timeLeft()) {
+                    deferred = true;
+                    return null;
+                }
+                TrainTemplate template = formation.get(index);
+                double bogey = layout.offsets().get(index);
+                var wheels = new ArrayList<TravellingPoint>(4);
+                double rear = bogey - template.bogeySpacing();
+                double first = template.leading().halfSpacing();
+                double last = template.trailing().halfSpacing();
+                for (double wheel : new double[] {bogey + first, bogey - first, rear + last, rear - last}) {
+                    var point = wheel > 0 ? copy(source) : scout;
+                    var stop = walkUntilStop(graph, point, wheel > 0 ? wheel : wheel - offset, wheel > 0 ? null : route,
+                        wheel > 0 ? approach : ApproachRoute.EMPTY);
+                    if (stop != null) {
+                        if (log != null) {
+                            int number = wheels.size() + 1;
+                            String part = "part=WHEEL car=" + (index + 1) + " wheel=" + number
+                                + " bogey=" + (number <= 2 ? "FRONT" : "REAR")
+                                + " axle=" + (number % 2 == 1 ? "FRONT" : "REAR") + " template=" + template.name();
+                            log.accept(stop.failure(part, wheel));
+                        }
+                        return null;
+                    }
+                    if (wheel <= 0) offset = wheel;
+                    wheels.add(copy(point));
+                }
+                var unit = new Unit(template, List.copyOf(wheels));
+                units.add(unit);
+                unit.addSpaces(graph, layout.collisionBoxes().get(index), spaces);
             }
-        }
-        for (var pos : route) {
-            if (!level.getWorldBorder().isWithinBounds(BlockPos.containing(pos))) {
-                if (log != null) log.accept(new Failure("part=ROUTE", "BORDER", "stop=" + pos));
-                return null;
+            if (layout.min() < offset) {
+                var tailStop = walkUntilStop(graph, scout, layout.min() - offset, route, ApproachRoute.EMPTY);
+                if (tailStop != null) {
+                    if (log != null) log.accept(tailStop.failure("part=REAR_MARGIN", layout.min()));
+                    return null;
+                }
             }
+            for (var pos : route) {
+                if (!level.getWorldBorder().isWithinBounds(BlockPos.containing(pos))) {
+                    if (log != null) log.accept(new Failure("part=ROUTE", "BORDER", "stop=" + pos));
+                    return null;
+                }
+            }
+            return new TrainPlacement(graph, List.copyOf(units), List.copyOf(layout.spacing()),
+                List.copyOf(route), List.copyOf(spaces));
         }
-        return new TrainPlacement(graph, List.copyOf(units), List.copyOf(layout.spacing()),
-            List.copyOf(route), List.copyOf(spaces));
+
     }
 
     long[] boardingGeometry(TravellingPoint anchor, TravellingPoint wheel, boolean backwards) {

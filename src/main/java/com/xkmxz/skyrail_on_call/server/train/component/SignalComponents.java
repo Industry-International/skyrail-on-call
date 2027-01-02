@@ -12,6 +12,8 @@ public final class SignalComponents<S extends SignalComponents.Reservation> {
     public SignalComponents(ComponentLifecycle events) {
         events.onDetach(train -> {
             requested.remove(train);
+            reviews.remove(train);
+            grants.remove(train);
             quotas.remove(train);
             detach(train);
         });
@@ -32,7 +34,41 @@ public final class SignalComponents<S extends SignalComponents.Reservation> {
     private int spare;
     private int rotation;
 
-    public void beginSearchTick(int budget) {
+    // 同一条进路的历史点必须在同一刻复核。按申请顺序为整批预留额度。
+    private final Map<Train, Integer> reviews = new java.util.LinkedHashMap<>();
+    private final Map<Train, Integer> grants = new HashMap<>();
+    private int reviewLeft;
+    private int reviewLimit;
+
+    public boolean review(Train train, int cost) {
+        var grant = grants.remove(train);
+        if (grant != null) reviewLeft += grant;
+        if (cost <= reviewLeft) {
+            reviews.remove(train);
+            reviewLeft -= cost;
+            return true;
+        }
+        if (cost <= reviewLimit) reviews.put(train, cost);
+        return false;
+    }
+
+    public void beginSearchTick(int budget, int reviewBudget) {
+        reviewLimit = reviewBudget;
+        reviewLeft = reviewBudget;
+        grants.clear();
+        var pending = reviews.entrySet().iterator();
+        while (pending.hasNext()) {
+            var request = pending.next();
+            int cost = request.getValue();
+            if (cost > reviewLimit || !scans.containsKey(request.getKey())) {
+                pending.remove();
+                continue;
+            }
+            if (cost > reviewLeft) break;
+            grants.put(request.getKey(), cost);
+            reviewLeft -= cost;
+            pending.remove();
+        }
         quotas.clear();
         spare = budget;
         if (requested.isEmpty()) return;
@@ -95,6 +131,8 @@ public final class SignalComponents<S extends SignalComponents.Reservation> {
     private void close() {
         scans.values().forEach(Reservation::withdraw);
         scans.clear();
+        reviews.clear();
+        grants.clear();
         requested.clear();
         quotas.clear();
     }

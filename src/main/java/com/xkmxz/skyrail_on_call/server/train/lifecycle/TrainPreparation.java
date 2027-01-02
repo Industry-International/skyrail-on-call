@@ -31,6 +31,11 @@ final class TrainPreparation {
         new LinkedHashMap<>(16, 0.75f, true);
     private final Map<CacheKey, CompletableFuture<CarriageDiskCache.Lookup>> lookups = new HashMap<>();
     private ExecutorService workers;
+    private final DispatchBudget budget;
+
+    TrainPreparation(DispatchBudget budget) {
+        this.budget = budget;
+    }
 
     // A reloaded blueprint has a new structure instance, even if it retains its ID.
     private record CacheKey(ServerLevel level, TrainTemplate blueprint, Direction forward) {}
@@ -125,6 +130,7 @@ final class TrainPreparation {
         TemporaryTrains.SpawnResult step(long deadline) {
             if (!queueCopies()) return null;
             if (train == null) {
+                if (station != null && !budget.prepare()) return null;
                 placement = resolve.get();
                 if (placement == null) return failure("invalid_track");
                 train = TemporaryTrains.probe(player, placement);
@@ -145,6 +151,7 @@ final class TrainPreparation {
             }
             if (attached < formation.size() || System.nanoTime() >= deadline) return null;
 
+            if (station != null && !budget.prepare()) return null;
             if (TrainRuntime.syncQueue().broadcasts().deferSpawn(train)) return null;
             var current = resolve.get();
             if (current == null || !sameWheels(placement, current)) return failure("invalid_track");

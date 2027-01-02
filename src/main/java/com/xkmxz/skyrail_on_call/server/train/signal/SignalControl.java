@@ -14,6 +14,7 @@ import com.simibubi.create.content.trains.signal.SignalBoundary;
 import com.simibubi.create.content.trains.signal.SignalEdgeGroup;
 import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.config.Config.Signal;
+import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.mixin.create.NavigationAccess;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.component.SignalComponents;
@@ -310,7 +311,6 @@ public final class SignalControl {
         private final List<Branch> junctions = new ArrayList<>();
         private final List<Branch> distantBranches = new ArrayList<>();
         private double firstJunction = Double.POSITIVE_INFINITY;
-        private static final int MAX_SEARCH_EDGES = 4096;
         private ExitSearch exitSearch;
         private boolean reserveThroughExit;
         private TrackEdge recoveryEdge;
@@ -439,7 +439,7 @@ public final class SignalControl {
 
             uncertainEntry = work.uncertain;
             while (!work.queue.isEmpty()) {
-                if (work.visited.size() > MAX_SEARCH_EDGES) {
+                if (work.visited.size() > Performance.SEARCH_LIMIT.get()) {
                     uncertainEntry = true;
                     return null;
                 }
@@ -605,6 +605,9 @@ public final class SignalControl {
             boolean reachedDestination;
             boolean deferred;
             boolean terminalPoint;
+            int reviewCost;
+            boolean reviewDeferred;
+            boolean reviewLimited;
 
             ExitSearch(Waypoint origin, double range) {
                 this.origin = origin;
@@ -652,6 +655,24 @@ public final class SignalControl {
                 work = new ExitSearch(origin, remaining);
             }
             exitSearch = work;
+            int cost = work.reviewCost + work.branches.size();
+            if (cost > Performance.REVIEW.get()) {
+                if (!work.reviewLimited) {
+                    work.reviewLimited = true;
+                    TrainRuntime.debug().record("链式信号", "train=" + train.id + " entry=" + chainStart
+                        + " reason=CHAIN_REVIEW_LIMIT cost=" + cost + " budget=" + Performance.REVIEW.get());
+                }
+                passage = Passage.INVALID;
+                return;
+            }
+            if (!components().signals.review(train, cost)) {
+                if (!work.reviewDeferred) {
+                    work.reviewDeferred = true;
+                    TrainRuntime.debug().record("链式信号", "train=" + train.id + " entry=" + chainStart
+                        + " reason=CHAIN_REVIEW_PENDING cost=" + cost + " budget=" + Performance.REVIEW.get());
+                }
+                return;
+            }
             distantBranches.addAll(work.branches);
             for (var step : work.points) {
                 if (checkPoints(level, step, stops, remaining - (step.distance - travelled))) return;
@@ -685,7 +706,7 @@ public final class SignalControl {
             while (components().signals.takeEdge(train)) {
                 var step = work.cursor;
                 edge = step.edge;
-                if (work.visited.size() >= MAX_SEARCH_EDGES) {
+                if (work.visited.size() >= Performance.SEARCH_LIMIT.get()) {
                     noExit(work, "CHAIN_LIMIT");
                     return;
                 }
@@ -702,6 +723,7 @@ public final class SignalControl {
                 }
                 double range = remaining - (step.distance - travelled);
                 if (edge.getEdgeData().hasPoints()) {
+                    work.reviewCost += Math.max(1, edge.getEdgeData().getPoints().size());
                     work.points.add(step);
                     if (checkPoints(level, step, stops, range)) {
                         work.terminalPoint = true;
@@ -890,7 +912,7 @@ public final class SignalControl {
             double start = direction > 0 ? front.position : edge.getLength() - front.position;
             var visited = new HashSet<TrackEdge>();
             int index = 0;
-            while (edge != null && !edge.isInterDimensional() && visited.size() < MAX_SEARCH_EDGES && visited.add(edge)) {
+            while (edge != null && !edge.isInterDimensional() && visited.size() < Performance.SEARCH_LIMIT.get() && visited.add(edge)) {
                 for (var point : edge.getEdgeData().getPoints()) {
                     if (!(point instanceof SignalBoundary signal) || point.getLocationOn(edge) <= start) continue;
                     var expected = groups.get(index);

@@ -189,6 +189,7 @@ public final class ModConfigScreen extends ConfigScreen {
 
     @Override
     public void onClose() {
+        if (page == Page.PERFORMANCE && performance.back()) return;
         if (signalSettings) {
             select(Page.COMPATIBILITY);
             return;

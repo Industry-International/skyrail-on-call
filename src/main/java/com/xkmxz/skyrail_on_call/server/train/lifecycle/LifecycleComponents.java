@@ -20,8 +20,9 @@ public final class LifecycleComponents {
 
     final Map<ServerLevel, Set<BlockPos>> activeEditors = new WeakHashMap<>();
     final ArrayDeque<TrackConnections.Check> trackChecks = new ArrayDeque<>();
-    final TrainPreparation preparation = new TrainPreparation();
-    final CallDispatch calls = new CallDispatch(preparation);
+    private final DispatchBudget budget = new DispatchBudget();
+    final TrainPreparation preparation = new TrainPreparation(budget);
+    final CallDispatch calls = new CallDispatch(preparation, budget);
 
     public void describeDispatch(java.util.function.Consumer<String> output) {
         output.accept("轨道检查队列=" + trackChecks.size() + " 编辑维度=" + activeEditors.size());
@@ -31,6 +32,7 @@ public final class LifecycleComponents {
     public void dispatch(long now) {
         TrainRuntime.expect(TrainPhase.LIFECYCLE);
         calls.releaseCompleted();
+        budget.beginTick();
         calls.tick(now);
         preparation.tick();
     }

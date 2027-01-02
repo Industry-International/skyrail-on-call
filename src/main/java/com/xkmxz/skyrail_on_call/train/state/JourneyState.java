@@ -20,6 +20,8 @@ public final class JourneyState {
     private final UUID platform;
     private Phase phase = Phase.APPROACH;
     private long phaseSince;
+    private long approachStarted;
+    private int trafficWaitTicks;
     private boolean carriedPassenger;
     private int signalWaitTicks;
     private Map<TrackNodeLocation, TrackNodeLocation> exits = Map.of();
@@ -54,6 +56,7 @@ public final class JourneyState {
         this.direction = direction;
         this.arrivalSide = arrivalSide;
         this.phaseSince = now;
+        this.approachStarted = now;
     }
 
     public UUID platform() {
@@ -88,7 +91,16 @@ public final class JourneyState {
         return ++signalWaitTicks;
     }
 
-    public void pauseApproach() {
+    public long approachAge(long now) {
+        return Math.max(0, now - approachStarted);
+    }
+
+    public int trafficWaitTicks() {
+        return trafficWaitTicks;
+    }
+
+    public void pauseApproach(boolean traffic) {
+        if (traffic) trafficWaitTicks++;
         phaseSince++;
     }
 
@@ -106,6 +118,10 @@ public final class JourneyState {
 
     public void enterPhase(Phase next, long now) {
         if (next != Phase.APPROACH) exits = Map.of();
+        else {
+            approachStarted = now;
+            trafficWaitTicks = 0;
+        }
         phase = next;
         phaseSince = now;
     }
@@ -119,7 +135,11 @@ public final class JourneyState {
         tag.putLong("PhaseSince", phaseSince);
         tag.putBoolean("CarriedPassenger", carriedPassenger);
         tag.putInt("ArrivalSide", arrivalSide);
-        if (phase == Phase.APPROACH && signalWaitTicks > 0) tag.putInt("SignalWaitTicks", signalWaitTicks);
+        if (phase == Phase.APPROACH) {
+            tag.putLong("ApproachStarted", approachStarted);
+            tag.putInt("TrafficWaitTicks", trafficWaitTicks);
+            if (signalWaitTicks > 0) tag.putInt("SignalWaitTicks", signalWaitTicks);
+        }
         if (platform != null) tag.putUUID("Platform", platform);
         if (!exits.isEmpty()) {
             var palette = new com.simibubi.create.content.trains.graph.DimensionPalette();
@@ -150,6 +170,10 @@ public final class JourneyState {
         } catch (IllegalArgumentException ignored) {
             journey.phase = Phase.EMPTY;
         }
+        if (tag.contains("ApproachStarted", Tag.TAG_LONG)) {
+            journey.approachStarted = Math.min(journey.phaseSince, tag.getLong("ApproachStarted"));
+        }
+        journey.trafficWaitTicks = Math.max(0, tag.getInt("TrafficWaitTicks"));
         if (journey.phase == Phase.APPROACH && tag.contains("ApproachExits")) {
             var palette = com.simibubi.create.content.trains.graph.DimensionPalette.read(tag);
             var route = new HashMap<TrackNodeLocation, TrackNodeLocation>();

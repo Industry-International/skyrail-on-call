@@ -145,7 +145,20 @@ public final class Config {
         MEETINGS("meetingTicks", 5, 1, 20),
         CYCLES("cycleTicks", 20, 5, 100),
         PASSENGER_STATUS("passengerStatusTicks", 10, 2, 60),
-        SIGNAL_SEARCH("signalSearchEdges", 256, 16, 4096);
+        SIGNAL_SEARCH("signalSearchEdges", 256, 16, 4096),
+        PROBES("dispatchProbes", 512, 32, 4096),
+        REQUEST_PROBES("requestProbes", 128, 8, 1024),
+        BRANCHES("approachBranches", 16, 1, 64),
+        SIDE_STEPS("approachSteps", 2048, 128, 8192),
+        DISTANCE("approachDistance", 256, 48, 256),
+        DISPATCH_MS("dispatchMillis", 2, 1, 12),
+        SAMPLES("candidateSamples", 512, 16, 4096),
+        REVIEW("signalReviewWork", 4096, 64, 32768),
+        SEARCH_LIMIT("signalSearchLimit", 4096, 64, 4096),
+        APPROACH_SECONDS("approachSeconds", 120, 10, 1800),
+        LOAD_SECONDS("callLoadSeconds", 15, 1, 120),
+        CANDIDATE_SECONDS("candidateLoadSeconds", 4, 1, 60),
+        PREP_SECONDS("callPrepareSeconds", 30, 5, 300);
 
         public final String key;
         public final int initial;

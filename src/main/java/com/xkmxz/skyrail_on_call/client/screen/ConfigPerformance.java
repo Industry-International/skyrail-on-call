@@ -14,7 +14,13 @@ final class ConfigPerformance {
         DISPATCH("dispatch", Performance.DISPATCH_LIMIT, Performance.CHUNKS, Performance.CHECKS),
         CACHE("cache", Performance.SNAPSHOTS, Performance.PREPARATIONS, Performance.BUDGET),
         TRAFFIC("traffic", Performance.NAVIGATION, Performance.MEETINGS, Performance.CYCLES,
-            Performance.PASSENGER_STATUS, Performance.SIGNAL_SEARCH);
+            Performance.PASSENGER_STATUS),
+        PROBE("probe", Performance.PROBES, Performance.REQUEST_PROBES, Performance.BRANCHES,
+            Performance.SIDE_STEPS, Performance.DISTANCE),
+        BUDGET("budget", Performance.DISPATCH_MS, Performance.SAMPLES, Performance.SIGNAL_SEARCH,
+            Performance.REVIEW, Performance.SEARCH_LIMIT),
+        TIMING("timing", Performance.APPROACH_SECONDS, Performance.LOAD_SECONDS,
+            Performance.CANDIDATE_SECONDS, Performance.PREP_SECONDS);
 
         final String key;
         final Performance[] options;
@@ -29,6 +35,19 @@ final class ConfigPerformance {
     private final EnumMap<Performance, String> draft = new EnumMap<>(Performance.class);
     private Group group = Group.DISPATCH;
     private int offset;
+    private Group parent = Group.DISPATCH;
+
+    private boolean advanced() {
+        return group.ordinal() >= Group.PROBE.ordinal();
+    }
+
+    boolean back() {
+        if (!advanced()) return false;
+        group = parent;
+        offset = 0;
+        screen.message(Component.empty());
+        return true;
+    }
 
     ConfigPerformance(ModConfigScreen screen) {
         this.screen = screen;
@@ -56,12 +75,23 @@ final class ConfigPerformance {
 
     void render() {
         boolean editable = screen.editable();
-        screen.heading(label("performance"), label(editable ? group.key + "_hint" : "readonly_hint"));
+        screen.heading(label(advanced() ? "performance.advanced" : "performance"), label(editable ? group.key + "_hint" : "readonly_hint"));
         var client = Minecraft.getInstance();
         screen.button(311, 33, 104, PerformanceScreen.titleText(), AMBER,
             () -> client.setScreen(new PerformanceScreen(screen))).active = client.player != null;
-        for (Group tab : Group.values()) {
-            screen.button(96 + tab.ordinal() * 108, 72, 104, label(tab.key), tab == group ? AMBER : METAL, () -> {
+        if (!advanced()) {
+            screen.button(201, 33, 106, label("performance.advanced"), METAL, () -> {
+                parent = group;
+                group = Group.PROBE;
+                offset = 0;
+                screen.message(Component.empty());
+            });
+        }
+        var tabs = advanced() ? new Group[] {Group.PROBE, Group.BUDGET, Group.TIMING}
+            : new Group[] {Group.DISPATCH, Group.CACHE, Group.TRAFFIC};
+        for (int index = 0; index < tabs.length; index++) {
+            Group tab = tabs[index];
+            screen.button(96 + index * 108, 72, 104, label(tab.key), tab == group ? AMBER : METAL, () -> {
                 if (group != tab) offset = 0;
                 group = tab;
                 screen.message(Component.empty());

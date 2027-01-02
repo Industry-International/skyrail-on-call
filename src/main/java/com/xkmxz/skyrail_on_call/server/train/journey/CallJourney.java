@@ -42,7 +42,6 @@ public final class CallJourney {
     private static final double MAX_LOOK_AHEAD = 256;
     private static final double SCOUT_STEP = 0.5;
     private static final double MIN_ACCELERATION = 0.001;
-    private static final int APPROACH_TIMEOUT = 20 * 120;
 
     public enum StopReason { NONE, SIGNAL, TRAIN, JUNCTION, TRACK_END, UNLOADED, BORDER, PORTAL, NO_TRACK, REVERSING, DOCK_FAILED }
 
@@ -92,9 +91,22 @@ public final class CallJourney {
                     if (data.skyrail$journey() != null) NavigationTrips.releaseCall(train);
                     break;
                 }
-                if (RailTraffic.waiting(train) || SignalControl.pauseTimeout(train)) journey.pauseApproach();
+                int approachTimeout = 20 * Config.Performance.APPROACH_SECONDS.get();
+                boolean traffic = RailTraffic.waiting(train);
+                if (traffic || SignalControl.pauseTimeout(train)) journey.pauseApproach(traffic);
+                if (journey.approachAge(now) >= approachTimeout + Config.maxWaitTicks()) {
+                    TrainRuntime.debug().record("进站超时", "train=" + train.id + " absoluteAge=" + journey.approachAge(now)
+                        + " trafficWaitTicks=" + journey.trafficWaitTicks() + " traffic=" + traffic
+                        + " signal=" + SignalControl.stoppedAtSignal(train));
+                    if (train.owner != null && data.skyrail$station() != null) {
+                        NavigationTrips.dispatchFailed(train.owner, data.skyrail$station(), "call_approach_failed");
+                    }
+                    failApproach(server, train, journey, now);
+                    if (data.skyrail$journey() != null) NavigationTrips.releaseCall(train);
+                    break;
+                }
                 ServerLevel level = server.getLevel(data.skyrail$station().dimension());
-                if (level == null || train.graph == null || train.derailed || now - journey.phaseSince() >= APPROACH_TIMEOUT) {
+                if (level == null || train.graph == null || train.derailed || now - journey.phaseSince() >= approachTimeout) {
                     failApproach(server, train, journey, now);
                 } else {
                     // 旧存档缺少进站侧和区块票据，绑定站台只允许已经对位的车头完成停靠。
