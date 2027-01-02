@@ -1,5 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.navigation;
 
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
+
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.DiscoveredPath;
@@ -185,6 +187,7 @@ public final class RemoteTrackDestination extends GlobalStation {
         var result = new MutableObject<DiscoveredPath>();
         var stations = new ArrayList<GlobalStation>();
         stations.add(target);
+        TrainRuntime.timings().previews.search();
         train.navigation.search(Double.MAX_VALUE, Double.MAX_VALUE, forward, stations,
             (distance, cost, reachedVia, entry, station) -> {
                 if (station != target || link != null && entry.getSecond() != edge) return false;

@@ -11,6 +11,7 @@ public final class TrainTimings {
     private final long[] peak = new long[current.length];
     private final long[][] samples = new long[current.length][WINDOW];
     private long ticks;
+    public final PreviewTimings previews = new PreviewTimings();
     private final PerformanceHistory history = new PerformanceHistory();
 
     public PerformanceHistory history() {

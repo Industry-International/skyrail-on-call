@@ -39,6 +39,10 @@ public final class Config {
     public static final ModConfigSpec.IntValue HISTORY_SIZE;
     private static final EnumMap<Stage, ModConfigSpec.BooleanValue> MODULES = new EnumMap<>(Stage.class);
 
+    public static boolean monitorPreviews() {
+        return MONITOR.get() && MODULES.get(Stage.NAVIGATION).get();
+    }
+
     public static int monitoredStages() {
         if (!MONITOR.get()) return 0;
         int mask = 0;

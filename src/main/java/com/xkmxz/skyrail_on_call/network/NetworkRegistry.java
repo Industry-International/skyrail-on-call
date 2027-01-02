@@ -14,6 +14,7 @@ import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.PhysicsDrivePayload;
 import com.xkmxz.skyrail_on_call.server.train.network.StationInputPayload;
+import com.xkmxz.skyrail_on_call.server.train.network.PreviewPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.TrafficPayload;
 import java.util.EnumSet;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -40,6 +41,7 @@ public final class NetworkRegistry {
         PhysicsDrivePayload.register(registry);
         GenerationPayload.register(registry);
         MonitorPayload.register(registry);
+        PreviewPayload.register(registry);
         TrafficPayload.register(registry);
         DiagnosticsPayload.register(registry);
         TrainSettingsPayload.register(registry);

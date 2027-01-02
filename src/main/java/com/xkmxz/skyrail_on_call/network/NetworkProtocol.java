@@ -26,6 +26,8 @@ public enum NetworkProtocol {
     GENERATION_CONDITIONAL("generation_conditional", Channel.GENERATION_REQUEST),
     GENERATION_WEIGHTS("generation_weights", Channel.GENERATION_STATE),
     GENERATION_SAVED("generation_saved", Channel.GENERATION_STATE),
+    PREVIEW_REQUEST("preview_request", Channel.HISTORY_REQUEST),
+    PREVIEW_STATE("preview_state", Channel.HISTORY_STATE),
     MONITOR_STATE("monitor_state", Channel.HISTORY_STATE),
     MONITOR_REQUEST("monitor_request", Channel.HISTORY_REQUEST),
     MONITOR_RESUME("monitor_resume", Channel.HISTORY_INITIAL),

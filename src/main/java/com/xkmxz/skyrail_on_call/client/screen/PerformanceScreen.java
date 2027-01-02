@@ -8,6 +8,7 @@ import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Request;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Resume;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.State;
 import com.xkmxz.skyrail_on_call.server.train.network.DiagnosticsPayload;
+import com.xkmxz.skyrail_on_call.server.train.network.PreviewPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.TrafficPayload;
 import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Snapshot;
 import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.Sample;
@@ -51,6 +52,8 @@ public final class PerformanceScreen extends ConfigScreen {
     private boolean timedOut;
     private String networkMessage;
     private boolean network;
+    private boolean preview;
+    private PreviewPanel previewPanel;
     private boolean diagnostics;
     private boolean details;
     private NetworkDetailsPanel detailsPanel;
@@ -87,9 +90,19 @@ public final class PerformanceScreen extends ConfigScreen {
         var client = Minecraft.getInstance();
         if (packet.token() == 0) {
             client.setScreen(new PerformanceScreen(null));
-        } else if (client.screen instanceof PerformanceScreen screen && !screen.network && screen.awaiting(packet.token())) {
+        } else if (client.screen instanceof PerformanceScreen screen && !screen.network && !screen.preview && screen.awaiting(packet.token())) {
             screen.accept(packet, resumed);
         }
+    }
+
+    public static void receivePreview(PreviewPayload.State packet) {
+        if (!(Minecraft.getInstance().screen instanceof PerformanceScreen screen)
+            || !screen.preview || !screen.awaiting(packet.token())) return;
+        screen.pending = 0;
+        screen.timedOut = false;
+        screen.previewPanel = packet.report() == null ? null : new PreviewPanel(packet.report());
+        screen.networkMessage = packet.allowed() ? "preview_disabled" : "denied";
+        screen.nextRequest = packet.allowed() ? Util.getMillis() + 1000 : Long.MAX_VALUE;
     }
 
     public static void receiveDiagnostics(DiagnosticsPayload.State packet) {
@@ -139,6 +152,11 @@ public final class PerformanceScreen extends ConfigScreen {
         nextRequest = packet.allowed() ? Util.getMillis() + 1000 : Long.MAX_VALUE;
     }
 
+    private void togglePreview() {
+        preview = !preview;
+        resetView();
+    }
+
     private void toggleNetwork() {
         network = !network;
         diagnostics = false;
@@ -153,10 +171,11 @@ public final class PerformanceScreen extends ConfigScreen {
     }
 
     private void resetView() {
+        previewPanel = null;
         diagnosticsPanel = null;
         detailsPanel = null;
         panel = null;
-        networkMessage = "network_wait";
+        networkMessage = preview ? "preview_wait" : "network_wait";
         pending = 0;
         timedOut = false;
         nextRequest = 0;
@@ -200,7 +219,7 @@ public final class PerformanceScreen extends ConfigScreen {
         if (minecraft == null || minecraft.screen != this || minecraft.player == null || session == null || !session.active()) return;
         long now = Util.getMillis();
         if (now < nextRequest) return;
-        if (!network) {
+        if (!network && !preview) {
             if (live != null && live.seconds() < 0) return;
             if (loading != null) {
                 if (!loading.isDone()) return;
@@ -212,7 +231,9 @@ public final class PerformanceScreen extends ConfigScreen {
         timedOut = pending != 0;
         pending = session.nextToken();
         nextRequest = now + 6000;
-        if (diagnostics) {
+        if (preview) {
+            ClientNetwork.send(new PreviewPayload.Request(pending));
+        } else if (diagnostics) {
             ClientNetwork.send(new DiagnosticsPayload.Request(pending, details));
         } else if (network) {
             ClientNetwork.send(new TrafficPayload.Poll(pending, trafficCursor));
@@ -244,7 +265,13 @@ public final class PerformanceScreen extends ConfigScreen {
             loading = cache.load();
         }
         columns = null;
+        if (preview) {
+            control(570, 8, 170, 40, label("overview"), this::togglePreview);
+            control(756, 8, 88, 40, label("back"), this::onClose);
+            return;
+        }
         if (selected == TOTAL) {
+            if (!network) control(276, 8, 144, 40, label("preview"), this::togglePreview);
             control(426, 8, 138, 40, label(network ? "overview" : "network"), this::toggleNetwork);
         }
         if (network) {
@@ -303,7 +330,8 @@ public final class PerformanceScreen extends ConfigScreen {
 
     @Override
     public void onClose() {
-        if (diagnostics) toggleDiagnostics();
+        if (preview) togglePreview();
+        else if (diagnostics) toggleDiagnostics();
         else if (network) toggleNetwork();
         else if (selected != TOTAL) select(TOTAL);
         else if (minecraft != null) minecraft.setScreen(parent);
@@ -352,12 +380,22 @@ public final class PerformanceScreen extends ConfigScreen {
         g.pose().pushPose();
         g.pose().translate(X, Y, 0);
         g.pose().scale(0.5f, 0.5f, 1);
-        boolean home = network || overview();
+        boolean home = preview || network || overview();
         g.fill(0, 0, 860, 520, 0xff181e23);
         g.fill(0, 0, 860, home ? 58 : 64, 0xff303a40);
+        if (preview) {
+            drawText(g, font, label("preview_title"), 24, 16, 530, AMBER, 2.3f, true);
+            caption(g, label("overview"), 590, 20, 142, TEAL);
+            caption(g, label("back"), 780, 20, 64, TEXT);
+            if (previewPanel == null) caption(g, label(timedOut ? "timeout" : networkMessage), 164, 248, 620, MUTED);
+            else networkTooltip = previewPanel.draw(g, font, (mouseX - X) * 2, (mouseY - Y) * 2, timedOut);
+            g.pose().popPose();
+            return;
+        }
+        if (!network && selected == TOTAL) caption(g, label("preview"), 286, 20, 130, TEAL);
         String heading = details ? "details_title" : diagnostics ? "diagnostics" : "network";
         drawText(g, font, network ? label(heading) : title, 24, home ? 16 : 19,
-            diagnostics && !details ? 252 : 392, AMBER, 2.3f, true);
+            (diagnostics && !details || !network && selected == TOTAL) ? 242 : 392, AMBER, 2.3f, true);
         if (selected == TOTAL) {
             caption(g, label(network ? "overview" : "network"), 440, 20, 120, TEAL);
         }

@@ -387,6 +387,7 @@ public final class NavigationTrips {
             var reverse = positive ? opposite : pointOnTrack.edge;
             var station = new RemoteTrackDestination(train.graph, edge, reverse,
                 platform.getLocationOn(edge) / edge.getLength(), bindings, link);
+            TrainRuntime.timings().previews.candidates(1);
             // 绑定站台固定使用编组首轮，双驾驶室也不能用尾端代替。
             if (train.speed == 0 && station.aligns(train, 1)) {
                 return new Plan(station, new DiscoveredPath(0, 0, new ArrayList<>(), station),
@@ -408,6 +409,8 @@ public final class NavigationTrips {
         } else {
             candidates = RegistryTrainControls.nearbyTargets(train, target.dimension(), point, false);
         }
+        // 统计构造出的有向候选，包含距离筛选和提前命中前的全部候选。
+        TrainRuntime.timings().previews.candidates(candidates.size());
         double[] span = {0};
         train.forEachTravellingPointBackwards((wheel, spacing) -> span[0] += spacing);
         Plan best = null;
@@ -450,7 +453,14 @@ public final class NavigationTrips {
                                     boolean forward, int arrivalEnd) {
         var path = stop.findPath(train, forward);
         if (path == null || path.distance == 0) return null;
-        var geometry = route(stop, path, CallJourney.front(train, forward ? 1 : -1));
+        var timings = TrainRuntime.timings().previews;
+        long start = timings.beginGeometry();
+        long[] geometry;
+        try {
+            geometry = route(stop, path, CallJourney.front(train, forward ? 1 : -1));
+        } finally {
+            timings.endGeometry(start);
+        }
         return new Plan(stop, path, geometry, station, arrivalEnd);
     }
 

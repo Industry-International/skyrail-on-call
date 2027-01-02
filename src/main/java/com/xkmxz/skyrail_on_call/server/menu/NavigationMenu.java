@@ -361,7 +361,9 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 }
                 if (registry()) refreshRegistryPreview(player, train);
                 else {
-                    preview = target == null ? null : plan(player, source, train);
+                    var previewTrain = train;
+                    preview = target == null ? null : TrainRuntime.timings().previews.measure(
+                        player.server.getTickCount(), () -> plan(player, source, previewTrain));
                     feedback = NavigationTrips.text(preview == null ? "no_route" : "reachable");
                 }
             }
@@ -584,11 +586,13 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 if (exact && pickup.sign().dimension().equals(player.serverLevel().dimension())
                     && hasLoadedChunk(player.serverLevel(), pickup.sign().pos())) {
                     var destination = NavigationStations.get(player).get(player, selectedStation);
-                    callPlan = TemporaryTrains.previewNavigation(player, pickup.sign(), pickup.track(), destination);
+                    callPlan = TrainRuntime.timings().previews.measure(player.server.getTickCount(),
+                        () -> TemporaryTrains.previewNavigation(player, pickup.sign(), pickup.track(), destination));
                     if (callPlan != null) preview = callPlan.plan();
                 }
             } else {
-                preview = existingApproach(player, train);
+                preview = TrainRuntime.timings().previews.measure(player.server.getTickCount(),
+                    () -> existingApproach(player, train));
             }
         }
         previewSuccess = preview != null;
@@ -632,10 +636,12 @@ public final class NavigationMenu extends AbstractContainerMenu {
             if (boarding == null || requested == null || boarding.sign().equals(destinationKey)) return;
             if (trainSource == Source.NEW) {
                 if (!dimension.equals(player.serverLevel().dimension()) || !hasLoadedChunk(player.serverLevel(), boarding.sign().pos())) return;
-                var call = TemporaryTrains.previewNavigation(player, boarding.sign(), boarding.track(), stations.get(player, destinationKey));
+                var call = TrainRuntime.timings().previews.measure(player.server.getTickCount(),
+                    () -> TemporaryTrains.previewNavigation(player, boarding.sign(), boarding.track(), stations.get(player, destinationKey)));
                 if (call != null) mapCheck.putLongArray("RouteCurves", call.previewGeometry());
             } else {
-                var plan = NavigationTrips.plan(player.getServer(), train, boarding.target(), boarding.sign());
+                var plan = TrainRuntime.timings().previews.measure(player.server.getTickCount(),
+                    () -> NavigationTrips.plan(player.server, train, boarding.target(), boarding.sign()));
                 if (plan != null) mapCheck.putLongArray("RouteCurves", plan.geometry());
             }
             mapCheck.putLong("PickupTrack", boarding.track().asLong());

@@ -159,9 +159,15 @@ public final class TemporaryTrains {
                 boolean backwards = plan.path().distance < 0;
                 var wheel = backwards ? train.carriages.getLast().getTrailingPoint()
                     : train.carriages.getFirst().getLeadingPoint();
-                var boarding = placement.boardingGeometry(start, wheel, backwards);
-                geometry = java.util.Arrays.copyOf(boarding, boarding.length + geometry.length);
-                System.arraycopy(plan.geometry(), 0, geometry, boarding.length, plan.geometry().length);
+                var timings = TrainRuntime.timings().previews;
+                long started = timings.beginGeometry();
+                try {
+                    var boarding = placement.boardingGeometry(start, wheel, backwards);
+                    geometry = java.util.Arrays.copyOf(boarding, boarding.length + geometry.length);
+                    System.arraycopy(plan.geometry(), 0, geometry, boarding.length, plan.geometry().length);
+                } finally {
+                    timings.endGeometry(started);
+                }
             }
             return new NavigationCall(plan, formation, series, direction, geometry, null);
         }

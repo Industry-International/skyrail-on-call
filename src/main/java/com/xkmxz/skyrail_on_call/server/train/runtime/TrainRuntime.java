@@ -192,6 +192,7 @@ public final class TrainRuntime {
         try {
             runtime.traffic.configure(com.xkmxz.skyrail_on_call.config.Config.monitorNetwork());
             runtime.traffic.diagnostics.configure(com.xkmxz.skyrail_on_call.config.Config.DIAGNOSTICS_ENABLED.get());
+            runtime.timings.previews.configure(com.xkmxz.skyrail_on_call.config.Config.monitorPreviews());
             runtime.events.beginTick();
             runtime.index.beginTick(event.getServer().getTickCount());
             runtime.phase = TrainPhase.CREATE_TICK;
