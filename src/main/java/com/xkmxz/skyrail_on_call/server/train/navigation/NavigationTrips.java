@@ -413,7 +413,7 @@ public final class NavigationTrips {
         TrainRuntime.timings().previews.candidates(candidates.size());
         double[] span = {0};
         train.forEachTravellingPointBackwards((wheel, spacing) -> span[0] += spacing);
-        Plan best = null;
+        Candidate best = null;
         for (var station : candidates) {
             if (!bound && station.location.distanceToSqr(point) > (exact ? 0.26 : 1024)) break;
             int parkedEnd = station.aligns(train, 1) ? 1 : rearCab && station.aligns(train, -1) ? -1 : 0;
@@ -421,50 +421,64 @@ public final class NavigationTrips {
                 return new Plan(station, new DiscoveredPath(0, 0, new ArrayList<>(), station),
                     new long[0], station, parkedEnd);
             }
-            Plan forward = planFromEnd(train, station, station, true, 1);
+            var forward = search(train, station, station, true, 1);
             var reverseStop = !rearCab && span[0] > 0 ? station.offsetAlongTrack(span[0]) : station;
-            Plan backward = reverseStop == null ? null : planFromEnd(train, station, reverseStop, false, rearCab ? -1 : 1);
-            Plan candidate = shorter(forward, backward);
+            var backward = reverseStop == null ? null : search(train, station, reverseStop, false, rearCab ? -1 : 1);
+            var candidate = shorter(forward, backward);
             if (exact && rearCab && Math.abs(train.speed) <= 0.01 && span[0] > 0
                 && station.location.distanceToSqr(front.getPosition(train.graph)) <= Math.pow(span[0] + 1, 2)) {
                 // 站点在车身下方时，让行进端越过站点一个轮距跨度，另一端正好停在站点。
                 var beyond = station.offsetAlongTrack(span[0]);
                 if (beyond != null) {
                     for (int direction : new int[]{1, -1}) {
-                        var adjustment = planFromEnd(train, station, beyond, direction > 0, -direction);
+                        var adjustment = search(train, station, beyond, direction > 0, -direction);
                         if (adjustment != null && Math.abs(adjustment.path.distance) <= span[0]) {
                             candidate = shorter(candidate, adjustment);
                         }
                     }
                 }
             }
-            if (!bound && candidate != null) return candidate;
+            if (!bound && candidate != null) return complete(train, candidate);
             best = shorter(best, candidate);
         }
-        return best;
+        return complete(train, best);
     }
 
-    private static Plan shorter(Plan first, Plan second) {
+    // 候选比较只需要距离。选定方向与停车点后再遍历轨道生成几何。
+    private record Candidate(RemoteTrackDestination stop, DiscoveredPath path,
+                             RemoteTrackDestination station, int arrivalEnd, boolean forward) {}
+
+    private static Candidate shorter(Candidate first, Candidate second) {
         if (first == null) return second;
         return second == null || Math.abs(first.path.distance) <= Math.abs(second.path.distance) ? first : second;
     }
 
     public static Plan planFromEnd(Train train, RemoteTrackDestination station, RemoteTrackDestination stop,
                                     boolean forward, int arrivalEnd) {
+        return complete(train, search(train, station, stop, forward, arrivalEnd));
+    }
+
+    private static Candidate search(Train train, RemoteTrackDestination station, RemoteTrackDestination stop,
+                                    boolean forward, int arrivalEnd) {
         var path = stop.findPath(train, forward);
         if (path == null || path.distance == 0) return null;
+        return new Candidate(stop, path, station, arrivalEnd, forward);
+    }
+
+    private static Plan complete(Train train, Candidate candidate) {
+        if (candidate == null) return null;
         var timings = TrainRuntime.timings().previews;
         long start = timings.beginGeometry();
         long[] geometry;
         try {
-            geometry = route(stop, path, CallJourney.front(train, forward ? 1 : -1));
+            geometry = route(candidate.stop, candidate.path, CallJourney.front(train, candidate.forward ? 1 : -1));
         } finally {
             timings.endGeometry(start);
         }
-        return new Plan(stop, path, geometry, station, arrivalEnd);
+        return new Plan(candidate.stop, candidate.path, geometry, candidate.station, candidate.arrivalEnd);
     }
 
-    private static boolean hasRearCab(Train train) {
+    static boolean hasRearCab(Train train) {
         if (train.carriages.isEmpty()) return false;
         var carriage = train.carriages.getLast();
         var entity = carriage.anyAvailableEntity();

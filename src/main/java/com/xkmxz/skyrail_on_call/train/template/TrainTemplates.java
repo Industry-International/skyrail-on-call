@@ -39,6 +39,7 @@ public final class TrainTemplates {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     private static volatile StylePacks.Catalog stylePacks;
+    private static volatile long revision;
 
     public record Preview(TrainTemplate template, Direction front, int seats, BlockPos dimensions) {}
 
@@ -278,6 +279,11 @@ public final class TrainTemplates {
 
     static synchronized void reloadStylePacks() {
         stylePacks = StylePacks.load(stylePackDirectory(), importedDirectory());
+        revision++;
+    }
+
+    public static long revision() {
+        return revision;
     }
 
     public static synchronized Preview previewEditableBlueprint(Path file, String id, @Nullable Direction front) throws IOException {

@@ -19,6 +19,7 @@ import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.SignTrainRemoval;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.train.navigation.PreviewCache;
 import com.xkmxz.skyrail_on_call.server.train.navigation.Trip;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
@@ -77,6 +78,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private GlobalPos selectedStation;
     private TemporaryTrains.NavigationCall callPlan;
     private NavigationTrips.Plan preview;
+    private final PreviewCache previewCache = new PreviewCache();
     private Component feedback;
     private String deleteResult;
     private SignTrainRemoval deletion;
@@ -408,7 +410,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
                     feedback = NavigationTrips.text("no_route");
                     break;
                 }
-                if (mode != Mode.SIGN) preview = plan(player, source, train);
+                if (mode != Mode.SIGN) preview = NavigationTrips.plan(player.server, train, target, selectedStation);
                 if (preview == null || mode == Mode.SIGN && (source == null || callPlan == null)) {
                     feedback = NavigationTrips.text("no_route");
                     break;
@@ -599,6 +601,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
     }
 
     private void cancelPreview(ServerPlayer player) {
+        previewCache.clear();
         TrainRuntime.previewScheduler().cancel(player, this);
         if (pendingApply) {
             pendingApply = false;
@@ -664,15 +667,19 @@ public final class NavigationMenu extends AbstractContainerMenu {
 
     @SuppressWarnings("resource")
     private NavigationTrips.Plan calculateSelection(ServerPlayer player, Train train) {
-        if (!registry()) {
+        if (mode == Mode.SIGN) {
             var source = origin == null ? null : NavigationStations.get(player).get(player, origin);
-            return plan(player, source, train);
+            callPlan = source == null || source.track().equals(target.pos()) ? null
+                : TemporaryTrains.previewStationCall(player, source, NavigationStations.get(player).get(player, selectedStation));
+            return callPlan == null ? null : callPlan.plan();
         }
-        if (trainSource != Source.NEW) return existingApproach(player, train);
+        if (!registry()) return previewCache.existing(player, train, target, selectedStation);
+        // 已有列车只预检接站段，乘客上车后才规划后续行程。
+        if (trainSource != Source.NEW) return previewCache.existing(player, train, pickup.target(), pickup.sign());
         if (!exact || !pickup.sign().dimension().equals(player.serverLevel().dimension())
             || !hasLoadedChunk(player.serverLevel(), pickup.sign().pos())) return null;
         var destination = NavigationStations.get(player).get(player, selectedStation);
-        callPlan = TemporaryTrains.previewNavigation(player, pickup.sign(), pickup.track(), destination);
+        callPlan = previewCache.spawn(player, pickup, destination);
         return callPlan == null ? null : callPlan.plan();
     }
 
@@ -711,11 +718,11 @@ public final class NavigationMenu extends AbstractContainerMenu {
             if (trainSource == Source.NEW) {
                 if (!dimension.equals(player.serverLevel().dimension()) || !hasLoadedChunk(player.serverLevel(), boarding.sign().pos())) return;
                 var call = TrainRuntime.timings().previews.measure(player.server.getTickCount(),
-                    () -> TemporaryTrains.previewNavigation(player, boarding.sign(), boarding.track(), stations.get(player, destinationKey)));
+                    () -> previewCache.spawn(player, boarding, stations.get(player, destinationKey)));
                 if (call != null) mapCheck.putLongArray("RouteCurves", call.previewGeometry());
             } else {
                 var plan = TrainRuntime.timings().previews.measure(player.server.getTickCount(),
-                    () -> NavigationTrips.plan(player.server, train, boarding.target(), boarding.sign()));
+                    () -> previewCache.existing(player, train, boarding.target(), boarding.sign()));
                 if (plan != null) mapCheck.putLongArray("RouteCurves", plan.geometry());
             }
             mapCheck.putLong("PickupTrack", boarding.track().asLong());
@@ -767,15 +774,6 @@ public final class NavigationMenu extends AbstractContainerMenu {
         } else {
             feedback = NavigationTrips.text("busy");
         }
-    }
-
-    private NavigationTrips.Plan plan(ServerPlayer player, NavigationStations.Station source, Train train) {
-        if (mode == Mode.SIGN) {
-            callPlan = source == null || !origin.dimension().equals(target.dimension()) || source.track().equals(target.pos())
-                ? null : TemporaryTrains.previewStationCall(player, source, NavigationStations.get(player).get(player, selectedStation));
-            return callPlan == null ? null : callPlan.plan();
-        }
-        return NavigationTrips.plan(player.getServer(), train, target, selectedStation);
     }
 
     private static boolean canRename(ServerPlayer player, NavigationStations.Station source) {
