@@ -105,7 +105,7 @@ abstract class CarriageDrivingMixin implements CarriageDrivingAccess {
         at = @At(value = "INVOKE", target = "Lnet/minecraft/network/chat/Component;literal("
             + "Ljava/lang/String;)Lnet/minecraft/network/chat/MutableComponent;"))
     private MutableComponent skyrail$platformName(MutableComponent original, @Local(argsOnly = true) Player player,
-            @Local(ordinal = 0) GlobalStation station) {
+            @Local(name = "currentStation") GlobalStation station) {
         if (!(player instanceof ServerPlayer driver)) return original;
         var name = RemoteTrackDestination.cabName(driver.serverLevel(), station);
         return name == null ? original : name.copy();

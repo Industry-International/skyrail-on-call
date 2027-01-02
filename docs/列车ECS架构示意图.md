@@ -17,7 +17,7 @@ flowchart TB
         Journey["CallJourney"]
         Cab["DriverCruise"]
         Nav["NavigationTrips · 正式行程<br/>PreviewScheduler · 菜单预检"]
-        Stops["StationStops"]
+        Stops["StationStops<br/>巡航停站与轮位核验"]
     end
     subgraph control["Create 列车的运动控制与安全系统"]
         Resolve["MotionResolver<br/>移动前检查与请求裁决"]
@@ -280,6 +280,45 @@ flowchart TD
 例如调度允许前进 0.8，信号只允许 0.5，则前进上限为 0.5。若防撞再把前进上限压到 0，反向仍按反向约束判断。`hold` 会把两个方向的速度和位移上限都设为 0。
 
 源码入口见 [MotionAuthority](../src/main/java/com/xkmxz/skyrail_on_call/server/train/motion/MotionAuthority.java) 和 [MotionResolver](../src/main/java/com/xkmxz/skyrail_on_call/server/train/motion/MotionResolver.java)。
+
+## 叫车牌站名与翻牌显示器
+
+站名由客户端按语言解析，停靠状态由逻辑服务端判定。[判定规则与容差](列车ECS架构.md#站名翻译与停靠查询) · [显示链接器设置](游戏玩法与管理.md#叫车牌站名与翻牌显示器)
+
+### 站名如何传到客户端
+
+```mermaid
+flowchart LR
+    Sign["普通叫车牌 · 轨道位置"] --> Names["CallStopNames"]
+    Link["绑定站台"] --> Key["StationBindings.nameKey"] --> Names
+    Names --> Cab["驾驶台提示与停车会话"]
+    Names --> Cruise["自动巡航与物理驾驶台"]
+    Names --> Display["RailDisplayData.stopName"]
+    Cab -->|Component| Client["客户端按当前语言显示"]
+    Cruise -->|Component| Client
+    Display -->|显示链接器| Flap["翻牌显示器"] --> Client
+```
+
+### 调度状态如何判定
+
+```mermaid
+flowchart TD
+    Source["RailDisplaySource → RailDisplayData"] --> Service["TrainStatus.service"]
+    Service --> Present{"Create 车站已有停靠列车？"}
+    Present -->|有| Bound{"绑定了叫车牌？"}
+    Bound -->|否| Arrived["已到站"]
+    Bound -->|是| Valid{"站台匹配且车头按规定方向停稳对位？"}
+    Valid -->|是| Arrived
+    Valid -->|否| Occupied["站点占用中"]
+    Present -->|无| Anchor{"能解析叫车牌停车点？"}
+    Anchor -->|能| Grid["TrainBodyGrid · 按维度筛选附近列车"]
+    Grid --> Check{"StationStops.parkedAt<br/>同图停稳且轮位匹配？"}
+    Check -->|普通轨道车头或车尾对位| Arrived
+    Check -->|绑定站台车头正向对位| Arrived
+    Check -->|未匹配| Tasks["查询接近、叫车、接客及派车状态"]
+    Anchor -->|不能| Tasks
+    Tasks --> Other["按任务或占用显示，空闲时回落到空闲状态"]
+```
 
 ## 两车相遇时如何拦截
 
