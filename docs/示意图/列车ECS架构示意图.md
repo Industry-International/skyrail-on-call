@@ -144,7 +144,7 @@ flowchart TB
 
 以驾驶台巡航为例，沿 `DriverCruise → CallJourney → MotionResolver` 可以追踪速度请求。沿 `TrainSafety → MotionResolver → MotionConstraints` 可以找到同一辆车被限速的原因。实际碰撞由 `TrainMixin` 直接调用 `TrainSafety.intercept`，双方的接触记录会影响后续判断。
 
-[总图拆分与逐项索引](列车ECS总图拆分.md) · [架构详解与验收步骤](列车ECS架构.md) · [自动调度与单线会车](自动调度与单线会车.md) · [返回文档导航](../README.md)
+[总图拆分与逐项索引](列车ECS总图拆分.md) · [架构详解与验收步骤](../指南/列车ECS架构.md) · [自动调度与单线会车](../指南/自动调度与单线会车.md) · [返回文档导航](../../README.md)
 
 ## ECS 核心概念图
 
@@ -205,13 +205,13 @@ flowchart LR
 
 认领人、生成标记和叫车行程随列车存档保存。物理驾驶使用独立会话，加载 Simurail 和 Sable 后通过刻末回调控制转向架。下文的运动裁决针对 Create 列车。
 
-源码入口见 [TrainRuntime](../src/main/java/com/xkmxz/skyrail_on_call/server/train/runtime/TrainRuntime.java) 和 [JourneyComponents](../src/main/java/com/xkmxz/skyrail_on_call/server/train/component/JourneyComponents.java)。
+源码入口见 [TrainRuntime](../../src/main/java/com/xkmxz/skyrail_on_call/server/train/runtime/TrainRuntime.java) 和 [JourneyComponents](../../src/main/java/com/xkmxz/skyrail_on_call/server/train/component/JourneyComponents.java)。
 
 ## 一个服务端刻
 
 ```mermaid
 flowchart TD
-    A["Pre · 标记车体网格待复核，开始索引检查"] --> B["Create · earlyTick 恢复信号预留"]
+    A["Pre · 发布配置快照，执行组件回调并推进索引"] --> B["Create · earlyTick 恢复信号预留"]
     B --> C["移动前 · 交通限速 → 信号检查 → 防撞预判"]
     C --> D["裁决当前速度和目标速度"]
     D --> E["移动车厢 · 限制轮对位移，检测碰撞"]
@@ -221,14 +221,35 @@ flowchart TD
     H --> Preview["PreviewScheduler · 按玩家轮转导航预检"]
     Preview --> I["驾驶台巡航 → 信号清理 → 停站与驾驶提示"]
     I --> J["执行已注册的物理驾驶回调"]
-    J --> K["finally · FINISH 生命周期回调<br/>清空运动状态与上下文，处理广播及菜单失效，提交计时"]
+    J --> Warmup["按负载和预算推进缓存预热"]
+    Warmup --> K["finally · FINISH 生命周期回调<br/>清空运动状态与上下文，处理广播及菜单失效，采集计时与内存"]
 ```
 
 Create 阶段展示单辆车的关键钩子。刻末的巡航请求仍受移动前建立的约束限制。`ComponentLifecycle` 在 `FINISH` 阶段调用 `MotionComponents` 的刻末清理，本刻的控制权和限速在此时一起清空。
 
+## 缓存与配置快照
+
+```mermaid
+flowchart TD
+    Edit["远程保存、历史回滚、TOML 导入"] --> Transaction["配置后台队列校验并提交"]
+    Transaction --> Accepted["完整的已接受配置"]
+    Accepted --> Tick["TrainRuntime 刻初使用快照"]
+    Tick --> Manager["CacheManager 与组件调度"]
+    Dispatch["叫车与动态改道"] --> Manager
+    Manager --> Memory["进站候选、改道出口与几何内存缓存"]
+    Manager --> RouteIO["路线磁盘队列"]
+    Manager --> CarriageIO["车厢磁盘队列"]
+    RouteIO --> Bind["服务端线程重绑轨道、校验拓扑"]
+    Bind --> Memory
+    Memory --> Review["实时复核信号、区间预留与交通"]
+    CarriageIO --> Assemble["服务端线程装配车厢"]
+```
+
+[组件生命周期与会话交接](../指南/列车ECS架构.md#统一缓存与配置快照)
+
 ## 导航预检与轨道空间索引
 
-总图的导航节点包含正式行程和菜单预检。登记交通路线、停车和退让由正式行程处理。下图展开菜单预检分支。[四阶段实现与压测](列车ECS架构.md#导航预检四阶段优化)
+总图的导航节点包含正式行程和菜单预检。登记交通路线、停车和退让由正式行程处理。下图展开菜单预检分支。[四阶段实现与压测](../指南/列车ECS架构.md#导航预检四阶段优化)
 
 ```mermaid
 flowchart TD
@@ -279,11 +300,11 @@ flowchart TD
 
 例如调度允许前进 0.8，信号只允许 0.5，则前进上限为 0.5。若防撞再把前进上限压到 0，反向仍按反向约束判断。`hold` 会把两个方向的速度和位移上限都设为 0。
 
-源码入口见 [MotionAuthority](../src/main/java/com/xkmxz/skyrail_on_call/server/train/motion/MotionAuthority.java) 和 [MotionResolver](../src/main/java/com/xkmxz/skyrail_on_call/server/train/motion/MotionResolver.java)。
+源码入口见 [MotionAuthority](../../src/main/java/com/xkmxz/skyrail_on_call/server/train/motion/MotionAuthority.java) 和 [MotionResolver](../../src/main/java/com/xkmxz/skyrail_on_call/server/train/motion/MotionResolver.java)。
 
 ## 叫车牌站名与翻牌显示器
 
-站名由客户端按语言解析，停靠状态由逻辑服务端判定。[判定规则与容差](列车ECS架构.md#站名翻译与停靠查询) · [显示链接器设置](游戏玩法与管理.md#叫车牌站名与翻牌显示器)
+站名由客户端按语言解析，停靠状态由逻辑服务端判定。[判定规则与容差](../指南/列车ECS架构.md#站名翻译与停靠查询) · [显示链接器设置](../指南/游戏玩法与管理.md#叫车牌站名与翻牌显示器)
 
 ### 站名如何传到客户端
 
@@ -340,7 +361,7 @@ flowchart TD
 
 首次接触时首节车厢可能已经移动，`contact` 允许后续车厢完成必要的跟随位移。持续接触时，无驾驶员的导航车或进站车保持停车。
 
-源码入口见 [TrainProtection](../src/main/java/com/xkmxz/skyrail_on_call/server/train/safety/TrainProtection.java) 和 [TrainSafety.intercept](../src/main/java/com/xkmxz/skyrail_on_call/server/train/safety/TrainSafety.java)。
+源码入口见 [TrainProtection](../../src/main/java/com/xkmxz/skyrail_on_call/server/train/safety/TrainProtection.java) 和 [TrainSafety.intercept](../../src/main/java/com/xkmxz/skyrail_on_call/server/train/safety/TrainSafety.java)。
 
 ## 同一 UUID 换车时如何释放状态
 
@@ -357,4 +378,4 @@ flowchart TD
 
 同一 UUID 可以定位到新车，但旧任务还会核对绑定的对象。旧车消失后，界面可以暂时显示任务中断结果。关服时，运行时先关闭派车和生成资源，再关闭组件，服务端停止后重置运行时。
 
-源码入口见 [TrainIndex](../src/main/java/com/xkmxz/skyrail_on_call/server/train/runtime/TrainIndex.java)。
+源码入口见 [TrainIndex](../../src/main/java/com/xkmxz/skyrail_on_call/server/train/runtime/TrainIndex.java)。

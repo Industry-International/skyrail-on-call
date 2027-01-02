@@ -1,10 +1,10 @@
 # 列车 ECS 架构
 
-先看[列车 ECS 架构示意图](列车ECS架构示意图.md)，可按运行时、运动裁决、防撞和实例释放找到对应的源码入口。
+先看[列车 ECS 架构示意图](../示意图/列车ECS架构示意图.md)，可按运行时、运动裁决、防撞和实例释放找到对应的源码入口。
 
 云轨应召在逻辑服务端复用 Create 的 `Train` 实例。Create 负责原生驾驶、导航和车厢移动，云轨通过 Mixin 在移动前、轮对移动时和碰撞检测时介入。服务端刻末由 `TrainRuntime` 推进行程、派车、导航和巡航。
 
-这套混合式 ECS 有两个入口。排查本刻列车为什么移动或停车，先看 [MotionResolver](../src/main/java/com/xkmxz/skyrail_on_call/server/train/motion/MotionResolver.java)。排查任务推进、状态残留或系统执行顺序，先看 [TrainRuntime](../src/main/java/com/xkmxz/skyrail_on_call/server/train/runtime/TrainRuntime.java)。
+这套混合式 ECS 有两个入口。排查本刻列车为什么移动或停车，先看 [MotionResolver](../../src/main/java/com/xkmxz/skyrail_on_call/server/train/motion/MotionResolver.java)。排查任务推进、状态残留或系统执行顺序，先看 [TrainRuntime](../../src/main/java/com/xkmxz/skyrail_on_call/server/train/runtime/TrainRuntime.java)。
 
 ## 一辆列车的三种判断
 
@@ -20,18 +20,18 @@
 
 | 时机 | 执行顺序 |
 | --- | --- |
-| `ServerTickEvent.Pre` | 标记已有车体网格待复核，通知列车索引开始新的一刻。 |
+| `ServerTickEvent.Pre` | 发布完整配置快照，更新监测设置，执行组件刻初回调，首次绑定缓存世界，再推进列车索引。 |
 | Create 更新列车 | `earlyTick` 恢复信号预留。移动前依次执行交通限速、信号检查、防撞预判，再约束实际速度和目标速度。 |
 | Create 移动车厢 | `CarriageTravelMixin` 检查轮对位移并记录移动维度。Create 检测到碰撞时，`TrainMixin` 调用 `TrainSafety.intercept` 判断是否拦截。 |
 | `ServerTickEvent.Post` 前半段 | 更新共享上下文，处理轨道连接检查，刷新索引并释放旧实例，清理防撞记录和交通状态，推进临时列车、派车及生成准备。 |
-| `ServerTickEvent.Post` 后半段 | 推进导航任务，按玩家轮转执行菜单预检，再更新驾驶台巡航，释放过期信号预留，处理停站与驾驶提示，最后执行已注册的物理驾驶回调。 |
-| 刻末清理 | 进入 `FINISH`，由 `ComponentLifecycle` 清理本刻运动状态和共享上下文，处理待发广播与菜单失效通知，然后提交耗时样本并回到 `IDLE`。 |
+| `ServerTickEvent.Post` 后半段 | 推进导航任务和菜单预检，依次处理巡航、信号、停站、驾驶提示及物理驾驶，再检查负载并推进预热。 |
+| 刻末清理 | 进入 `FINISH`，由 `ComponentLifecycle` 清理本刻运动状态和共享上下文，处理待发广播与菜单失效通知，再提交耗时和内存样本并回到 `IDLE`。 |
 
 `TrainPhase` 记录当前阶段。`MOVEMENT` 和 `TRAVEL` 是可嵌套的 Create 回调，`IDLE` 允许刻间命令和玩家输入。运动约束一直保留到刻末。因此，移动前已经触发强制停车的列车，即使在刻末收到巡航请求，本刻也无法重新加速。下一刻重新检查轨道、信号和车距。
 
 ## 运动请求与安全约束
 
-同一辆车的控制权由 `MotionAuthority` 按 [MotionSource](../src/main/java/com/xkmxz/skyrail_on_call/server/train/motion/MotionSource.java) 比较。相同来源可以更新请求，更高优先级可以接管。不同列车之间谁先通过冲突区，由 [交通调度与会车规则](自动调度与单线会车.md) 决定。
+同一辆车的控制权由 `MotionAuthority` 按 [MotionSource](../../src/main/java/com/xkmxz/skyrail_on_call/server/train/motion/MotionSource.java) 比较。相同来源可以更新请求，更高优先级可以接管。不同列车之间谁先通过冲突区，由 [交通调度与会车规则](自动调度与单线会车.md) 决定。
 
 | 优先级 | 来源 | 生效路径 |
 | --- | --- | --- |
@@ -61,9 +61,17 @@ UUID 用于存档、所有权和任务查询。列车被拆除后，即使另一
 | 导航和接客 | `NavigationComponents`、`Trip`、`CollectionRun` | 维护玩家任务、列车和站点索引。注册或移除任务时使遍历快照失效。旧车消失后可暂留中断结果供界面读取。 |
 | 派车、区块票据、生成准备 | `LifecycleComponents` | 释放列车时归还对应票据，关服时关闭准备任务和派车资源。 |
 
-[JourneyComponents](../src/main/java/com/xkmxz/skyrail_on_call/server/train/component/JourneyComponents.java) 聚合运行时组件。`TrainIndex.releaseRetired` 在刻末复查待释放实例，确认注册表已移除或替换该对象后经 `ComponentLifecycle.detach` 触发各组件注册的释放回调。服务端停止时先关闭生命周期资源和组件，停止完成后重置运行时。
+[JourneyComponents](../../src/main/java/com/xkmxz/skyrail_on_call/server/train/component/JourneyComponents.java) 聚合运行时组件。`TrainIndex.releaseRetired` 在刻末复查待释放实例，确认注册表已移除或替换该对象后经 `ComponentLifecycle.detach` 触发各组件注册的释放回调。服务端停止时先关闭生命周期资源和组件，停止完成后重置运行时。
 
 同时加载 `simurail` 和 `sable` 时，模组入口注册 `PhysicsDriving.tick`。物理驾驶与 Create 列车共用服务端刻末调度和计时，驾驶会话由 `PhysicsDrivingComponents` 管理，实际驱动通过转向架的动力、制动和转向控制完成。上表的 `MotionSource` 优先级适用于 Create 列车。
+
+## 统一缓存与配置快照
+
+`TrainRuntime` 持有 `CacheManager`。进站候选、改道出口、普通导航几何、菜单预检和车厢模板各有自己的缓存键和容量口径。进站与改道可以恢复磁盘候选，服务端线程负责轨道重绑和拓扑复核。普通导航由 Create 实时选路，匹配成功时可复用几何。每次采用进路前检查当前信号、区间占用、预留和交通冲突。
+
+路线磁盘队列优先服务动态改道与叫车，并合并相同读取。车厢读写有独立工作队列，车厢装配仍在服务端线程执行。预热和后台维护受预算及负载限制。维度卸载释放关联的运行时状态，停服使旧磁盘会话失效，客户端地图与监测历史使用独立连接生命周期。[磁盘缓存目录](游戏玩法与管理.md#磁盘缓存目录) · [缓存统计口径](缓存统计口径.md)
+
+远程保存、历史回滚和手工导入通过有界配置 I/O 队列提交。事务校验版本、准备备份、原子替换正式 TOML，再发布已接受配置。下一刻开始时 ECS 更新快照，候选缺字段时保留上一次有效值。停服取消旧会话排队任务，并等待已进入最终提交的操作收尾。[服务端配置管理](游戏玩法与管理.md#服务端配置管理)
 
 ## 站名翻译与停靠查询
 
@@ -75,7 +83,7 @@ UUID 用于存档、所有权和任务查询。列车被拆除后，即使另一
 2. 缺少停靠记录且叫车牌有绑定轨道时，`TrainPlacement.stopAnchor` 解析停车点。`StationStops.parkedAt` 使用当前维度的 `TrainBodyGrid` 筛选附近列车，要求列车有效、在同一轨道图上、未脱轨且速度为零。普通叫车牌检查同一轨道边正反方向的车头或车尾，绑定站台复用 `headAligned` 检查车头与进站方向。沿轨位置误差和三维距离都须在 0.25 格以内。
 3. 无法确认实际停靠时，继续查询接近列车、叫车行程、接客任务和派车队列。轮位查询只读，不触发站台预留或时刻表推进。
 
-[站名与到站流程图](列车ECS架构示意图.md#叫车牌站名与翻牌显示器) · [显示数据源及刷新周期](游戏玩法与管理.md#叫车牌站名与翻牌显示器)
+[站名与到站流程图](../示意图/列车ECS架构示意图.md#叫车牌站名与翻牌显示器) · [显示数据源及刷新周期](游戏玩法与管理.md#叫车牌站名与翻牌显示器)
 
 ## 列车变化如何同步
 
@@ -94,7 +102,7 @@ UUID 用于存档、所有权和任务查询。列车被拆除后，即使另一
 
 ## 导航预检四阶段优化
 
-玩家在导航菜单试选或确认目的地时，服务端先计算可行路线。正式发车时仍会按当前列车和轨道状态校验。[导航预检流程图](列车ECS架构示意图.md#导航预检与轨道空间索引) · [配置与仪表盘口径](网络流量与带宽.md#导航预检计算)
+玩家在导航菜单试选或确认目的地时，服务端先计算可行路线。正式发车时仍会按当前列车和轨道状态校验。[导航预检流程图](../示意图/列车ECS架构示意图.md#导航预检与轨道空间索引) · [配置与仪表盘口径](网络流量与带宽.md#导航预检计算)
 
 1. **测量计算开销**。`PreviewTimings` 统计预检次数、总耗时、单次峰值、实际 Create 寻路次数、候选目标数和路线几何生成耗时。开启 `monitor.enabled` 和 `monitor.modules.navigation` 后，服务端保留最近 60 个完整秒。进入「性能总览 → 导航预检」可查看每秒预检累计耗时最高的一刻。几何耗时已计入预检总耗时。
 2. **合并请求并按玩家轮转**。`NavigationMenu` 为每位玩家保留最新确认和试选，同类请求覆盖时保留队位，确认清除此前试选。`TrainRuntime` 在 `NavigationTrips.tick()` 后、驾驶更新前调用 `PreviewScheduler`，每人每刻最多执行一次。全服默认每刻最多 4 次，累计用时达到 3 ms 后顺延剩余请求。已开始的预检会执行完毕，单次寻路也可能超过预算。关菜单、退出或换车时清理相关请求，执行前再校验。
@@ -104,6 +112,8 @@ UUID 用于存档、所有权和任务查询。列车被拆除后，即使另一
 坐标导航搜索半径为 32 格。已绑定站台或已加载的精确锚点可直接定位，精确站点回退按距离平方 0.26 筛选。远程叫车保留无界搜索。网格筛出的有向边还需经过精确过滤，仪表盘统计的候选目标数与下表的扫描边数口径不同。
 
 ## 多人导航预检压测
+
+以下为导航预检优化时的历史数据。当前版本新增的配置事务、路线磁盘缓存和动态改道需要单独测量。
 
 **对比范围**为第三阶段完成后 → 第四阶段加入轨道空间索引后。第一轮记录常规耗时，第二轮增加分段计时，按轮配对比较。两侧均使用每刻 3 ms、最多 4 次的默认预算。
 
