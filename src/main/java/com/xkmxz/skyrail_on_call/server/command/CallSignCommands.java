@@ -89,7 +89,10 @@ public final class CallSignCommands {
                 .then(MotionCommand.query())
                 .then(Commands.literal("performance")
                     .executes(context -> performance(context.getSource()))
-                    .then(Commands.literal("network").executes(context -> network(context.getSource())))
+                    .then(Commands.literal("network").executes(context -> {
+                        network(context.getSource());
+                        return 1;
+                    }))
                     .then(Commands.literal("gui")
                         .executes(context -> MonitorPayload.open(context.getSource().getPlayerOrException()))))
                 .then(Commands.literal("train")
@@ -102,7 +105,7 @@ public final class CallSignCommands {
                         .executes(context -> querySigns(context.getSource(), IntegerArgumentType.getInteger(context, "radius")))))));
     }
 
-    private static int network(CommandSourceStack source) {
+    private static void network(CommandSourceStack source) {
         var budget = TrainRuntime.syncQueue().budget();
         source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.network_budget",
             Config.BROADCAST_DELIVERIES.get(), Config.BROADCAST_KIB.get(), Config.BROADCAST_DELAY.get(),
@@ -114,7 +117,7 @@ public final class CallSignCommands {
         var snapshot = TrainRuntime.traffic().snapshot();
         if (snapshot == null) {
             source.sendSuccess(() -> Component.translatable("skyrail_on_call.monitor.network_disabled"), false);
-            return 1;
+            return;
         }
         source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.network_window",
             snapshot.broadcasts(), snapshot.recipients()), false);
@@ -124,7 +127,6 @@ public final class CallSignCommands {
                 channel.displayName(), snapshot.bytes()[i],
                 snapshot.packets()[i], snapshot.peaks()[i], snapshot.largest()[i]), false);
         }
-        return 1;
     }
 
     private static int performance(CommandSourceStack source) {

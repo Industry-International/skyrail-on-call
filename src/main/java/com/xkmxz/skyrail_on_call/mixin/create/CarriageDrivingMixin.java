@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.mixin.create;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -16,6 +17,7 @@ import com.xkmxz.skyrail_on_call.train.state.CarriageClaimAccess;
 import com.xkmxz.skyrail_on_call.train.state.CarriageDrivingAccess;
 import java.util.Collection;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -25,6 +27,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -80,6 +83,32 @@ abstract class CarriageDrivingMixin implements CarriageDrivingAccess {
                 () -> original.call(navigation, forward));
         }
         return original.call(navigation, forward);
+    }
+
+    @WrapOperation(method = "displayApproachStationMessage", at = @At(value = "INVOKE",
+        target = "Lcom/simibubi/create/foundation/utility/CreateLang;translateDirect("
+            + "Ljava/lang/String;[Ljava/lang/Object;)Lnet/minecraft/network/chat/MutableComponent;"))
+    private MutableComponent skyrail$approachName(String key, Object[] args, Operation<MutableComponent> original,
+            @Local(argsOnly = true) Player player, @Local(argsOnly = true) GlobalStation station) {
+        if (player instanceof ServerPlayer driver) {
+            var name = RemoteTrackDestination.cabName(driver.serverLevel(), station);
+            if (name != null) args[1] = name;
+        }
+        return original.call(key, args);
+    }
+
+    // 只处理到站和发车提示，排除后面的制动进度条。
+    @ModifyExpressionValue(method = "control", slice = @Slice(
+        from = @At(value = "CONSTANT", args = "stringValue=train.arrived_at"),
+        to = @At(value = "INVOKE", ordinal = 0,
+            target = "Lcom/google/common/base/Strings;repeat(Ljava/lang/String;I)Ljava/lang/String;")),
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/network/chat/Component;literal("
+            + "Ljava/lang/String;)Lnet/minecraft/network/chat/MutableComponent;"))
+    private MutableComponent skyrail$platformName(MutableComponent original, @Local(argsOnly = true) Player player,
+            @Local(ordinal = 0) GlobalStation station) {
+        if (!(player instanceof ServerPlayer driver)) return original;
+        var name = RemoteTrackDestination.cabName(driver.serverLevel(), station);
+        return name == null ? original : name.copy();
     }
 
     @WrapOperation(method = "control", at = @At(value = "INVOKE",

@@ -4,6 +4,7 @@ import static com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime.compon
 
 import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
+import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.EdgePointType;
 import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.config.Config;
@@ -11,10 +12,12 @@ import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.component.DrivingComponents;
 import com.xkmxz.skyrail_on_call.server.train.driving.DriverCruise;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainPlacement.TrackAnchor;
 import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
+import com.xkmxz.skyrail_on_call.server.train.safety.TrainBodyGrid;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
 import com.xkmxz.skyrail_on_call.train.template.StationNameGroup.StationName;
@@ -209,6 +212,33 @@ public final class StationStops {
 
     public static boolean parked(Train train, GlobalStation platform) {
         return train.speed == 0 && headAligned(train, platform);
+    }
+
+    @Nullable
+    public static Train parkedAt(ServerLevel level, TrackAnchor anchor) {
+        var target = anchor.point();
+        var position = target.getPosition(anchor.graph());
+        return TrainBodyGrid.bodies(null, level.dimension()).matchingTrain(position, train -> {
+            if (!TrainActivity.onTrack(train) || train.graph != anchor.graph() || train.speed != 0
+                || train.carriages.isEmpty()) return false;
+            if (anchor.platform() != null) return headAligned(train, anchor.platform());
+            return aligned(train, CallJourney.front(train, 1), target)
+                || aligned(train, CallJourney.front(train, -1), target);
+        });
+    }
+
+    private static boolean aligned(Train train, TravellingPoint wheel, TravellingPoint target) {
+        if (wheel.edge == null) return false;
+        double length = target.edge.getLength();
+        double expected;
+        if (wheel.edge == target.edge) expected = target.position;
+        else if (wheel.node1 == target.node2 && wheel.node2 == target.node1
+            && train.graph.getConnectionsFrom(wheel.node1).get(wheel.node2) == wheel.edge)
+            expected = length - target.position;
+        else return false;
+        return Math.abs(wheel.position - expected) <= 0.25
+            && wheel.edge.getPosition(train.graph, wheel.position / length)
+                .distanceToSqr(target.edge.getPosition(train.graph, target.position / length)) <= 0.25 * 0.25;
     }
 
     public static boolean ensureDocked(Train train, GlobalStation platform) {

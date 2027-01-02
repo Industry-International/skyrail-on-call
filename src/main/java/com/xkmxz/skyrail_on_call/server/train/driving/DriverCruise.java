@@ -118,7 +118,7 @@ public final class DriverCruise {
         return true;
     }
 
-    public static void arrivedAtCallStop(Train train, String name) {
+    public static void arrivedAtCallStop(Train train, Component name) {
         var session = components().driving.session(train);
         if (session == null) return;
         session.heldCallStop = name;

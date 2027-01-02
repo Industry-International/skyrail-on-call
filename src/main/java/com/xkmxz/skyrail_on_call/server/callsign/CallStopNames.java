@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.callsign;
 
+import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.train.template.StationNameGroup.StationName;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import com.google.gson.JsonParser;
@@ -12,6 +13,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
 
@@ -22,6 +24,21 @@ public final class CallStopNames extends SavedData {
     @Nullable
     static StationName lookup(ServerLevel level, BlockPos key) {
         return get(level).names.get(key);
+    }
+
+    @Nullable
+    public static Component platformName(ServerLevel level, GlobalStation station) {
+        var bindings = StationBindings.get(level);
+        var link = bindings.at(station.getBlockEntityPos());
+        if (link == null || !link.id().equals(station.id)) return null;
+        var name = lookup(level, bindings.nameKey(link.sign(), link.track()));
+        return name == null ? null : name.component(level.registryAccess());
+    }
+
+    public static Component callSignName(ServerLevel level, BlockPos track) {
+        var name = assignedName(level, track);
+        return name == null ? Component.translatable("skyrail_on_call.station.call_sign")
+            : name.component(level.registryAccess());
     }
 
     @Nullable

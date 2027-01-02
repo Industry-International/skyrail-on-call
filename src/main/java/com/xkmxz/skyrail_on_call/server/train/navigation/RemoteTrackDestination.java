@@ -23,6 +23,7 @@ import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import java.util.ArrayList;
 import java.util.UUID;
 import java.util.function.Supplier;
+import javax.annotation.Nullable;
 import net.createmod.catnip.data.Couple;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -40,6 +41,7 @@ public final class RemoteTrackDestination extends GlobalStation {
     private boolean remoteCall;
     private boolean reached;
     private BlockPos cabStop;
+    private Component cabName;
     final TrackGraph graph;
     final TrackEdge edge;
     final TrackEdge reverse;
@@ -103,11 +105,15 @@ public final class RemoteTrackDestination extends GlobalStation {
             for (var stop : candidates) stop.edge.getEdgeData().removePoint(stop.graph, stop);
         }
         if (station instanceof RemoteTrackDestination stop && stop.cabStop != null) {
-            var label = CallStopNames.assignedName(level, stop.cabStop);
-            stop.name = (label == null ? Component.translatable("skyrail_on_call.station.call_sign")
-                : label.component(level.registryAccess())).getString();
+            stop.cabName = CallStopNames.callSignName(level, stop.cabStop);
         }
         return station;
+    }
+
+    @Nullable
+    public static Component cabName(ServerLevel level, GlobalStation station) {
+        if (station instanceof RemoteTrackDestination stop) return stop.cabName;
+        return CallStopNames.platformName(level, station);
     }
 
     public boolean isOn(TrackGraph currentGraph) {
@@ -287,7 +293,7 @@ public final class RemoteTrackDestination extends GlobalStation {
         });
         if (reached && level instanceof ServerLevel serverLevel) {
             reached = false;
-            if (cabStop != null) DriverCruise.arrivedAtCallStop(train, name);
+            if (cabName != null) DriverCruise.arrivedAtCallStop(train, cabName);
             else NavigationTrips.arrived(serverLevel.getServer(), train, this);
         }
     }

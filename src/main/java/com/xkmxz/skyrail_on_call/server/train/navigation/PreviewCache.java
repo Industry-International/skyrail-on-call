@@ -81,7 +81,6 @@ public final class PreviewCache {
         return plan;
     }
 
-    @SuppressWarnings("resource")
     public NavigationCall spawn(ServerPlayer player, Station pickup, Station destination) {
         if (destination == null) return null;
         var anchor = TrainPlacement.stopAnchor(player.serverLevel(), pickup.sign(), pickup.track());

@@ -13,6 +13,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
@@ -303,18 +304,20 @@ public final class TrainBodyGrid {
         }
 
         public Train blockingTrain(Vec3 point) {
-            var blocker = firstBlocker(point);
-            return blocker == null ? null : blocker.owner;
+            return matchingTrain(point, train -> true);
         }
 
-        private Body firstBlocker(Vec3 point) {
-            Body best = null;
+        public Train matchingTrain(Vec3 point, Predicate<Train> matches) {
+            Train best = null;
             for (var body : nearby(point)) {
-                if (body.owner == self || !body.near(point) || !include(body.owner)) continue;
-                if (best == null || grid.index.rank(body.owner) < grid.index.rank(best.owner)) best = body;
+                var train = body.owner;
+                if (!include(train) || !body.near(point)) continue;
+                if (best != null && grid.index.rank(train) >= grid.index.rank(best)) continue;
+                if (matches.test(train)) best = train;
             }
             return best;
         }
+
     }
 
     public static Obstacles bodies(Train self, ResourceKey<Level> dimension) {

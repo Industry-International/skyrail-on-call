@@ -7,15 +7,18 @@ import com.simibubi.create.content.trains.station.GlobalStation;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainPlacement;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState.Phase;
 import java.util.UUID;
 import javax.annotation.Nullable;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 
 /** 只读视图。复用运行时索引，乘车、任务和站台状态在查询时读取。 */
 public final class TrainStatus {
@@ -90,7 +93,8 @@ public final class TrainStatus {
         }
     }
 
-    public static Service service(@Nullable GlobalPos sign, @Nullable GlobalStation station,
+    public static Service service(ServerLevel level, @Nullable GlobalPos sign, @Nullable BlockPos track,
+                                  @Nullable GlobalStation station,
                                   @Nullable StationBindings.Link link) {
         if (station != null) {
             var present = station.getPresentTrain();
@@ -98,6 +102,14 @@ public final class TrainStatus {
                 boolean arrived = link == null || present.graph != null && link.station(present.graph) == station
                     && StationStops.parked(present, station);
                 return new Service(present, arrived ? "arrived" : "occupied");
+            }
+        }
+        // 任务结束或停靠记录尚未恢复时，只读核对实际轮位，避免触发时刻表和站台预留。
+        if (sign != null && track != null) {
+            var anchor = TrainPlacement.stopAnchor(level, sign, track);
+            if (anchor != null) {
+                var parked = StationStops.parkedAt(level, anchor);
+                if (parked != null) return new Service(parked, "arrived");
             }
         }
         var imminent = station == null ? null : station.getImminentTrain();

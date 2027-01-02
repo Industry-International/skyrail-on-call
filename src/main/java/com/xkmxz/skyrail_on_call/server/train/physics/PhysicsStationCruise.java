@@ -7,6 +7,7 @@ import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.station.GlobalStation;
 import com.simibubi.create.infrastructure.config.AllConfigs;
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
@@ -122,8 +123,11 @@ final class PhysicsStationCruise {
                         && site.canApproachFrom(edgePoint.getSecond().getSecond())) {
                         var edge = scout.edge;
                         Vec3 at = edge.getPosition(graph, site.getLocationOn(edge) / edge.getLength());
-                        if (accepts(at)) station[0] = new StationStops.Stop(at, Component.literal(site.name),
-                            offset + from.distanceTo(at));
+                        if (accepts(at)) {
+                            var name = CallStopNames.platformName(level, site);
+                            station[0] = new StationStops.Stop(at, name == null ? Component.literal(site.name) : name,
+                                offset + from.distanceTo(at));
+                        }
                     }
                     return false;
                 }, true);
@@ -148,7 +152,7 @@ final class PhysicsStationCruise {
                 stop = station[0];
                 if (callSign != null && accepts(callSign.position())
                     && (stop == null || clear + callSign.distance() < stop.distance())) {
-                    stop = new StationStops.Stop(callSign.position(), Component.translatable(TEXT + "call_sign"),
+                    stop = new StationStops.Stop(callSign.position(), CallStopNames.callSignName(level, callSign.track()),
                         clear + callSign.distance());
                 }
             }

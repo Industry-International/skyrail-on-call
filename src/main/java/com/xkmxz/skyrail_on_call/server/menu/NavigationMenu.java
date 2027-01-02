@@ -1052,7 +1052,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             var level = player.server.getLevel(pos.dimension());
             var assigned = level == null ? null : CallStopNames.assignedName(level, station.nameKey(level));
             String name = assigned == null ? null : assigned.json();
-            boolean available = (mode != Mode.SIGN || source != null && !source.track().equals(station.track()))
+            boolean available = (mode != Mode.SIGN || track != null && !track.equals(station.track()))
                 && dimension.equals(pos.dimension())
                 && level != null && (StationBindings.get(level).at(pos.pos()) != null
                     || !hasLoadedChunk(level, station.track()) || TemporaryTrains.isCallStop(level, station.track()));

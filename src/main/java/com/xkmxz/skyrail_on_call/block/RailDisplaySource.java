@@ -19,16 +19,22 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 public final class RailDisplaySource extends SingleLineDisplaySource {
     private final BiFunction<ServerLevel, BlockEntity, Component> reader;
+    private final int refreshTicks;
 
     private RailDisplaySource(BiFunction<ServerLevel, BlockEntity, Component> reader) {
+        this(reader, 20);
+    }
+
+    private RailDisplaySource(BiFunction<ServerLevel, BlockEntity, Component> reader, int refreshTicks) {
         this.reader = reader;
+        this.refreshTicks = refreshTicks;
     }
 
     public static void register(IEventBus bus) {
         DeferredRegister<DisplaySource> sources = DeferredRegister.create(CreateRegistries.DISPLAY_SOURCE, Skyrail_on_call.ID);
         var name = sources.register("stop_name", () -> new RailDisplaySource(RailDisplayData::stopName));
-        var status = sources.register("stop_status", () -> new RailDisplaySource(RailDisplayData::stopStatus));
-        var train = sources.register("stop_train", () -> new RailDisplaySource(RailDisplayData::stopTrain));
+        var status = sources.register("stop_status", () -> new RailDisplaySource(RailDisplayData::stopStatus, 10));
+        var train = sources.register("stop_train", () -> new RailDisplaySource(RailDisplayData::stopTrain, 10));
         var signal = sources.register("signal_state", () -> new RailDisplaySource(RailDisplayData::signalState));
         var section = sources.register("section_train", () -> new RailDisplaySource(RailDisplayData::sectionTrain));
         var wait = sources.register("stop_wait", () -> new RailDisplaySource(RailDisplayData::stopWait));
@@ -69,6 +75,6 @@ public final class RailDisplaySource extends SingleLineDisplaySource {
 
     @Override
     public int getPassiveRefreshTicks() {
-        return 20;
+        return refreshTicks;
     }
 }

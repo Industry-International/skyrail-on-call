@@ -54,7 +54,8 @@ public final class RailDisplayData {
         var link = bindings.at(source.getBlockPos());
         var sign = link != null ? link.sign() : source instanceof CallSignEntity ? source.getBlockPos() : null;
         var pos = sign == null ? null : GlobalPos.of(level.dimension(), sign);
-        return TrainStatus.service(pos, station(source, bindings, link), link);
+        var track = link != null ? link.track() : source instanceof CallSignEntity callSign ? callSign.track() : null;
+        return TrainStatus.service(level, pos, track, station(source, bindings, link), link);
     }
 
     public static Component stopStatus(ServerLevel level, BlockEntity source) {

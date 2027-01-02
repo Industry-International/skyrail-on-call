@@ -444,7 +444,8 @@ public final class CallJourney {
                         Vec3 at = edge.getPosition(train.graph, station.getLocationOn(edge) / edge.getLength());
                         boolean linked = StationBindings.get(level).bound(station);
                         if (linked && direction < 0) return false;
-                        var candidate = new StationStops.Stop(at, Component.literal(station.name), null,
+                        var name = linked ? CallStopNames.platformName(level, station) : null;
+                        var candidate = new StationStops.Stop(at, name == null ? Component.literal(station.name) : name, null,
                             linked ? Math.abs(offset) : from.distanceTo(at), linked ? station : null);
                         if (stops.accepts(at)) {
                             found[0] = candidate;
