@@ -31,8 +31,7 @@ public final class CallStopNames extends SavedData {
         var bindings = StationBindings.get(level);
         var link = bindings.at(station.getBlockEntityPos());
         if (link == null || !link.id().equals(station.id)) return null;
-        var name = lookup(level, bindings.nameKey(link.sign(), link.track()));
-        return name == null ? null : name.component(level.registryAccess());
+        return bindings.name(level, link);
     }
 
     public static Component callSignName(ServerLevel level, BlockPos track) {

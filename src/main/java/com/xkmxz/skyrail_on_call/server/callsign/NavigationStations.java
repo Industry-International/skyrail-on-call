@@ -60,15 +60,20 @@ public final class NavigationStations extends SavedData {
             return GlobalPos.of(sign.dimension(), track);
         }
 
-        public BlockPos nameKey(ServerLevel level) {
-            return StationBindings.get(level).nameKey(sign.pos(), track);
-        }
-
         public Component name(ServerPlayer player) {
             var level = player.server.getLevel(sign.dimension());
-            var assigned = level == null ? null : CallStopNames.assignedName(level, nameKey(level));
-            return assigned == null ? Component.translatable("skyrail_on_call.nav.fallback", track.toShortString())
-                : assigned.component(player.registryAccess());
+            if (level != null) {
+                var bindings = StationBindings.get(level);
+                var link = bindings.at(sign.pos());
+                if (link != null) {
+                    var name = bindings.name(level, link);
+                    if (name != null) return name;
+                } else {
+                    var assigned = CallStopNames.assignedName(level, track);
+                    if (assigned != null) return assigned.component(player.registryAccess());
+                }
+            }
+            return Component.translatable("skyrail_on_call.nav.fallback", track.toShortString());
         }
     }
 

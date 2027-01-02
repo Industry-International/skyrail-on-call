@@ -67,7 +67,7 @@ UUID 用于存档、所有权和任务查询。列车被拆除后，即使另一
 
 ## 站名翻译与停靠查询
 
-**站名传递**。普通叫车牌按轨道查找名称，绑定站台通过 `StationBindings.nameKey` 找回叫车牌的名称键。`CallStopNames` 读取保存的文本组件，`CarriageDrivingMixin` 将组件传给 Create 的提示，`DriverSession.heldCallStop` 在按住空格停车期间保留组件。巡航提示和显示链接器也将翻译留给客户端处理。
+**站名传递**。普通叫车牌按轨道查找名称，绑定站名由 `StationBindings` 按 Create 站台 UUID 保存。模组改名使用 Create 的站名更新入口，Create 改名成功后也会同步绑定名称。`CarriageDrivingMixin` 将文本组件传给 Create 的提示，`DriverSession.heldCallStop` 在按住空格停车期间保留组件。巡航提示和显示链接器也将翻译留给客户端处理。
 
 **到站判定**。`RailDisplaySource` 通过 `RailDisplayData` 查询 `TrainStatus.service`。各分支按下列顺序返回结果。
 

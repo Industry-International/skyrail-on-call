@@ -193,7 +193,7 @@ public final class BindingActions {
         var bindings = StationBindings.get(level);
         var graph = bindings.graph(link);
         if (graph == null || TrainPlacement.platformAnchor(graph, target) == null) return "invalid";
-        if (!bindings.bind(level, sign, link)) return "taken";
+        if (!bindings.bind(level, sign, link, target)) return "taken";
         sign.claimName(player.getUUID());
         return "success";
     }

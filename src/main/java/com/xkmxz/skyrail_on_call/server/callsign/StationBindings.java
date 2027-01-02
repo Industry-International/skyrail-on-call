@@ -6,6 +6,7 @@ import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.graph.EdgePointType;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.simibubi.create.content.trains.station.GlobalStation;
+import com.simibubi.create.content.trains.station.StationBlockEntity;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import java.util.HashMap;
 import java.util.Map;
@@ -17,6 +18,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
 
@@ -27,6 +29,9 @@ public final class StationBindings extends SavedData {
     private final Map<BlockPos, Link> signs = new HashMap<>();
     private final Map<BlockPos, Link> platforms = new HashMap<>();
     private final Map<UUID, Link> ids = new HashMap<>();
+    private final Map<UUID, BoundName> names = new HashMap<>();
+
+    private record BoundName(Component text, @Nullable String pending) {}
 
     private final Map<UUID, UUID> graphIds = new HashMap<>();
 
@@ -65,10 +70,73 @@ public final class StationBindings extends SavedData {
         return link != null && link.platform.equals(station.getBlockEntityPos());
     }
 
-    public BlockPos nameKey(BlockPos sign, BlockPos track) {
-        var link = signs.get(sign);
-        if (link == null) return track;
-        return link.original == null ? sign : link.original;
+    @Nullable
+    public Component name(ServerLevel level, Link link) {
+        var saved = names.get(link.id);
+        if (saved != null) return saved.text;
+        var graph = graph(link);
+        var station = graph == null ? null : link.station(graph);
+        if (station == null) return null;
+        return initializeName(level, link, station.name, null);
+    }
+
+    private Component initializeName(ServerLevel level, Link link, String nativeName, @Nullable CallSignEntity sign) {
+        var legacy = CallStopNames.lookup(level, link.original == null ? link.sign : link.original);
+        if (legacy == null && sign != null) legacy = sign.localName();
+        var component = legacy == null ? null : legacy.component(level.registryAccess());
+        if (component == null || !nativeName.equals(component.getString())) component = Component.literal(nativeName);
+        saveName(level, link, new BoundName(component, null));
+        return component;
+    }
+
+    private void saveName(ServerLevel level, Link link, BoundName name) {
+        if (name.equals(names.put(link.id, name))) return;
+        setDirty();
+        NavigationStations.get(level).invalidateRows();
+    }
+
+    void rename(ServerLevel level, Link link, String text) {
+        var current = name(level, link);
+        if (current == null || !text.equals(current.getString())) {
+            saveName(level, link, new BoundName(Component.literal(text), text));
+        }
+        if (hasLoadedChunk(level, link.platform)
+            && level.getBlockEntity(link.platform) instanceof StationBlockEntity station) {
+            syncName(level, station);
+        }
+    }
+
+    @Nullable
+    private Link validatedLink(StationBlockEntity block, @Nullable GlobalStation station) {
+        var link = platforms.get(block.getBlockPos());
+        return link != null && station != null && link.id.equals(station.id)
+            && link.platform.equals(station.getBlockEntityPos()) ? link : null;
+    }
+
+    public void syncName(ServerLevel level, StationBlockEntity block) {
+        if (!platforms.containsKey(block.getBlockPos())) return;
+        var station = block.getStation();
+        var link = validatedLink(block, station);
+        if (link == null || station == null) return;
+        var saved = names.get(link.id);
+        if (saved == null) initializeName(level, link, station.name, null);
+        else if (saved.pending != null) {
+            if (saved.pending.equals(station.name)) saveName(level, link, new BoundName(saved.text, null));
+            else block.updateName(saved.pending);
+        }
+    }
+
+    public void stationRenamed(ServerLevel level, StationBlockEntity block) {
+        if (!platforms.containsKey(block.getBlockPos())) return;
+        var station = block.getStation();
+        var link = validatedLink(block, station);
+        if (link == null || station == null) return;
+        var saved = names.get(link.id);
+        if (saved == null) initializeName(level, link, station.name, null);
+        else {
+            var text = station.name.equals(saved.text.getString()) ? saved.text : Component.literal(station.name);
+            saveName(level, link, new BoundName(text, null));
+        }
     }
 
     private boolean insert(Link link) {
@@ -79,14 +147,11 @@ public final class StationBindings extends SavedData {
         return true;
     }
 
-    boolean bind(ServerLevel level, CallSignEntity sign, Link link) {
+    boolean bind(ServerLevel level, CallSignEntity sign, Link link, GlobalStation station) {
         if (!insert(link)) return false;
         BoundCallStops.remove(level, sign);
         NavigationStations.updateTrack(level, link.sign, link.track);
-        if (link.original == null) {
-            var name = CallStopNames.assignedName(level, link.sign, sign.localName());
-            if (name != null) sign.setLocalName(name);
-        }
+        initializeName(level, link, station.name, sign);
         setDirty();
         return true;
     }
@@ -98,6 +163,7 @@ public final class StationBindings extends SavedData {
         platforms.remove(link.platform);
         ids.remove(link.id);
         graphIds.remove(link.id);
+        names.remove(link.id);
         setDirty();
         if (link.original == null) CallStopNames.removeLocalName(level, link.sign);
         NavigationStations.updateTrack(level, link.sign, endpoint.equals(link.sign) ? null : link.original);
@@ -112,9 +178,17 @@ public final class StationBindings extends SavedData {
         for (Tag value : tag.getList("Bindings", Tag.TAG_COMPOUND)) {
             var entry = (CompoundTag) value;
             if (!entry.hasUUID("Id")) continue;
-            bindings.insert(new Link(BlockPos.of(entry.getLong("Sign")), BlockPos.of(entry.getLong("Station")),
+            var link = new Link(BlockPos.of(entry.getLong("Sign")), BlockPos.of(entry.getLong("Station")),
                 entry.getUUID("Id"), BlockPos.of(entry.getLong("Track")),
-                entry.contains("Original", Tag.TAG_LONG) ? BlockPos.of(entry.getLong("Original")) : null));
+                entry.contains("Original", Tag.TAG_LONG) ? BlockPos.of(entry.getLong("Original")) : null);
+            if (!bindings.insert(link) || !entry.contains("BoundName", Tag.TAG_STRING)) continue;
+            try {
+                var name = Component.Serializer.fromJson(entry.getString("BoundName"), registries);
+                if (name != null) bindings.names.put(link.id, new BoundName(name,
+                    entry.contains("PendingName", Tag.TAG_STRING) ? entry.getString("PendingName") : null));
+            } catch (RuntimeException invalid) {
+                // 无效文本在站台可用时从 Create 站名恢复。
+            }
         }
         return bindings;
     }
@@ -129,6 +203,11 @@ public final class StationBindings extends SavedData {
             entry.putUUID("Id", link.id);
             entry.putLong("Track", link.track.asLong());
             if (link.original != null) entry.putLong("Original", link.original.asLong());
+            var name = names.get(link.id);
+            if (name != null) {
+                entry.putString("BoundName", Component.Serializer.toJson(name.text, registries));
+                if (name.pending != null) entry.putString("PendingName", name.pending);
+            }
             entries.add(entry);
         }
         tag.put("Bindings", entries);

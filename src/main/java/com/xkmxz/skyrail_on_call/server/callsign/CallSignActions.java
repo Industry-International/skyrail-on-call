@@ -47,8 +47,14 @@ public final class CallSignActions {
     }
 
     public static void rename(ServerLevel level, CallSignEntity sign, String name, @Nullable Player editor) {
+        var bindings = StationBindings.get(level);
+        var link = bindings.at(sign.getBlockPos());
+        if (link != null) {
+            bindings.rename(level, link, name);
+            return;
+        }
         if (sign.track() != null) {
-            CallStopNames.rename(level, StationBindings.get(level).nameKey(sign.getBlockPos(), sign.track()), name);
+            CallStopNames.rename(level, sign.track(), name);
         }
         if (sign.originalTrack() == null) {
             if (editor != null) sign.claimName(editor.getUUID());

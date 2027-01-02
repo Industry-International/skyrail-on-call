@@ -63,9 +63,9 @@ public final class CallJourney {
         var level = sign == null ? null : server.getLevel(sign.dimension());
         var link = level == null ? null : StationBindings.get(level).at(sign.pos());
         if (link == null && journey.platform() == null) return true;
-        if (link != null && journey.direction() == 1 && link.track().equals(journey.stop())
+        if (link != null && link.track().equals(journey.stop())
             && (journey.platform() == null || link.id().equals(journey.platform()))
-            && train.graph != null && StationStops.ensureDocked(train, link.station(train.graph))) return true;
+            && train.graph != null && StationStops.ensureDocked(train, link.station(train.graph), journey.direction())) return true;
         failApproach(server, train, journey, now);
         return false;
     }

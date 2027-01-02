@@ -181,9 +181,9 @@ public final class RemoteTrackDestination extends GlobalStation {
 
     DiscoveredPath findPath(Train train, boolean forward) {
         if (link == null) return withEdgePoint(() -> search(train, forward, this));
-        if (!forward || !isOn(train.graph)) return null;
+        if (!isOn(train.graph) || !forward && !train.doubleEnded) return null;
         var target = link.station(graph);
-        return target == null ? null : search(train, true, target);
+        return target == null ? null : search(train, forward, target);
     }
 
     private DiscoveredPath search(Train train, boolean forward, GlobalStation target) {
@@ -229,7 +229,7 @@ public final class RemoteTrackDestination extends GlobalStation {
 
     boolean aligns(Train train, int end) {
         if (!isOn(train.graph) || train.carriages.isEmpty()) return false;
-        if (link != null) return end == 1 && StationStops.headAligned(train, link.station(graph));
+        if (link != null) return StationStops.platformAligned(train, link.station(graph), end);
         var point = CallJourney.front(train, end);
         double locationOnTrack;
         if (point.edge == edge) locationOnTrack = getLocationOn(edge);
@@ -241,16 +241,16 @@ public final class RemoteTrackDestination extends GlobalStation {
             && point.edge.getPosition(graph, fraction).distanceToSqr(location) <= 0.25 * 0.25;
     }
 
-    boolean validatePickup(Train train) {
+    boolean validatePickup(Train train, int end) {
         if (link == null) return true;
         var platform = link.station(graph);
-        if (isOn(train.graph, platform) && StationStops.ensureDocked(train, platform)) return true;
+        if (isOn(train.graph, platform) && StationStops.ensureDocked(train, platform, end)) return true;
         StationStops.releasePlatform(train, link.id());
         return false;
     }
 
-    boolean dock(Train train) {
-        return link == null || StationStops.arrive(train, link.station(graph));
+    boolean dock(Train train, int end) {
+        return link == null || StationStops.arrive(train, link.station(graph), end);
     }
 
     public double startAutomatic(Train train, DiscoveredPath path) {

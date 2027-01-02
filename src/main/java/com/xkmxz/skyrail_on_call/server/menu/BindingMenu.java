@@ -5,7 +5,6 @@ import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasL
 
 import com.simibubi.create.content.trains.station.StationBlockEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.BindingActions;
-import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import javax.annotation.Nonnull;
 import net.minecraft.core.BlockPos;
@@ -36,9 +35,8 @@ public final class BindingMenu extends AbstractContainerMenu {
             return;
         }
         var target = station.getStation();
-        var key = StationBindings.get(level).nameKey(link.sign(), link.track());
-        var assigned = CallStopNames.assignedName(level, key);
-        Component signName = assigned == null ? text("sign") : assigned.component(player.registryAccess());
+        var assigned = StationBindings.get(level).name(level, link);
+        Component signName = assigned == null ? text("sign") : assigned;
         Component platformName = target == null || !target.id.equals(link.id())
             ? text("invalid") : Component.literal(target.name);
         boolean restores = link.original() != null;

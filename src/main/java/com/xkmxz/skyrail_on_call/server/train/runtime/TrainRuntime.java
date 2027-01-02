@@ -152,7 +152,7 @@ public final class TrainRuntime {
     }
 
     private void sampleMemory() {
-        if (!memory.due()) return;
+        if (memory.waitingForInterval()) return;
         int previews = 0;
         for (var player : server.getPlayerList().getPlayers()) {
             if (player.containerMenu instanceof NavigationMenu menu)

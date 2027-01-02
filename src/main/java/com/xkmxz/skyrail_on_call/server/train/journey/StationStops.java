@@ -192,10 +192,17 @@ public final class StationStops {
     }
 
     public static boolean headAligned(Train train, GlobalStation platform) {
+        return platformAligned(train, platform, 1);
+    }
+
+    public static boolean platformAligned(Train train, GlobalStation platform, int direction) {
         if (platform == null || platform.edgeLocation == null || train.graph == null || train.derailed
             || train.carriages.isEmpty() || train.graph.getPoint(EdgePointType.STATION, platform.id) != platform) return false;
-        var head = train.carriages.getFirst().getLeadingPoint();
-        var edge = head.edge;
+        if (direction < 0 && !train.doubleEnded) return false;
+        var wheel = CallJourney.front(train, direction);
+        if (wheel.edge == null || wheel.node1 == null || wheel.node2 == null) return false;
+        var edge = direction > 0 ? wheel.edge
+            : train.graph.getConnection(net.createmod.catnip.data.Couple.create(wheel.node2, wheel.node1));
         if (edge == null || edge.isInterDimensional()
             || !platform.edgeLocation.getFirst().equals(edge.node1.getLocation())
             || !platform.canApproachFrom(edge.node2)
@@ -203,15 +210,16 @@ public final class StationStops {
         double length = edge.getLength();
         if (length <= 0) return false;
         double target = platform.getLocationOn(edge);
-        if (head.position == target) return true;
+        double position = direction > 0 ? wheel.position : length - wheel.position;
+        if (position == target) return true;
         // 曲线的轨道参数与实际距离不同，两者都必须落在停车容差内。
-        return Math.abs(head.position - target) <= 0.25
-            && edge.getPosition(train.graph, head.position / length)
+        return Math.abs(position - target) <= 0.25
+            && edge.getPosition(train.graph, position / length)
                 .distanceToSqr(edge.getPosition(train.graph, target / length)) <= 0.25 * 0.25;
     }
 
     public static boolean parked(Train train, GlobalStation platform) {
-        return train.speed == 0 && headAligned(train, platform);
+        return train.speed == 0 && (headAligned(train, platform) || platformAligned(train, platform, -1));
     }
 
     @Nullable
@@ -221,7 +229,7 @@ public final class StationStops {
         return TrainBodyGrid.bodies(null, level.dimension()).matchingTrain(position, train -> {
             if (!TrainActivity.onTrack(train) || train.graph != anchor.graph() || train.speed != 0
                 || train.carriages.isEmpty()) return false;
-            if (anchor.platform() != null) return headAligned(train, anchor.platform());
+            if (anchor.platform() != null) return parked(train, anchor.platform());
             return aligned(train, CallJourney.front(train, 1), target)
                 || aligned(train, CallJourney.front(train, -1), target);
         });
@@ -242,7 +250,11 @@ public final class StationStops {
     }
 
     public static boolean ensureDocked(Train train, GlobalStation platform) {
-        if (!parked(train, platform) || train.navigation.destination != null) return false;
+        return ensureDocked(train, platform, 1);
+    }
+
+    public static boolean ensureDocked(Train train, GlobalStation platform, int direction) {
+        if (train.speed != 0 || !platformAligned(train, platform, direction) || train.navigation.destination != null) return false;
         if (platform.getPresentTrain() == train) return true;
         var nearest = platform.getNearestTrain();
         if (nearest != null && nearest != train) return false;
@@ -267,7 +279,11 @@ public final class StationStops {
     }
 
     public static boolean arrive(Train train, GlobalStation platform) {
-        if (!parked(train, platform)) return false;
+        return arrive(train, platform, 1);
+    }
+
+    public static boolean arrive(Train train, GlobalStation platform, int direction) {
+        if (train.speed != 0 || !platformAligned(train, platform, direction)) return false;
         var present = platform.getPresentTrain();
         if (present != null) return present == train;
         if (train.navigation.destination != null) return false;

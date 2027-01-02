@@ -12,7 +12,6 @@ import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
-import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
 import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
@@ -97,7 +96,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private Metric fullReason = Metric.INITIAL;
     private boolean recovering;
     private boolean awaitingSnapshot;
-    private record StationRow(NavigationStations.Station station, String name, boolean available, CompoundTag tag) {}
+    private record StationRow(NavigationStations.Station station, Component name, boolean available, CompoundTag tag) {}
     private final List<StationRow> stationRows = new ArrayList<>();
     private static final int STATION_VERIFY_TICKS = 40;
     private long stationRevision = -1;
@@ -1054,8 +1053,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             var station = data.get(player, pos);
             if (station == null) continue;
             var level = player.server.getLevel(pos.dimension());
-            var assigned = level == null ? null : CallStopNames.assignedName(level, station.nameKey(level));
-            String name = assigned == null ? null : assigned.json();
+            var name = station.name(player);
             boolean available = (mode != Mode.SIGN || track != null && !track.equals(station.track()))
                 && dimension.equals(pos.dimension())
                 && level != null && (StationBindings.get(level).at(pos.pos()) != null
@@ -1064,7 +1062,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             if (old == null || !old.station.equals(station) || !Objects.equals(old.name, name) || old.available != available) {
                 var tag = NavigationStations.position(pos);
                 tag.putLong("Track", station.track().asLong());
-                tag.putString("Name", encode(station.name(player), player));
+                tag.putString("Name", encode(name, player));
                 tag.putBoolean("Available", available);
                 var row = new StationRow(station, name, available, tag);
                 if (old == null) stationRows.add(row);

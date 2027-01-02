@@ -13,8 +13,8 @@ public final class MemoryHistory {
     private final ArrayDeque<Sample> samples = new ArrayDeque<>();
     private long lastSample;
 
-    public boolean due() {
-        return samples.isEmpty() || System.nanoTime() - lastSample >= INTERVAL_SECONDS * 1_000_000_000L;
+    public boolean waitingForInterval() {
+        return !samples.isEmpty() && System.nanoTime() - lastSample < INTERVAL_SECONDS * 1_000_000_000L;
     }
 
     public Sample record(int trains, int previews, int history) {

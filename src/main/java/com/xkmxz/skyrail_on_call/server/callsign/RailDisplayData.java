@@ -31,8 +31,8 @@ public final class RailDisplayData {
         var bindings = StationBindings.get(level);
         var link = bindings.at(source.getBlockPos());
         if (link != null) {
-            var name = CallStopNames.lookup(level, bindings.nameKey(link.sign(), link.track()));
-            if (name != null) return name.component(level.registryAccess());
+            var name = bindings.name(level, link);
+            if (name != null) return name;
         } else if (source instanceof CallSignEntity sign) {
             var name = sign.track() == null ? sign.localName() : CallStopNames.lookup(level, sign.track());
             if (name != null) return name.component(level.registryAccess());

@@ -70,7 +70,7 @@ final class MemoryPanel {
     }
 
     void sampleLocal() {
-        if (!localHistory.due()) return;
+        if (localHistory.waitingForInterval()) return;
         var sample = localHistory.record(-1, -1, -1);
         if (!localSamples.isEmpty() && sample.time() <= localSamples.lastKey()) localSamples.clear();
         localSamples.put(sample.time(), sample);
@@ -216,10 +216,9 @@ final class MemoryPanel {
             if (mx >= 20 && mx < 832 && my >= y && my < y + 26) hoverRow = i;
         }
         g.fill(20, 490, 832, 491, GRID);
-        boolean stale = timedOut;
         text(g, font, memory(unavailable ? "unsupported" : local ? "local_scope" : "scope"), 20, 499, 570, MUTED);
         if (latest != null)
-            right(g, font, memory(stale ? "last_stale" : "last", clock(end)), 595, 499, 237, stale ? AMBER : MUTED);
+            right(g, font, memory(timedOut ? "last_stale" : "last", clock(end)), 595, 499, 237, timedOut ? AMBER : MUTED);
         if (hovered != null) {
             var time = Component.literal(clock(hovered.time()));
             if (selectedRow >= 0) return List.of(time, memory("module_value", rowName(selectedRow), count(hovered, selectedRow)));
