@@ -17,12 +17,14 @@ public final class CacheManager {
 
     private final Map<String, MemoryCache<?, ?>> modules = new LinkedHashMap<>();
     private World world;
+    private final RouteStorage storage = new RouteStorage();
     private long tick;
 
     public CacheManager(ComponentLifecycle events) {
         events.onBeginTick(() -> tick++);
         events.onFinishTick(this::maintain);
         events.onShutdown(this::clear);
+        events.onShutdown(storage::close);
     }
 
     // ServerAboutToStart 时主世界尚未就绪，首次使用时再取得持久身份。
@@ -30,7 +32,12 @@ public final class CacheManager {
         if (world == null) {
             var root = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
             world = new World(MonitorWorld.id(server), root.getFileName().toString());
+            storage.bind(world.id, world.folder);
         }
+    }
+
+    public RouteStorage storage() {
+        return storage;
     }
 
     public <K, V> MemoryCache<K, V> register(String name, IntSupplier capacity, long idleTicks,
@@ -50,6 +57,7 @@ public final class CacheManager {
 
     public void describe(Consumer<String> output) {
         if (world != null) output.accept("缓存世界=" + world.folder + " uuid=" + world.id);
+        output.accept(storage.describe());
         modules.forEach((name, module) -> output.accept("缓存 " + name + " " + module.stats()));
     }
 

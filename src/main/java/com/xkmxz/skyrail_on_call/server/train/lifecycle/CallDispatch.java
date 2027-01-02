@@ -55,7 +55,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 final class CallDispatch {
-    private static final int MIN_APPROACH = 24;
+    static final int MIN_APPROACH = 24;
     private static final int PREFERRED_APPROACH = 48;
     private final TrainPreparation preparation;
     private final List<Call> queue = new ArrayList<>();
@@ -68,6 +68,8 @@ final class CallDispatch {
     private final MemoryCache<RouteKey, Snapshot> approaches;
     private long sharedSearches;
     private long reusedExits;
+    private long diskRestored;
+    private long diskFallback;
     private final Map<Train, Tickets> approachTickets = new java.util.LinkedHashMap<>();
     private static final TicketType<UUID> TICKET = TicketType.create("skyrail_call", UUID::compareTo);
 
@@ -80,7 +82,8 @@ final class CallDispatch {
 
     void describe(java.util.function.Consumer<String> output) {
         caches.describe(output);
-        output.accept("进站缓存 sharedSearches=" + sharedSearches + " reusedExits=" + reusedExits);
+        output.accept("进站缓存 sharedSearches=" + sharedSearches + " reusedExits=" + reusedExits
+            + " diskRestored=" + diskRestored + " diskFallback=" + diskFallback);
         output.accept("队列=" + queue.size() + " 检查中=" + pendingByStation.size() + " 进站票据=" + approachTickets.size());
         for (var call : queue) {
             output.accept(call.description() + " waiting=" + call.signalWait.waiting);
@@ -95,7 +98,7 @@ final class CallDispatch {
     }
 
     // 只共享轨道和道岔。不能把可移动轮点、车厢布局、信号结果或区块票据放进快照。
-    private record AnchorKey(TrackGraph graph, long revision, int checksum, TrackEdge edge, double position,
+    record AnchorKey(TrackGraph graph, long revision, int checksum, TrackEdge edge, double position,
                              boolean upsideDown, Direction axis, UUID platform, boolean positive, boolean negative,
                              int distance, int steps, int branches, int chunks) {
         static AnchorKey of(TrainPlacement.TrackAnchor anchor) {
@@ -108,7 +111,7 @@ final class CallDispatch {
         }
     }
 
-    private record Bounds(double minX, double maxX, double minZ, double maxZ) {
+    record Bounds(double minX, double maxX, double minZ, double maxZ) {
         static Bounds of(ServerLevel level) {
             var border = level.getWorldBorder();
             return new Bounds(Math.floor(border.getMinX()), Math.ceil(border.getMaxX()),
@@ -117,13 +120,13 @@ final class CallDispatch {
     }
 
     private sealed interface RouteKey permits SideKey, HeadKey {}
-    private record SideKey(AnchorKey anchor, int side, ResourceKey<Level> dimension, Bounds bounds) implements RouteKey {}
+    record SideKey(AnchorKey anchor, int side, ResourceKey<Level> dimension, Bounds bounds) implements RouteKey {}
     // 改道搜索遇到车头就停止，局部出口绝不能作为完整的发车点集合使用。
     private record HeadKey(SideKey side, TrackEdge incoming) implements RouteKey {}
-    private record Exit(double position, ApproachRoute route) {}
-    private record Snapshot(List<Candidate> candidates, Map<TrackEdge, List<Exit>> exits, int weight) {}
+    record Exit(double position, ApproachRoute route) {}
+    record Snapshot(List<Candidate> candidates, Map<TrackEdge, List<Exit>> exits, int weight) {}
 
-    private record Candidate(TrackEdge edge, double position, boolean upsideDown,
+    record Candidate(TrackEdge edge, double position, boolean upsideDown,
                              int arrivalSide, int distance, Set<ChunkPos> approach,
                              ApproachRoute route, int branch) {
         TravellingPoint start() {
@@ -385,7 +388,9 @@ final class CallDispatch {
         private int branch;
     }
 
-    private static final class SideSearch {
+    private final class SideSearch {
+        private ApproachStorage disk;
+        private ApproachStorage.Restore restore;
         private final SideKey key;
         private final ServerLevel level;
         private final List<Candidate> candidates = new ArrayList<>();
@@ -418,15 +423,31 @@ final class CallDispatch {
             var initial = new Probe(TrainPlacement.copy(start));
             addChunks(initial.chunks, origin, origin, 3);
             queue.add(initial);
+            if (Performance.APPROACH_CACHE.get() > 0) {
+                disk = new ApproachStorage(key, caches.storage());
+                restore = disk.read(budget.tick());
+            }
         }
 
         Snapshot finish() {
+            if (disk != null) disk.save();
             exits.replaceAll((edge, options) -> List.copyOf(options));
             result = new Snapshot(List.copyOf(candidates), Map.copyOf(exits), candidates.size() + exitCount);
             return result;
         }
 
         void step() {
+            if (restore != null) {
+                if (!restore.advance()) return;
+                result = restore.result();
+                restore = null;
+                if (result != null) {
+                    diskRestored++;
+                    approaches.put(key, result);
+                    return;
+                }
+                diskFallback++;
+            }
             var probe = queue.removeFirst();
             double length = probe.point.edge.getLength();
             if (!(length > 0) || !Double.isFinite(length) || !Double.isFinite(probe.point.position)) {
@@ -434,6 +455,7 @@ final class CallDispatch {
                 return;
             }
             var previousEdge = probe.point.edge;
+            if (disk != null) disk.observe(previousEdge);
             var last = probe.point.getPosition(graph);
             String reason = stepsLeft-- <= 0 ? "SEARCH_BUDGET" : probe.advance(graph, probe.choice, queue, branches);
             probe.choice = 0;
@@ -448,7 +470,10 @@ final class CallDispatch {
             }
             if (reason == null) {
                 last = position;
+                if (disk != null && point.edge != previousEdge) disk.observe(point.edge);
                 if (point.edge != previousEdge && !probe.route.exits().isEmpty()) {
+                    if (disk != null) disk.record(point.edge, point.position, point.upsideDown, 0, probe.branch,
+                        Set.of(), probe.route);
                     exits.computeIfAbsent(point.edge, ignored -> new ArrayList<>()).add(new Exit(point.position, probe.route));
                     exitCount++;
                 }
@@ -456,6 +481,8 @@ final class CallDispatch {
                 if (probe.steps >= MIN_APPROACH * 2 && probe.steps % 2 == 0) {
                     if (probe.snapshot.size() != probe.chunks.size()) probe.snapshot = Set.copyOf(probe.chunks);
                     int distance = probe.steps / 2;
+                    if (disk != null) disk.record(point.edge, point.position, point.upsideDown, distance, probe.branch,
+                        probe.snapshot, probe.route);
                     if (probe.candidates++ == 0) probe.firstDistance = distance;
                     probe.lastDistance = distance;
                     candidates.add(new Candidate(point.edge, point.position, point.upsideDown, side, distance,
@@ -711,7 +738,6 @@ final class CallDispatch {
             this.series = series;
             this.axis = anchor.forward();
             this.graph = anchor.graph();
-            caches.bind(level.getServer());
             anchorKey = AnchorKey.of(anchor);
             bounds = Bounds.of(level);
             stopPosition = anchor.point().getPosition(graph);
@@ -754,6 +780,7 @@ final class CallDispatch {
                     return false;
                 }
                 if (side.result == null) {
+                    if (side.restore != null && side.restore.waiting(budget.tick())) return false;
                     if (quota-- <= 0) return false;
                     probesLeft--;
                     try {
@@ -1195,6 +1222,9 @@ final class CallDispatch {
         final ArrayDeque<Exit> cached = new ArrayDeque<>();
         final Set<ApproachRoute> attempted = new HashSet<>();
         HeadKey headKey;
+        ApproachStorage.Restore restore;
+        ApproachStorage localDisk;
+        ApproachStorage.Restore localRestore;
         final List<Exit> discovered = new ArrayList<>();
         final Tickets extra;
         long deadline;
@@ -1245,10 +1275,16 @@ final class CallDispatch {
                 headKey = new HeadKey(side, head.edge);
                 var snapshot = approaches.get(side);
                 if (snapshot != null) cached.addAll(snapshot.exits().getOrDefault(head.edge, List.of()));
+                else if (Performance.APPROACH_CACHE.get() > 0) {
+                    restore = new ApproachStorage(side, caches.storage()).read(budget.tick());
+                }
                 var local = approaches.get(headKey);
                 if (local != null) {
                     discovered.addAll(local.exits().get(head.edge));
                     cached.addAll(discovered);
+                } else if (Performance.APPROACH_CACHE.get() > 0) {
+                    localDisk = new ApproachStorage(side, caches.storage(), head.edge);
+                    localRestore = localDisk.read(budget.tick());
                 }
             } else if (!headKey.side().anchor().equals(AnchorKey.of(stop))
                 || !headKey.side().bounds().equals(Bounds.of(tickets.level))) {
@@ -1256,6 +1292,25 @@ final class CallDispatch {
             }
             int quota = Performance.REQUEST_PROBES.get();
             while (budget.timeLeft()) {
+                if ((restore != null || localRestore != null) && cached.isEmpty() && route == null) {
+                    boolean local = restore == null;
+                    var reader = local ? localRestore : restore;
+                    if (reader.waiting(budget.tick()) || quota-- <= 0 || probesLeft <= 0) return false;
+                    probesLeft--;
+                    if (!reader.advance()) continue;
+                    var snapshot = reader.result();
+                    if (local) localRestore = null;
+                    else restore = null;
+                    if (snapshot != null) {
+                        diskRestored++;
+                        approaches.put(local ? headKey : headKey.side(), snapshot);
+                        if (local) discovered.addAll(snapshot.exits().getOrDefault(head.edge, List.of()));
+                        cached.addAll(snapshot.exits().getOrDefault(head.edge, List.of()));
+                    } else {
+                        diskFallback++;
+                    }
+                    continue;
+                }
                 if (route != null) {
                     if (deadline != 0 && !tickets.ready(chunks)) return false;
                     if (!budget.check()) return false;
@@ -1346,11 +1401,16 @@ final class CallDispatch {
                 probesLeft--;
                 remaining--;
                 var probe = queue.removeFirst();
+                if (localDisk != null) localDisk.observe(probe.point.edge);
                 if (probe.point.edge == head.edge && probe.point.position >= head.position) {
                     if (alternative(probe.route)) {
                         route = probe.route;
                         if (discovered.size() < Performance.BRANCHES.get()) {
                             discovered.add(new Exit(probe.point.position, route));
+                            if (localDisk != null) {
+                                localDisk.record(head.edge, probe.point.position, probe.point.upsideDown, 0,
+                                    probe.branch, Set.of(), route);
+                            }
                             approaches.put(headKey, new Snapshot(List.of(), Map.of(head.edge, List.copyOf(discovered)),
                                 discovered.size()));
                         }
@@ -1415,6 +1475,10 @@ final class CallDispatch {
 
         void cancelReroute() {
             if (reroute == null) return;
+            if (reroute.localDisk != null && reroute.train.graph == reroute.graph
+                && reroute.graph.getChecksum() == reroute.checksum
+                && ((SignalControl.TrackRevision) reroute.graph).skyrail$revision() == reroute.revision)
+                reroute.localDisk.save();
             reroute.extra.close();
             reroute = null;
         }

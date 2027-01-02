@@ -16,6 +16,10 @@ public final class CacheDirectories {
         return root().resolve("map");
     }
 
+    public static Path routes() {
+        return root().resolve("routes");
+    }
+
     public static Path trains() {
         return root().resolve("trains");
     }

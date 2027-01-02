@@ -60,6 +60,7 @@ public final class TrainRuntime {
     private final CacheManager caches = new CacheManager(events);
     private final LifecycleComponents lifecycle = new LifecycleComponents(events, caches);
     private final RouteGeometryCache geometry = new RouteGeometryCache(caches);
+    private boolean cacheStarted;
     private final JourneyComponents components = new JourneyComponents(events);
     private final Map<ServerGamePacketListenerImpl, NetworkSession> sessions = new IdentityHashMap<>();
     private final NetworkTraffic traffic = new NetworkTraffic();
@@ -233,6 +234,12 @@ public final class TrainRuntime {
             runtime.traffic.diagnostics.configure(com.xkmxz.skyrail_on_call.config.Config.DIAGNOSTICS_ENABLED.get());
             runtime.timings.previews.configure(com.xkmxz.skyrail_on_call.config.Config.monitorPreviews());
             runtime.events.beginTick();
+            if (!runtime.cacheStarted) {
+                runtime.caches.bind(event.getServer());
+                runtime.geometry.preload(event.getServer());
+                runtime.cacheStarted = true;
+            }
+            runtime.geometry.expirePreload(event.getServer().getTickCount());
             runtime.index.beginTick(event.getServer().getTickCount());
             runtime.phase = TrainPhase.CREATE_TICK;
         } finally {

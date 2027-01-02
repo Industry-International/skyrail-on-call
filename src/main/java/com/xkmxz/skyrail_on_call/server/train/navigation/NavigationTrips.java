@@ -326,6 +326,11 @@ public final class NavigationTrips {
     }
 
     static long[] buildGeometry(RemoteTrackDestination destination, DiscoveredPath path, TravellingPoint front) {
+        return buildGeometry(destination, path, front, null);
+    }
+
+    static long[] buildGeometry(RemoteTrackDestination destination, DiscoveredPath path, TravellingPoint front,
+                                RouteGeometryCache.Trace trace) {
         var graph = destination.graph;
         boolean backwards = path.distance < 0;
         TrackEdge edge = backwards ? graph.getConnectionsFrom(front.node2).get(front.node1) : front.edge;
@@ -333,15 +338,29 @@ public final class NavigationTrips {
         double from = backwards ? edge.getLength() - front.position : front.position;
         int branch = 0;
         var visited = new HashSet<TrackEdge>();
-        var curves = new ArrayList<TrackGeometry>();
+        var edges = new ArrayList<TrackEdge>();
+        double initial = from;
         while (edge != null && !edge.isInterDimensional() && edge.getLength() > 0 && visited.add(edge)) {
             double length = edge.getLength();
             boolean last = edge == destination.edge && branch == path.path.size()
                 && destination.getLocationOn(edge) >= from - 1e-6;
-            double to = last ? destination.getLocationOn(edge) : length;
-            curves.add(TrackGeometry.of(graph, edge, Math.clamp(from / length, 0, 1), Math.clamp(to / length, 0, 1)));
-            if (curves.size() > 8192) return new long[0];
-            if (last) return TrackGeometry.encode(curves);
+            edges.add(edge);
+            if (edges.size() > 8192) return new long[0];
+            if (last) {
+                if (trace != null) {
+                    var restored = trace.restore(edges);
+                    if (restored != null) return restored;
+                }
+                var curves = new ArrayList<TrackGeometry>(edges.size());
+                for (var part : edges) {
+                    double begin = part == edges.getFirst() ? initial / part.getLength() : 0;
+                    double end = part == edge ? destination.getLocationOn(edge) / length : 1;
+                    curves.add(TrackGeometry.of(graph, part, Math.clamp(begin, 0, 1), Math.clamp(end, 0, 1)));
+                }
+                var encoded = TrackGeometry.encode(curves);
+                if (trace != null) trace.save(encoded);
+                return encoded;
+            }
             // Create only records the selected edge at junctions with multiple continuations.
             TrackEdge next = null;
             TrackEdge selected = branch < path.path.size() ? graph.getConnection(path.path.get(branch)) : null;
