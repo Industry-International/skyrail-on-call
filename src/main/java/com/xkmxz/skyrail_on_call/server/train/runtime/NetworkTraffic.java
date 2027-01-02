@@ -96,7 +96,15 @@ public final class NetworkTraffic {
     public record Frame(long cursor, long second, Snapshot snapshot) {}
     private final Frame[] frames = new Frame[WINDOW];
     private long cursor;
+    // 编码发生在网络线程，调度时只读取最近一次大小，避免为估算重复编码。
+    private volatile int addSize = 4096;
+    private volatile int removeSize = 16;
     private volatile boolean enabled;
+
+    public int estimatedSize(boolean add) {
+        return add ? addSize : removeSize;
+    }
+
     private long intervalUp;
     private long intervalDown;
     private boolean completeInterval;
@@ -129,7 +137,12 @@ public final class NetworkTraffic {
             NetworkTraffic traffic = TrainRuntime.traffic();
             if (!traffic.enabled) return;
             Channel channel = traffic.broadcasts.get(packet);
-            if (channel != null) traffic.record(channel, buffer.writerIndex() - start);
+            if (channel != null) {
+                int size = buffer.writerIndex() - start;
+                if (channel == Channel.CREATE_ADD) traffic.addSize = size;
+                else traffic.removeSize = size;
+                traffic.record(channel, size);
+            }
         }, codec);
     }
 
@@ -146,6 +159,8 @@ public final class NetworkTraffic {
             intervalDown = 0;
             if (!active) {
                 broadcasts.clear();
+                addSize = 4096;
+                removeSize = 16;
                 Arrays.fill(frames, null);
                 for (Bucket bucket : ring) bucket.reset(Long.MIN_VALUE);
             }

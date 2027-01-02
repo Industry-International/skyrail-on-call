@@ -15,6 +15,9 @@ public final class Config {
     private static final ModConfigSpec SPEC;
     private static final ModConfigSpec.BooleanValue MONITOR;
     private static final ModConfigSpec.BooleanValue NETWORK;
+    public static final ModConfigSpec.IntValue BROADCAST_DELIVERIES;
+    public static final ModConfigSpec.IntValue BROADCAST_KIB;
+    public static final ModConfigSpec.IntValue BROADCAST_DELAY;
 
     public static boolean monitorNetwork() {
         return MONITOR.get() && NETWORK.get();
@@ -222,6 +225,14 @@ public final class Config {
             MODULES.put(stage, builder.define(stage.name().toLowerCase(Locale.ROOT), true));
         }
         builder.pop(2);
+        builder.push("broadcast");
+        BROADCAST_DELIVERIES = builder.comment("每刻列车广播接收人次软上限，0 关闭。首次发布、移除和到期更新优先。")
+            .defineInRange("deliveriesPerTick", 128, 0, 1000000);
+        BROADCAST_KIB = builder.comment("每刻预计下行载荷 KiB 软上限，按同类包最近编码大小估算，0 关闭。")
+            .defineInRange("kibPerTick", 256, 0, 1048576);
+        BROADCAST_DELAY = builder.comment("合并更新最多推迟的服务端刻数，0 表示当刻发送。")
+            .defineInRange("maxDelayTicks", 5, 0, 100);
+        builder.pop();
         builder.translation("skyrail_on_call.configuration.signals").push("signals");
         for (var option : Signal.values()) {
             option.value = builder.translation(option.translation)

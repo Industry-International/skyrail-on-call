@@ -7,6 +7,8 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
 import com.xkmxz.skyrail_on_call.block.CallSigns;
+import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.server.callsign.BindingActions;
 import com.xkmxz.skyrail_on_call.server.callsign.CallSignActions;
@@ -88,6 +90,7 @@ public final class CallSignCommands {
                 .then(MotionCommand.query())
                 .then(Commands.literal("performance")
                     .executes(context -> performance(context.getSource()))
+                    .then(Commands.literal("network").executes(context -> network(context.getSource())))
                     .then(Commands.literal("gui")
                         .executes(context -> MonitorPayload.open(context.getSource().getPlayerOrException()))))
                 .then(Commands.literal("train")
@@ -98,6 +101,35 @@ public final class CallSignCommands {
                     .executes(context -> querySigns(context.getSource(), DEFAULT_QUERY_RADIUS))
                     .then(Commands.argument("radius", IntegerArgumentType.integer(1, MAX_QUERY_RADIUS))
                         .executes(context -> querySigns(context.getSource(), IntegerArgumentType.getInteger(context, "radius")))))));
+    }
+
+    private static int network(CommandSourceStack source) {
+        var budget = TrainRuntime.syncQueue().budget();
+        source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.network_budget",
+            Config.BROADCAST_DELIVERIES.get(), Config.BROADCAST_KIB.get(), Config.BROADCAST_DELAY.get(),
+            budget.queued(), budget.oldest()), false);
+        source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.network_peaks",
+            budget.limitedTicks(), budget.forced(), budget.peakDeliveries(), budget.peakBytes()), false);
+        source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.network_events",
+            budget.spawns(), budget.edits(), budget.owners(), budget.removals()), false);
+        var snapshot = TrainRuntime.traffic().snapshot(true);
+        if (snapshot == null) {
+            source.sendSuccess(() -> Component.translatable("skyrail_on_call.monitor.network_disabled"), false);
+            return 1;
+        }
+        source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.network_window",
+            snapshot.broadcasts(), snapshot.recipients()), false);
+        var busiest = java.util.Arrays.stream(Channel.values())
+            .filter(channel -> snapshot.packets()[channel.ordinal()] > 0)
+            .sorted(Comparator.comparingLong((Channel channel) -> snapshot.bytes()[channel.ordinal()]).reversed())
+            .limit(5).toList();
+        for (var channel : busiest) {
+            int i = channel.ordinal();
+            source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.network_hot",
+                (channel.upload ? "↑ " : "↓ ") + channel.name(), snapshot.bytes()[i],
+                snapshot.packets()[i], snapshot.peaks()[i], snapshot.largest()[i]), false);
+        }
+        return 1;
     }
 
     private static int performance(CommandSourceStack source) {
@@ -168,6 +200,7 @@ public final class CallSignCommands {
         }
         if (skyrail.getChild("query").canUse(source)) {
             sendHelp(source, "query_performance", "/skyrail query performance");
+            sendHelp(source, "query_network", "/skyrail query performance network");
             if (source.getEntity() instanceof ServerPlayer)
                 sendHelp(source, "monitor", "/skyrail query performance gui");
             sendHelp(source, "query_motion", "/skyrail query motion <uuid>");
