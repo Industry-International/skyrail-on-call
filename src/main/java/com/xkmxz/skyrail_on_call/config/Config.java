@@ -158,7 +158,8 @@ public final class Config {
         APPROACH_SECONDS("approachSeconds", 120, 10, 1800),
         LOAD_SECONDS("callLoadSeconds", 15, 1, 120),
         CANDIDATE_SECONDS("candidateLoadSeconds", 4, 1, 60),
-        PREP_SECONDS("callPrepareSeconds", 30, 5, 300);
+        PREP_SECONDS("callPrepareSeconds", 30, 5, 300),
+        REROUTE_TICKS("rerouteTicks", 20, 1, 1200);
 
         public final String key;
         public final int initial;

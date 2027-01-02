@@ -448,6 +448,7 @@ public final class RailTraffic {
         }
         var routes = components().traffic.routes;
         for (var train : routes.nearby(level.dimension(), path)) {
+            if (train == selected) continue;
             var route = routes.get(train);
             if (level.dimension() != route.dimension || !valid(train, route)) continue;
             double cleared = tail(train, route);

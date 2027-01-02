@@ -20,6 +20,8 @@ import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.journey.ProbeTravel;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainChange;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import com.xkmxz.skyrail_on_call.server.train.traffic.RailTraffic;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
@@ -55,8 +57,9 @@ final class CallDispatch {
     private final Map<GlobalPos, Request> pendingByStation = new java.util.LinkedHashMap<>();
     private int rotation;
     private int probesLeft;
+    private int rerouteRotation;
     private final DispatchBudget budget;
-    private final Map<Train, Tickets> approachTickets = new HashMap<>();
+    private final Map<Train, Tickets> approachTickets = new java.util.LinkedHashMap<>();
     private static final TicketType<UUID> TICKET = TicketType.create("skyrail_call", UUID::compareTo);
 
     CallDispatch(TrainPreparation preparation, DispatchBudget budget) {
@@ -70,7 +73,12 @@ final class CallDispatch {
             output.accept(call.description() + " waiting=" + call.signalWait.waiting);
         }
         pendingByStation.values().forEach(request -> output.accept(request.summary()));
-        approachTickets.forEach((train, tickets) -> output.accept("train=" + train.id + " chunks=" + tickets.chunks));
+        approachTickets.forEach((train, tickets) -> {
+            var work = tickets.reroute;
+            output.accept("train=" + train.id + " chunks=" + tickets.chunks + " retryAt=" + tickets.retryAt
+                + (work == null ? "" : " rerouteBranches=" + work.branches[0] + " remaining=" + work.remaining
+                + " deferred=" + work.deferred.size() + " loading=" + work.extra.chunks));
+        });
     }
 
     private record Candidate(TravellingPoint start, int arrivalSide, int distance, Set<ChunkPos> approach,
@@ -431,6 +439,7 @@ final class CallDispatch {
             }
         }
         probesLeft = Performance.PROBES.get();
+        if ((budget.tick() & 1) == 0) reroute(now);
         var pending = new ArrayList<>(pendingByStation.values());
         if (!pending.isEmpty()) java.util.Collections.rotate(pending, -(rotation++ % pending.size()));
         for (var request : pending) {
@@ -449,6 +458,7 @@ final class CallDispatch {
             request.call.signalWait.retryAt = now + 20;
             if (!request.retry) queue.remove(request.call);
         }
+        if ((budget.tick() & 1) != 0) reroute(now);
         if (now % 20 != 0) return;
         var waiting = queue.iterator();
         while (waiting.hasNext()) {
@@ -1032,7 +1042,203 @@ final class CallDispatch {
         }
     }
 
+    private void reroute(long now) {
+        var active = new ArrayList<>(approachTickets.keySet());
+        if (active.isEmpty()) return;
+        // 每两刻获得一次派车优先权，优先轮次也要覆盖偶数辆车。
+        if ((budget.tick() & 1) == 0) rerouteRotation++;
+        java.util.Collections.rotate(active, -Math.floorMod(rerouteRotation, active.size()));
+        for (var train : active) {
+            var tickets = approachTickets.get(train);
+            var journey = TemporaryTrains.data(train).skyrail$journey();
+            if (journey == null || journey.phase() != JourneyState.Phase.APPROACH || !journey.graphApproach()
+                || journey.direction() != 1 || train.graph == null || train.derailed || train.carriages.isEmpty()
+                || TrainActivity.hasDriver(train) || !SignalControl.canReroute(train)) {
+                tickets.cancelReroute();
+                continue;
+            }
+            if (tickets.reroute != null && tickets.reroute.deadline > 0 && now >= tickets.reroute.deadline) {
+                tickets.reroute.discard();
+            }
+            if (now < tickets.retryAt || !budget.timeLeft()) continue;
+            try {
+                var head = CallJourney.front(train, 1);
+                if (head.edge == null) {
+                    tickets.cancelReroute();
+                    continue;
+                }
+                if (tickets.reroute == null) tickets.reroute = new Reroute(train, journey, head, tickets.level);
+                if (!tickets.reroute.step(tickets, journey, head, now)) continue;
+            } catch (RuntimeException error) {
+                LogUtils.getLogger().warn("Could not reroute approaching train {}", train.id, error);
+            }
+            tickets.cancelReroute();
+            tickets.retryAt = now + Performance.REROUTE_TICKS.get();
+        }
+    }
+
+    // 每辆进站车随票据持有一个搜索游标。原进路在候选完整复核通过前始终有效。
+    private final class Reroute {
+        final Train train;
+        final JourneyState journey;
+        final TrackGraph graph;
+        final long revision;
+        final int checksum;
+        final TravellingPoint origin;
+        final SignalControl.Scan lock;
+        final ArrayDeque<Probe> queue = new ArrayDeque<>();
+        final ArrayDeque<ApproachRoute> deferred = new ArrayDeque<>();
+        final Tickets extra;
+        long deadline;
+        boolean loading;
+        final int[] branches = {1};
+        final List<Vec3> path = new ArrayList<>();
+        final Set<ChunkPos> chunks = new HashSet<>();
+        int remaining = Performance.SIDE_STEPS.get();
+        ApproachRoute route;
+        TravellingPoint cursor;
+        double distance;
+        double sampled;
+        boolean started;
+
+        Reroute(Train train, JourneyState journey, TravellingPoint head, ServerLevel level) {
+            this.train = train;
+            this.journey = journey;
+            graph = train.graph;
+            revision = ((SignalControl.TrackRevision) graph).skyrail$revision();
+            checksum = graph.getChecksum();
+            origin = TrainPlacement.copy(head);
+            lock = SignalControl.Scan.candidate(train, ApproachRoute.of(train));
+            extra = new Tickets(level);
+        }
+
+        void discard() {
+            extra.close();
+            deadline = 0;
+            cursor = null;
+            route = null;
+        }
+
+        boolean step(Tickets tickets, JourneyState current, TravellingPoint head, long now) {
+            if (journey != current || train.graph != graph || head.edge != origin.edge || head.position != origin.position
+                || graph.getChecksum() != checksum || ((SignalControl.TrackRevision) graph).skyrail$revision() != revision
+                || Create.RAILWAYS.trackNetworks.get(graph.id) != graph) return true;
+            var sign = TemporaryTrains.data(train).skyrail$station();
+            if (sign == null || !hasLoadedChunk(tickets.level, sign.pos())) return true;
+            var stop = TrainPlacement.stopAnchor(tickets.level, sign, journey.stop());
+            if (stop == null || stop.graph() != graph || !stop.allows(journey.arrivalSide())) return true;
+            var state = lock.rerouteLock(head);
+            if (state != SignalControl.Scan.Lock.CLEAR) return state == SignalControl.Scan.Lock.LOCKED;
+            if (!started) {
+                var start = journey.arrivalSide() > 0 ? TrainPlacement.copy(stop.point())
+                    : TrainPlacement.reverse(graph, stop.point());
+                if (start == null) return true;
+                queue.add(new Probe(start));
+                started = true;
+            }
+            int quota = Performance.REQUEST_PROBES.get();
+            while (budget.timeLeft()) {
+                if (route != null) {
+                    if (deadline != 0 && !tickets.ready(chunks)) return false;
+                    if (!budget.check()) return false;
+                    if (cursor == null) {
+                        distance = CallJourney.distanceAlongTrack(stop, train, journey, route);
+                        if (!Double.isFinite(distance) || distance <= 0 || distance > Performance.DISTANCE.get()) {
+                            route = null;
+                            continue;
+                        }
+                        cursor = TrainPlacement.copy(head);
+                        sampled = 0;
+                        path.clear();
+                        chunks.clear();
+                        chunks.add(new ChunkPos(sign.pos()));
+                        train.forEachTravellingPoint(wheel -> {
+                            var pos = wheel.getPosition(graph);
+                            addChunks(chunks, pos, pos, 3);
+                        });
+                        for (var carriage : train.carriages) {
+                            carriage.forEachPresentEntity(entity -> {
+                                var box = entity.getBoundingBox();
+                                addChunks(chunks, new Vec3(box.minX, box.minY, box.minZ),
+                                    new Vec3(box.maxX, box.maxY, box.maxZ), 1);
+                            });
+                        }
+                    }
+                    while (sampled < distance) {
+                        if (!budget.sample()) return false;
+                        double step = Math.min(0.5, distance - sampled);
+                        if (!CallJourney.followRoute(graph, cursor, step, route)) break;
+                        var pos = cursor.getPosition(graph);
+                        if (!tickets.level.getWorldBorder().isWithinBounds(BlockPos.containing(pos))) break;
+                        addChunks(chunks, pos, pos, 3);
+                        if (chunks.size() > Performance.CHUNKS.get()) break;
+                        path.add(pos);
+                        sampled += step;
+                    }
+                    if (sampled < distance) {
+                        discard();
+                        continue;
+                    }
+                    if (!tickets.ready(chunks)) {
+                        if (!loading) {
+                            deferred.addLast(route);
+                        } else if (CallJourney.clearReroute(train, distance, route)) {
+                            var missing = new HashSet<>(chunks);
+                            missing.removeAll(tickets.chunks);
+                            if (missing.size() + tickets.chunks.size() <= Performance.CHUNKS.get()) {
+                                extra.update(missing);
+                                deadline = now + 20L * Performance.CANDIDATE_SECONDS.get();
+                                return false;
+                            }
+                        }
+                    } else if (distance == CallJourney.distanceAlongTrack(stop, train, journey, route)
+                        && CallJourney.clearReroute(train, distance, route)
+                        && RailTraffic.clearStop(tickets.level, path, train)) {
+                        tickets.update(chunks);
+                        SignalControl.release(train);
+                        RailTraffic.register(train, null);
+                        journey.withExits(route.exits());
+                        TrainRuntime.changed(train, TrainChange.NAVIGATION);
+                        Create.RAILWAYS.markTracksDirty();
+                        TrainRuntime.debug().record("进站选路", "train=" + train.id + " result=REROUTED distance="
+                            + distance + " exits=" + route.exits().entrySet().stream().limit(8).toList());
+                        return true;
+                    }
+                    discard();
+                    continue;
+                }
+                if (queue.isEmpty() || remaining <= 0) {
+                    if (deferred.isEmpty()) return true;
+                    loading = true;
+                    route = deferred.removeFirst();
+                    continue;
+                }
+                if (quota-- <= 0 || probesLeft <= 0) return false;
+                probesLeft--;
+                remaining--;
+                var probe = queue.removeFirst();
+                if (probe.point.edge == head.edge && probe.point.position >= head.position) {
+                    // 只接受车头前方尚未通过且出口确实改变的道岔。
+                    for (var exit : probe.route.exits().entrySet()) {
+                        var old = journey.exits().get(exit.getKey());
+                        if (old != null && !old.equals(exit.getValue())) {
+                            route = probe.route;
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                String reason = probe.advance(graph, probe.choice, queue, branches);
+                probe.choice = 0;
+                if (reason == null && ++probe.steps <= Performance.DISTANCE.get() * 2) queue.addLast(probe);
+            }
+            return false;
+        }
+    }
+
     private static final class Tickets {
+        private Reroute reroute;
+        private long retryAt;
         private final ServerLevel level;
         private final UUID id = UUID.randomUUID();
         private final Set<ChunkPos> chunks = new HashSet<>();
@@ -1069,7 +1275,14 @@ final class CallDispatch {
                 && level.isPositionEntityTicking(chunk.getWorldPosition());
         }
 
+        void cancelReroute() {
+            if (reroute == null) return;
+            reroute.extra.close();
+            reroute = null;
+        }
+
         void close() {
+            cancelReroute();
             update(Set.of());
         }
     }

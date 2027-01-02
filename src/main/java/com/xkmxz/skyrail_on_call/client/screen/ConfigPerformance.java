@@ -20,7 +20,7 @@ final class ConfigPerformance {
         BUDGET("budget", Performance.DISPATCH_MS, Performance.SAMPLES, Performance.SIGNAL_SEARCH,
             Performance.REVIEW, Performance.SEARCH_LIMIT),
         TIMING("timing", Performance.APPROACH_SECONDS, Performance.LOAD_SECONDS,
-            Performance.CANDIDATE_SECONDS, Performance.PREP_SECONDS);
+            Performance.CANDIDATE_SECONDS, Performance.PREP_SECONDS, Performance.REROUTE_TICKS);
 
         final String key;
         final Performance[] options;

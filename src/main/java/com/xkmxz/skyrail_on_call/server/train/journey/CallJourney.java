@@ -120,7 +120,7 @@ public final class CallJourney {
                         failApproach(server, train, journey, now);
                         break;
                     }
-                    double remaining = journey.graphApproach() ? distanceAlongTrack(stop, train, journey)
+                    double remaining = journey.graphApproach() ? distanceAlongTrack(stop, train, journey, ApproachRoute.of(train))
                         : legacyPlatform ? 0 : distanceToStop(train, journey);
                     if (!Double.isFinite(remaining)) {
                         failApproach(server, train, journey, now);
@@ -219,7 +219,7 @@ public final class CallJourney {
         }
     }
 
-    private static double distanceAlongTrack(TrainPlacement.TrackAnchor stop, Train train, JourneyState journey) {
+    public static double distanceAlongTrack(TrainPlacement.TrackAnchor stop, Train train, JourneyState journey, ApproachRoute route) {
         if (stop == null || stop.graph() != train.graph || stop.forward() != journey.axis()
             || !stop.allows(journey.arrivalSide())
             || !java.util.Objects.equals(journey.platform(), stop.platform() == null ? null : stop.platform().id)) {
@@ -227,7 +227,7 @@ public final class CallJourney {
         }
         int direction = journey.direction();
         if (stop.platform() != null && direction != 1) return Double.POSITIVE_INFINITY;
-        return approachDistance(stop, front(train, direction), direction, journey.arrivalSide(), ApproachRoute.of(train));
+        return approachDistance(stop, front(train, direction), direction, journey.arrivalSide(), route);
     }
 
     public static boolean canApproachPlatform(TrainPlacement.TrackAnchor stop, TravellingPoint head, int side, ApproachRoute route) {
@@ -578,6 +578,17 @@ public final class CallJourney {
 
     private static TravellingPoint copy(TravellingPoint point) {
         return new TravellingPoint(point.node1, point.node2, point.edge, point.position, point.upsideDown);
+    }
+
+    public static boolean clearReroute(Train train, double distance, ApproachRoute route) {
+        var probe = copy(front(train, 1));
+        var scan = SignalControl.Scan.candidate(train, route);
+        for (double clear = 0; clear < distance; clear += SCOUT_STEP) {
+            double step = Math.min(SCOUT_STEP, distance - clear);
+            if (advance(train.graph, probe, step, train, null, true, scan, clear, route) != StopReason.NONE) return false;
+        }
+        scan.confirmDestination();
+        return scan.passage() == SignalControl.Passage.CLEAR;
     }
 
     public static SignalControl.Passage checkApproach(TrackGraph graph, TravellingPoint rear, double distance, ApproachRoute route,

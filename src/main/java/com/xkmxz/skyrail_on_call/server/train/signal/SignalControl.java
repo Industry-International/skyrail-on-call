@@ -251,6 +251,15 @@ public final class SignalControl {
         return 0;
     }
 
+    public static boolean canReroute(Train train) {
+        if (train.speed != 0 || train.navigation.destination != null || !train.reservedSignalBlocks.isEmpty()
+            || NavigationTrips.heldForPassing(train)) return false;
+        var scan = components().signals.get(train);
+        if (scan != null && (scan.entered != null || !scan.groups.isEmpty() || scan.search != null
+            || scan.uncertainEntry || scan.invalidated)) return false;
+        return stoppedAtSignal(train) || RailTraffic.waiting(train);
+    }
+
     public static void release(Train train) {
         components().signals.detach(train);
         TrainRuntime.changed(train, TrainChange.SIGNAL);
@@ -346,6 +355,15 @@ public final class SignalControl {
         }
 
         public Scan(Train train, TrackGraph graph, int direction, boolean cruise, ApproachRoute approach) {
+            this(train, graph, direction, cruise, approach, false);
+        }
+
+        // 候选扫描需要排除列车自身，但不能消费当前扫描的入口搜索或发布区间预留。
+        public static Scan candidate(Train train, ApproachRoute route) {
+            return new Scan(train, train.graph, 1, false, route, true);
+        }
+
+        private Scan(Train train, TrackGraph graph, int direction, boolean cruise, ApproachRoute approach, boolean preview) {
             this.approach = approach;
             this.train = train;
             this.graph = graph;
@@ -354,7 +372,8 @@ public final class SignalControl {
             revision = ((TrackRevision) graph).skyrail$revision();
             graphChecksum = graph.getChecksum();
             this.direction = direction;
-            reserve = train != null && Signal.RESERVE.enabled();
+            reserve = !preview && train != null && Signal.RESERVE.enabled();
+            if (preview) return;
             var previous = components().signals.get(train);
             boolean recover = reserve && chain && (previous == null || previous.groups.isEmpty());
             if (this.cruise || recover) recoverEntry(sameRoute(previous) ? previous : null);
@@ -432,6 +451,57 @@ public final class SignalControl {
                 queue.add(front);
                 visited.add(front);
             }
+
+            void enqueueIncoming(TrackGraph graph, TrackEdge edge) {
+                for (var node : graph.getConnectionsFrom(edge.node1).keySet()) {
+                    if (node == edge.node2) continue;
+                    var incoming = graph.getConnectionsFrom(node).get(edge.node1);
+                    if (incoming != null && incoming.canTravelTo(edge) && visited.add(incoming)) {
+                        queue.addLast(incoming);
+                    }
+                }
+            }
+        }
+
+        public enum Lock { PENDING, LOCKED, CLEAR }
+
+        // 生成时 Create 可能只记录车头所在区间，缺少入口 ID。沿合法来向找最近边界，
+        // 任一来向可能已经越过链式入口时都保持原进路。
+        public Lock rerouteLock(TravellingPoint front) {
+            var current = front.edge.getEdgeData().getGroupAtPosition(graph, front.position);
+            if (graph.id.equals(current)) return Lock.CLEAR;
+            var group = Create.RAILWAYS.signalEdgeGroups.get(current);
+            if (group == null || group.isOccupiedUnless(train)) return Lock.LOCKED;
+            if (group.fallbackGroup) return Lock.CLEAR;
+            var id = train.occupiedSignalBlocks.get(current);
+            if (id != null) {
+                var entry = graph.getPoint(EdgePointType.SIGNAL, id);
+                if (entry == null) return Lock.LOCKED;
+                boolean primary = current.equals(entry.groups.get(true));
+                if (!current.equals(entry.groups.get(primary)) || current.equals(entry.groups.get(!primary))
+                    || entry.types.get(primary) == SignalType.CROSS_SIGNAL)
+                    return Lock.LOCKED;
+                return Lock.CLEAR;
+            }
+            if (search == null) search = new EntrySearch(front.edge, front.position, group);
+            if (search.group != group) return Lock.LOCKED;
+            while (!search.queue.isEmpty()) {
+                if (search.visited.size() > Performance.SEARCH_LIMIT.get()) return Lock.LOCKED;
+                if (!components().signals.takeEdge(train)) return Lock.PENDING;
+                var edge = search.queue.removeFirst();
+                if (edge.isInterDimensional()) return Lock.LOCKED;
+                boolean boundary = false;
+                for (var point : edge.getEdgeData().getPoints().reversed()) {
+                    if (!(point instanceof SignalBoundary signal)
+                        || edge == front.edge && point.getLocationOn(edge) > front.position) continue;
+                    if (!current.equals(signal.getGroup(edge.node2))
+                        || signal.types.get(signal.isPrimary(edge.node2)) == SignalType.CROSS_SIGNAL) return Lock.LOCKED;
+                    boundary = true;
+                    break;
+                }
+                if (!boundary) search.enqueueIncoming(graph, edge);
+            }
+            return Lock.CLEAR;
         }
 
         private Reservation findEntry(EntrySearch work, UUID id) {
@@ -480,13 +550,7 @@ public final class SignalControl {
                     break;
                 }
                 if (boundary) continue;
-                for (var node : graph.getConnectionsFrom(edge.node1).keySet()) {
-                    if (node == edge.node2) continue;
-                    var incoming = graph.getConnectionsFrom(node).get(edge.node1);
-                    if (incoming != null && incoming.canTravelTo(edge) && work.visited.add(incoming)) {
-                        work.queue.addLast(incoming);
-                    }
-                }
+                work.enqueueIncoming(graph, edge);
             }
             if (work.result == null || !valid(work.result)
                 || work.result.signal.blockEntities.get(work.result.side).isEmpty()) uncertainEntry = true;
