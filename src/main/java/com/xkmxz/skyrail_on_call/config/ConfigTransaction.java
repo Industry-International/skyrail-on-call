@@ -156,7 +156,7 @@ final class ConfigTransaction {
             var path = new java.util.ArrayList<>(prefix);
             path.add(entry.getKey());
             if (entry.getValue() instanceof UnmodifiableCommentedConfig table) {
-                if (table.size() == 0) throw new IllegalArgumentException("Empty configuration table");
+                if (table.isEmpty()) throw new IllegalArgumentException("Empty configuration table");
                 flatten(table, path, values);
             } else {
                 values.put(String.join(".", path), entry.getValue());

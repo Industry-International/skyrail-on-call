@@ -50,7 +50,7 @@ public final class ConfigHistory {
     }
 
     public static <T> CompletableFuture<T> submit(UUID expected, Supplier<T> work) {
-        var task = new Task<>(expected, work, new CompletableFuture<T>());
+        var task = new Task<>(expected, work, new CompletableFuture<>());
         synchronized (QUEUE_LOCK) {
             try {
                 requireSession(expected);
@@ -258,7 +258,7 @@ public final class ConfigHistory {
                 return null;
             });
         } catch (Config.Conflict closing) {
-            return;
+            // The configuration session has closed.
         } catch (IOException | RuntimeException error) {
             LogUtils.getLogger().error("Configuration {} backup={}", reason, transaction.backup, error);
         }
@@ -282,7 +282,7 @@ public final class ConfigHistory {
                 return null;
             });
         } catch (Config.Conflict closing) {
-            return;
+            // The configuration session has closed.
         } catch (IOException | RuntimeException error) {
             LogUtils.getLogger().error("Could not record configuration result {} for {}", reason, actor, error);
         }
