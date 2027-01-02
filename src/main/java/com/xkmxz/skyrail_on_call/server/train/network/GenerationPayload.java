@@ -219,9 +219,11 @@ public final class GenerationPayload {
     private static void handle(Submission request, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player) || request.token() == 0) return;
         var actor = ConfigHistory.Actor.player(player, "REMOTE_GUI", "generation");
+        var session = ConfigHistory.session();
         boolean writing = request instanceof Conditional update && update.saving();
         if (!player.hasPermissions(2) || !Config.remoteAdministration()) {
-            if (writing && !TrainRuntime.session(player).throttleConfig(true)) ConfigHistory.rejected(actor, "DENIED");
+            if (writing && !TrainRuntime.session(player).throttleConfig(true))
+                ConfigHistory.rejected(session, actor, "DENIED");
             NetworkGateway.reply(context, new State(request.token(), Result.DENIED));
             return;
         }
@@ -238,6 +240,7 @@ public final class GenerationPayload {
             response = CompletableFuture.failedFuture(failure);
         }
         response.whenCompleteAsync((packet, failure) -> {
+            if (!ConfigHistory.active(session)) return;
             if (failure != null) {
                 var result = ConfigPayload.failureResult(failure);
                 packet = new State(request.token(), switch (result) {
@@ -247,7 +250,7 @@ public final class GenerationPayload {
                 });
             }
             if (writing && !(packet instanceof Saved))
-                ConfigHistory.rejected(actor, packet instanceof State state ? state.result().name() : "CONFLICT");
+                ConfigHistory.rejected(session, actor, packet instanceof State state ? state.result().name() : "CONFLICT");
             if (server.getPlayerList().getPlayer(player.getUUID()) == player) NetworkGateway.reply(context, packet);
         }, server);
     }

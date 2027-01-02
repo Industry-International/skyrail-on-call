@@ -142,10 +142,59 @@ public final class ServerConfig {
             ? ConfigHistory.Actor.player(player, "COMMAND", "history")
             : new ConfigHistory.Actor(source.getTextName(), null, 4, "COMMAND", "history");
         var request = new Request(1, "history", revision, Map.of("restore", id));
+        UUID session = ConfigHistory.session();
         return processHistory(source, request, actor).thenApply(state -> {
-            if (state.result() != Result.SAVED) ConfigHistory.rejected(actor, state.result().name());
+            if (state.result() != Result.SAVED) ConfigHistory.rejected(session, actor, state.result().name());
             return state.result();
         });
+    }
+
+    public static CompletableFuture<Result> importStaged(CommandSourceStack source) {
+        if (!source.hasPermission(4) || source.isPlayer() && !Config.remoteAdministration())
+            return completedFuture(Result.DENIED);
+        var actor = source.getEntity() instanceof ServerPlayer player
+            ? ConfigHistory.Actor.player(player, "COMMAND:IMPORT", "all")
+            : new ConfigHistory.Actor(source.getTextName(), null, 4, "COMMAND:IMPORT", "all");
+        var version = Config.version("all");
+        return Config.importStaged(version, actor, ServerConfig::importChanges, permission(source, 4))
+            .handle((saved, failure) -> {
+                if (failure == null) return Result.SAVED;
+                Result result = ConfigPayload.failureResult(failure);
+                ConfigHistory.rejected(version.session(), actor, result.name());
+                return result;
+            });
+    }
+
+    private static java.util.List<Config.Change> importChanges(Map<String, Object> staged) {
+        var fields = new TreeMap<String, ConfigValue<?>>();
+        for (var field : Config.importFields()) fields.put(String.join(".", field.getPath()), field);
+        var updates = new ArrayList<Config.Change>();
+        var draft = new TreeMap<>(ConfigHistory.capture().values());
+        for (var entry : staged.entrySet()) {
+            String key = entry.getKey();
+            var field = fields.get(key);
+            if (field == null) throw new IllegalArgumentException("Unknown import field: " + key);
+            Object value = entry.getValue();
+            if (key.equals("temporaryTrain.packWeights") || key.equals("temporaryTrain.enabledGroups")) {
+                if (!(value instanceof java.util.List<?> list)) throw new IllegalArgumentException(key);
+                var ids = new java.util.HashSet<String>();
+                for (Object row : list) {
+                    boolean valid = key.endsWith(".packWeights") ? TrainGeneration.validPack(row) : TrainGeneration.validGroup(row);
+                    if (!valid) throw new IllegalArgumentException(key);
+                    String choice = (String) row;
+                    if (!ids.add(choice.substring(0, choice.indexOf('=')))) throw new IllegalArgumentException(key);
+                }
+                if (!list.equals(Config.configured(field))) updates.add(new Config.Change(field, java.util.List.copyOf(list)));
+                continue;
+            }
+            Object sample = field.getDefault();
+            if (!(sample.getClass().isInstance(value) || sample instanceof Enum<?> && value instanceof String
+                || sample instanceof Double && value instanceof Number)) throw new IllegalArgumentException(key);
+            draft.put(key, stage(field, value.toString(), updates));
+        }
+        for (String module : MODULES.keySet())
+            if (violatesConstraints(module, draft)) throw new IllegalArgumentException(module);
+        return updates;
     }
 
     public static BooleanSupplier permission(CommandSourceStack source, int level) {
@@ -175,7 +224,7 @@ public final class ServerConfig {
                                                           Request request, ConfigHistory.Actor actor) {
         var version = Config.version("all");
         if (request.changes().isEmpty()) {
-            return ConfigHistory.submit(() -> {
+            return ConfigHistory.submit(version.session(), () -> {
                 var entries = request.module().equals("audit") ? ConfigHistory.audit() : ConfigHistory.list();
                 return new State(request.token(), request.module(), Result.READY, version.revision(), entries);
             });
@@ -185,7 +234,7 @@ public final class ServerConfig {
         if (!version.revision().equals(request.revision()))
             return completedFuture(ConfigPayload.error(request, Result.CONFLICT));
         String id = request.changes().get("restore");
-        return ConfigHistory.submit(() -> ConfigHistory.load(id)).handleAsync((backup, error) -> {
+        return ConfigHistory.submit(version.session(), () -> ConfigHistory.load(id)).handleAsync((backup, error) -> {
             if (error instanceof IllegalArgumentException || error instanceof com.google.gson.JsonParseException)
                 return completedFuture(ConfigPayload.error(request, Result.INVALID));
             if (error != null) return CompletableFuture.<State>failedFuture(error);

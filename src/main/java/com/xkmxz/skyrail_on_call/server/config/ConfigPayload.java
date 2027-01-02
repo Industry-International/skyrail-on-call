@@ -117,6 +117,7 @@ public final class ConfigPayload {
         boolean writing = !request.changes.isEmpty();
         boolean limited = TrainRuntime.session(player).throttleConfig(writing);
         var actor = ConfigHistory.Actor.player(player, "REMOTE_GUI", request.module);
+        var session = ConfigHistory.session();
         var server = player.server;
         CompletableFuture<State> response;
         try {
@@ -134,9 +135,10 @@ public final class ConfigPayload {
             response = CompletableFuture.failedFuture(failure);
         }
         response.whenCompleteAsync((state, failure) -> {
+            if (!ConfigHistory.active(session)) return;
             State reply = failure == null ? state : error(request, failureResult(failure));
             if (writing && !limited && reply.result != Result.SAVED && reply.result != Result.BUSY)
-                ConfigHistory.rejected(actor, reply.result.name());
+                ConfigHistory.rejected(session, actor, reply.result.name());
             if (server.getPlayerList().getPlayer(player.getUUID()) != player) return;
             if (request.changes.isEmpty() && (request.module.equals("history") || request.module.equals("audit"))
                 && (!player.hasPermissions(4) || !Config.remoteAdministration())) reply = error(request, Result.DENIED);
@@ -148,6 +150,7 @@ public final class ConfigPayload {
         while (error instanceof CompletionException && error.getCause() != null) error = error.getCause();
         if (error instanceof Config.Conflict) return Result.CONFLICT;
         if (error instanceof Config.PermissionDenied) return Result.DENIED;
+        if (error instanceof IllegalArgumentException) return Result.INVALID;
         if (error instanceof RejectedExecutionException) return Result.BUSY;
         LogUtils.getLogger().warn("Configuration request failed", error);
         return error instanceof Config.RollbackFailure ? Result.ROLLBACK_FAILED : Result.FAILED;

@@ -50,6 +50,7 @@ public final class Config {
     }
 
     private record TickValues(Thread owner, Values values) {}
+    private static final Map<ModConfigSpec.ConfigValue<?>, Object> DEFAULTS;
     private static volatile Values accepted;
     private static volatile TickValues published;
     private static volatile ModConfig fileConfig;
@@ -66,9 +67,12 @@ public final class Config {
         return new Version(version.scope(), accepted.revision(version.scope(), version.session()), version.session());
     }
 
-    static boolean current(Version version) {
-        return ConfigHistory.session().equals(version.session())
-            && accepted.revision(version.scope(), version.session()).equals(version.revision());
+    static boolean isStale(Version version) {
+        return !ConfigHistory.active(version.session()) || revisionChanged(version);
+    }
+
+    static boolean revisionChanged(Version version) {
+        return !accepted.revision(version.scope(), version.session()).equals(version.revision());
     }
 
     public static void loaded(ModConfigEvent.Loading event) {
@@ -76,27 +80,38 @@ public final class Config {
     }
 
     public static void reloaded(ModConfigEvent.Reloading event) {
-        readLoaded(event);
+        if (event.getConfig() != fileConfig) return;
+        var previous = accepted;
+        if (recoveryRequired && previous != null && previous.fields.equals(loadedFields()))
+            recoveryRequired = false;
     }
 
     private static void readLoaded(ModConfigEvent event) {
         if (event.getConfig().getSpec() != SPEC) return;
         fileConfig = event.getConfig();
         var previous = accepted;
-        // Loader holds the same file lock used by the transaction.
-        var fields = new HashMap<ModConfigSpec.ConfigValue<?>, Object>();
-        for (var field : remoteFields()) fields.put(field, field.get());
-        fields.put(PACK_WEIGHTS, List.copyOf(PACK_WEIGHTS.get()));
-        fields.put(ENABLED_GROUPS, List.copyOf(ENABLED_GROUPS.get()));
-        fields.put(REMOTE_ADMIN, REMOTE_ADMIN.get());
+        var fields = loadedFields();
         if (recoveryRequired) {
             if (previous.fields.equals(fields)) recoveryRequired = false;
             return;
         }
         if (previous == null || !previous.fields.equals(fields)) {
             long next = previous == null ? 0 : previous.version + 1;
-            accepted = new Values(next, next, Map.of(), Map.copyOf(fields));
+            accept(new Values(next, next, Map.of(), fields));
         }
+    }
+
+    private static Map<ModConfigSpec.ConfigValue<?>, Object> loadedFields() {
+        var fields = new HashMap<ModConfigSpec.ConfigValue<?>, Object>();
+        for (var field : DEFAULTS.keySet()) {
+            Object value = field.get();
+            fields.put(field, value instanceof List<?> list ? List.copyOf(list) : value);
+        }
+        return Map.copyOf(fields);
+    }
+
+    static boolean loadedValuesChanged() {
+        return !accepted.fields.equals(loadedFields());
     }
 
     static ModConfig fileConfig() {
@@ -132,17 +147,25 @@ public final class Config {
             String scope = field == PACK_WEIGHTS || field == ENABLED_GROUPS ? "generation" : remoteModule(field);
             modules.put(scope, next);
         }
-        return new Values(next, previous.reload, Map.copyOf(modules), Map.copyOf(fields));
+        var prepared = new Values(next, previous.reload, Map.copyOf(modules), Map.copyOf(fields));
+        requireComplete(prepared);
+        return prepared;
     }
 
     static void accept(Values values) {
         accepted = values;
     }
 
+    private static void requireComplete(Values values) {
+        if (!values.fields.keySet().equals(DEFAULTS.keySet()))
+            throw new IllegalStateException("Incomplete common configuration snapshot");
+    }
+
     public static boolean publishTick() {
         var values = accepted;
         var previous = published;
-        if (values == null || previous != null && previous.owner == Thread.currentThread() && previous.values == values)
+        if (values == null || !values.fields.keySet().equals(DEFAULTS.keySet())
+            || previous != null && previous.owner == Thread.currentThread() && previous.values == values)
             return false;
         published = new TickValues(Thread.currentThread(), values);
         return true;
@@ -159,8 +182,8 @@ public final class Config {
     private static <T> T read(ModConfigSpec.ConfigValue<T> field, Values values) {
         // Each entry was read from, or written through, this same ConfigValue.
         @SuppressWarnings("unchecked")
-        T value = values == null ? null : (T) values.fields.get(field);
-        return value == null ? field.get() : value;
+        T value = (T) (values == null ? DEFAULTS : values.fields).get(field);
+        return java.util.Objects.requireNonNull(value, () -> "Unregistered common config field: " + field.getPath());
     }
 
     public static <T> T runtime(ModConfigSpec.ConfigValue<T> field) {
@@ -466,6 +489,12 @@ public final class Config {
         REMOTE_ADMIN = builder.comment("允许管理员远程管理本模组配置（含生成权重）。仅能在本地修改。")
             .define("allowRemoteAdministration", true);
         SPEC = builder.build();
+        var initial = new HashMap<ModConfigSpec.ConfigValue<?>, Object>();
+        for (var field : remoteFields()) initial.put(field, field.getDefault());
+        initial.put(PACK_WEIGHTS, List.copyOf(PACK_WEIGHTS.getDefault()));
+        initial.put(ENABLED_GROUPS, List.copyOf(ENABLED_GROUPS.getDefault()));
+        initial.put(REMOTE_ADMIN, REMOTE_ADMIN.getDefault());
+        DEFAULTS = Map.copyOf(initial);
     }
 
     public static boolean remoteAdministration() {
@@ -562,6 +591,13 @@ public final class Config {
             change(ENABLED_GROUPS, TrainGeneration.encode(generation.groups())));
     }
 
+    public static List<ModConfigSpec.ConfigValue<?>> importFields() {
+        var fields = new java.util.ArrayList<>(remoteFields());
+        fields.add(PACK_WEIGHTS);
+        fields.add(ENABLED_GROUPS);
+        return List.copyOf(fields);
+    }
+
     public record Change(ModConfigSpec.ConfigValue<?> field, Object value) {}
 
     public static <T> Change change(ModConfigSpec.ConfigValue<T> field, T next) {
@@ -593,7 +629,17 @@ public final class Config {
     public static CompletableFuture<Version> commit(List<Change> changes, ConfigHistory.Actor actor,
                                                   Version version, BooleanSupplier allowed) {
         var updates = List.copyOf(changes);
-        return ConfigHistory.submit(() -> ConfigTransaction.commit(updates, actor, version, allowed));
+        return ConfigHistory.submit(version.session(), () -> ConfigTransaction.commit(updates, actor, version, allowed));
+    }
+
+    public static CompletableFuture<Version> importStaged(Version version, ConfigHistory.Actor actor,
+            java.util.function.Function<Map<String, Object>, List<Change>> validate, BooleanSupplier allowed) {
+        return ConfigHistory.submit(version.session(), () -> {
+            if (!allowed.getAsBoolean()) throw new PermissionDenied();
+            if (isStale(version)) throw new Conflict();
+            var changes = validate.apply(ConfigTransaction.readStaged());
+            return ConfigTransaction.commit(List.copyOf(changes), actor, version, allowed);
+        });
     }
 
     public static double maxCruiseSpeed() {

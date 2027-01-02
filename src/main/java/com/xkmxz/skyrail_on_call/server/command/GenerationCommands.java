@@ -120,6 +120,7 @@ final class GenerationCommands {
             Config.commit(Config.generationChanges(updated), actor, version,
                 ServerConfig.permission(source, 2))
                 .whenCompleteAsync((saved, failure) -> {
+                    if (!ConfigHistory.active(version.session())) return;
                     if (failure != null) {
                         String status = switch (ConfigPayload.failureResult(failure)) {
                             case CONFLICT -> "remote_conflict";

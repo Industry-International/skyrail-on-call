@@ -24,6 +24,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.fml.loading.FMLPaths;
@@ -31,7 +32,11 @@ import net.neoforged.fml.loading.FMLPaths;
 /** 与 common.toml 同一作用域。文件名和目录只在本地生成。 */
 public final class ConfigHistory {
     private static final Gson JSON = new Gson();
-    private static volatile UUID session = UUID.randomUUID();
+    private record Session(UUID id, boolean open) {}
+
+    private static final Object QUEUE_LOCK = new Object();
+    private static final ReentrantLock FINAL_WRITE = new ReentrantLock();
+    private static volatile Session session = new Session(UUID.randomUUID(), true);
 
     private static final ThreadPoolExecutor IO = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(8), task -> {
@@ -44,28 +49,83 @@ public final class ConfigHistory {
         IO.allowCoreThreadTimeOut(true);
     }
 
-    public static <T> CompletableFuture<T> submit(Supplier<T> work) {
-        var result = new CompletableFuture<T>();
-        try {
-            IO.execute(() -> {
-                try {
-                    result.complete(work.get());
-                } catch (Throwable error) {
-                    result.completeExceptionally(error);
-                }
-            });
-        } catch (RejectedExecutionException busy) {
-            result.completeExceptionally(busy);
+    public static <T> CompletableFuture<T> submit(UUID expected, Supplier<T> work) {
+        var task = new Task<>(expected, work, new CompletableFuture<T>());
+        synchronized (QUEUE_LOCK) {
+            try {
+                requireSession(expected);
+                IO.execute(task);
+            } catch (RejectedExecutionException | Config.Conflict failure) {
+                task.result.completeExceptionally(failure);
+            }
         }
-        return result;
+        return task.result;
     }
 
-    static UUID session() {
-        return session;
+    private record Task<T>(UUID session, Supplier<T> work, CompletableFuture<T> result) implements Runnable {
+        @Override
+        public void run() {
+            try {
+                requireSession(session);
+                result.complete(work.get());
+            } catch (Throwable error) {
+                result.completeExceptionally(error);
+            }
+        }
+    }
+
+    public static UUID session() {
+        return session.id;
+    }
+
+    public static boolean active(UUID expected) {
+        var current = session;
+        return current.open && current.id.equals(expected);
+    }
+
+    private static void requireSession(UUID expected) {
+        if (!active(expected)) throw new Config.Conflict();
     }
 
     public static void beginSession() {
-        session = UUID.randomUUID();
+        switchSession(true);
+    }
+
+    public static void endSession() {
+        switchSession(false);
+    }
+
+    private static void switchSession(boolean open) {
+        var cancelled = new ArrayList<Runnable>();
+        synchronized (QUEUE_LOCK) {
+            session = new Session(session.id, false);
+            IO.getQueue().drainTo(cancelled);
+        }
+        FINAL_WRITE.lock();
+        try {
+            synchronized (QUEUE_LOCK) {
+                session = new Session(UUID.randomUUID(), open);
+            }
+        } finally {
+            FINAL_WRITE.unlock();
+        }
+        for (var entry : cancelled) ((Task<?>) entry).result.completeExceptionally(new Config.Conflict());
+    }
+
+    @FunctionalInterface
+    interface FileWrite<T> {
+        T run() throws IOException;
+    }
+
+    // Call only after preparation and any permission check that needs the server thread.
+    static <T> T finalWrite(UUID expected, FileWrite<T> operation) throws IOException {
+        FINAL_WRITE.lock();
+        try {
+            requireSession(expected);
+            return operation.run();
+        } finally {
+            FINAL_WRITE.unlock();
+        }
     }
 
     private static final int LIMIT = 30;
@@ -122,7 +182,7 @@ public final class ConfigHistory {
         return name.substring(0, name.length() - 5);
     }
 
-    static Transaction prepare(Actor actor) {
+    static Transaction prepare(Actor actor, UUID session) {
         Snapshot before = capture();
         Instant now = Instant.now();
         byte[] bytes = JSON.toJson(new Backup(1, now.toString(), actor, before))
@@ -134,11 +194,14 @@ public final class ConfigHistory {
             Path temp = Files.createTempFile(directory, "config-", ".tmp");
             try {
                 Files.write(temp, bytes);
-                Files.move(temp, directory.resolve(id + ".json"), StandardCopyOption.ATOMIC_MOVE);
+                finalWrite(session, () -> {
+                    Files.move(temp, directory.resolve(id + ".json"), StandardCopyOption.ATOMIC_MOVE);
+                    append(new Event(now.toString(), actor, "PREPARED", id, before.revision(), null, Map.of()));
+                    return null;
+                });
             } finally {
                 Files.deleteIfExists(temp);
             }
-            append(new Event(now.toString(), actor, "PREPARED", id, before.revision(), null, Map.of()));
             return new Transaction(actor, id, before);
         } catch (IOException error) {
             throw new UncheckedIOException(error);
@@ -170,37 +233,56 @@ public final class ConfigHistory {
         } catch (IOException | RuntimeException error) {
             LogUtils.getLogger().error("Could not record completed configuration save backup={}", transaction.backup, error);
         }
+    }
+
+    static void prune(UUID session) {
         try {
             var files = backups();
-            for (int i = LIMIT; i < files.size(); i++) Files.deleteIfExists(files.get(i));
+            for (int i = LIMIT; i < files.size(); i++) {
+                Path file = files.get(i);
+                finalWrite(session, () -> Files.deleteIfExists(file));
+            }
+        } catch (Config.Conflict closing) {
+            // Leave retention work to a later save.
         } catch (IOException | RuntimeException error) {
             LogUtils.getLogger().warn("Could not prune configuration backups", error);
         }
     }
 
-    static void failed(Transaction transaction, boolean restored) {
+    static void failed(UUID session, Transaction transaction, boolean restored) {
         String reason = restored ? "FAILED_RESTORED" : "ROLLBACK_FAILED";
         try {
-            append(new Event(Instant.now().toString(), transaction.actor, reason, transaction.backup,
-                transaction.before.revision(), restored ? transaction.before.revision() : null, Map.of()));
+            finalWrite(session, () -> {
+                append(new Event(Instant.now().toString(), transaction.actor, reason, transaction.backup,
+                    transaction.before.revision(), restored ? transaction.before.revision() : null, Map.of()));
+                return null;
+            });
+        } catch (Config.Conflict closing) {
+            return;
         } catch (IOException | RuntimeException error) {
             LogUtils.getLogger().error("Configuration {} backup={}", reason, transaction.backup, error);
         }
     }
 
-    public static void rejected(Actor actor, String reason) {
-        submit(() -> {
-            recordRejected(actor, reason);
+    public static void rejected(UUID session, Actor actor, String reason) {
+        submit(session, () -> {
+            recordRejected(session, actor, reason);
             return null;
         }).exceptionally(error -> {
-            LogUtils.getLogger().warn("Could not queue configuration audit result {} for {}", reason, actor);
+            if (!(error instanceof Config.Conflict))
+                LogUtils.getLogger().warn("Could not queue configuration audit result {} for {}", reason, actor);
             return null;
         });
     }
 
-    static void recordRejected(Actor actor, String reason) {
+    static void recordRejected(UUID session, Actor actor, String reason) {
         try {
-            append(new Event(Instant.now().toString(), actor, reason, null, null, null, Map.of()));
+            finalWrite(session, () -> {
+                append(new Event(Instant.now().toString(), actor, reason, null, null, null, Map.of()));
+                return null;
+            });
+        } catch (Config.Conflict closing) {
+            return;
         } catch (IOException | RuntimeException error) {
             LogUtils.getLogger().error("Could not record configuration result {} for {}", reason, actor, error);
         }

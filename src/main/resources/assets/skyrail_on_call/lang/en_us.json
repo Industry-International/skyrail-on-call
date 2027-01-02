@@ -1,4 +1,7 @@
 {
+  "skyrail_on_call.config_screen.import.saved": "Staged settings imported. Refresh any open settings screens.",
+  "skyrail_on_call.config_screen.import.invalid": "Invalid staged settings. Check the fields, types, and values in common-import.toml.",
+  "skyrail_on_call.config_screen.import.failed": "Import failed. Check that common-import.toml exists and review the server log.",
   "skyrail_on_call.config_screen.history.title": "Config history",
   "skyrail_on_call.config_screen.history.audit": "Audit",
   "skyrail_on_call.config_screen.history.source": "Server · OP 4",

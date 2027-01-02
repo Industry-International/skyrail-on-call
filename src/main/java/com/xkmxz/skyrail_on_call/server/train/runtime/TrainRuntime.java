@@ -235,7 +235,7 @@ public final class TrainRuntime {
     private void shutdown() {
         if (phase == TrainPhase.STOPPING) return;
         phase = TrainPhase.STOPPING;
-        com.xkmxz.skyrail_on_call.config.ConfigHistory.beginSession();
+        com.xkmxz.skyrail_on_call.config.ConfigHistory.endSession();
         try {
             events.close();
         } finally {
@@ -253,6 +253,7 @@ public final class TrainRuntime {
             current.shutdown();
         } finally {
             current = new TrainRuntime(null);
+            com.xkmxz.skyrail_on_call.config.ConfigHistory.beginSession();
         }
     }
 

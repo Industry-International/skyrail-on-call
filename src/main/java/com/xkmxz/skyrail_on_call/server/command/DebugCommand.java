@@ -30,6 +30,8 @@ final class DebugCommand {
             .executes(context -> export(context.getSource(), "audit")));
         server.then(Commands.literal("history").requires(DebugCommand::admin)
             .executes(context -> export(context.getSource(), "history")));
+        server.then(Commands.literal("import-config").requires(DebugCommand::admin)
+            .executes(context -> finishConfig(context.getSource(), ServerConfig.importStaged(context.getSource()), "import")));
         server.then(Commands.literal("rollback").requires(DebugCommand::admin)
             .then(Commands.argument("backup", StringArgumentType.word())
                 .then(Commands.argument("revision", UuidArgument.uuid())
@@ -45,19 +47,25 @@ final class DebugCommand {
 
     private static int rollback(CommandSourceStack source, String backup, java.util.UUID version) {
         if (!admin(source)) return 0;
-        ServerConfig.restore(source, backup, version).whenCompleteAsync((result, error) -> {
+        return finishConfig(source, ServerConfig.restore(source, backup, version), "history");
+    }
+
+    private static int finishConfig(CommandSourceStack source, CompletableFuture<Result> operation, String section) {
+        var session = ConfigHistory.session();
+        operation.whenCompleteAsync((result, error) -> {
+            if (!ConfigHistory.active(session)) return;
             Result outcome = error == null ? result : ConfigPayload.failureResult(error);
             if (outcome == Result.SAVED) {
-                source.sendSuccess(() -> Component.translatable("skyrail_on_call.config_screen.history.saved"), true);
+                source.sendSuccess(() -> Component.translatable("skyrail_on_call.config_screen." + section + ".saved"), true);
                 return;
             }
             source.sendFailure(Component.translatable("skyrail_on_call.config_screen." + switch (outcome) {
                 case CONFLICT -> "remote_conflict";
                 case DENIED -> "history.denied";
                 case BUSY -> "admin.busy";
-                case FAILED -> "history.failed";
+                case FAILED -> section + ".failed";
                 case ROLLBACK_FAILED -> "admin.rollback";
-                default -> "history.invalid";
+                default -> section + ".invalid";
             }));
         }, source.getServer());
         return 1;
@@ -71,13 +79,16 @@ final class DebugCommand {
         var server = source.getServer();
         try {
             boolean history = module.equals("history") || module.equals("audit");
+            var session = ConfigHistory.session();
             String report = DebugReport.capture(server, module);
             var writing = history
-                ? ConfigHistory.submit(() -> DebugFiles.save("server", module, report + ConfigHistory.debugText(module)))
+                ? ConfigHistory.submit(session, () -> DebugFiles.save("server", module,
+                    report + ConfigHistory.debugText(module), session))
                 : CompletableFuture.supplyAsync(() -> DebugFiles.save("server", module, report), Util.ioPool());
             writing.whenComplete((file, error) -> {
                 WRITING.set(false);
                 server.execute(() -> {
+                    if (history && !ConfigHistory.active(session)) return;
                     if (error != null) {
                         failed(source, error.getCause() == null ? error : error.getCause());
                     } else {
