@@ -82,9 +82,7 @@ final class TrainPreparation {
             if (result == null) {
                 requests.addLast(request);
             } else {
-                if (request.train != null) TrainRuntime.syncQueue().broadcasts().finishPreparation(request.train);
-                request.releaseLookup();
-                request.copies.forEach(copy -> copy.cancel(false));
+                request.release();
                 request.complete.accept(result);
             }
             long excess = System.nanoTime() - deadline;
@@ -93,6 +91,20 @@ final class TrainPreparation {
                 maxOverrun = Math.max(maxOverrun, excess);
             }
         }
+    }
+
+    void unload(ServerLevel level) {
+        cache.invalidateIf(key -> key.level == level);
+        var cancelled = new ArrayList<Request>();
+        var iterator = requests.iterator();
+        while (iterator.hasNext()) {
+            var request = iterator.next();
+            if (request.level != level) continue;
+            iterator.remove();
+            request.release();
+            cancelled.add(request);
+        }
+        for (var request : cancelled) request.complete.accept(failure("spawn_cancelled"));
     }
 
     void close() {
@@ -265,6 +277,12 @@ final class TrainPreparation {
         }
 
         private Lookup lookup;
+
+        private void release() {
+            releaseLookup();
+            copies.forEach(copy -> copy.cancel(false));
+            if (train != null) TrainRuntime.syncQueue().broadcasts().finishPreparation(train);
+        }
 
         private void releaseLookup() {
             if (lookup == null) return;

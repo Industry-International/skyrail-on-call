@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.config.CacheDirectories;
+import com.xkmxz.skyrail_on_call.server.train.cache.CacheSession;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -9,11 +10,9 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import com.xkmxz.skyrail_on_call.server.train.cache.CacheSession;
 import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.nio.file.attribute.FileTime;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.stream.Collectors;
@@ -66,13 +65,14 @@ final class CarriageDiskCache {
             if (!session.active()) return new Lookup(null, null);
             Files.createDirectories(directory);
             file = directory.resolve(hash + ".nbt");
-            Path source = CacheDirectories.trainSource(file);
+            Path source = session.migrate(CacheDirectories.legacyTrain(file), file);
+            if (!session.active()) return new Lookup(null, null);
             if (Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS) && Files.size(source) <= MAX_FILE_BYTES) {
                 var tag = NbtIo.readCompressed(source, NbtAccounter.create(MAX_NBT_BYTES));
                 if (hash.equals(tag.getString("Key")) && tag.contains("Carriage", Tag.TAG_COMPOUND)
                     && tag.contains("Actors", Tag.TAG_LONG_ARRAY)) {
                     var actors = Arrays.stream(tag.getLongArray("Actors")).mapToObj(BlockPos::of).toList();
-                    if (session.active()) touch(source);
+                    session.touch(source);
                     LOGGER.debug("Loaded carriage cache {}", file);
                     return new Lookup(file, new TemplateContraptions.Snapshot(tag.getCompound("Carriage"), actors));
                 }
@@ -84,7 +84,7 @@ final class CarriageDiskCache {
     }
 
     static boolean save(Path file, TemplateContraptions.Snapshot snapshot, CacheSession session) {
-        if (file == null) return false;
+        if (file == null || !session.active()) return false;
         try {
             var tag = new CompoundTag();
             tag.putString("Key", file.getFileName().toString().replace(".nbt", ""));
@@ -103,14 +103,6 @@ final class CarriageDiskCache {
             LOGGER.debug("Could not write carriage cache {}", file, error);
         }
         return false;
-    }
-
-    private static void touch(Path file) {
-        try {
-            Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis()));
-        } catch (IOException ignored) {
-            // A read-only cache can still serve this entry.
-        }
     }
 
     private static final class ModVersions {

@@ -135,6 +135,7 @@ public final class CacheManager {
     }
 
     public void describe(Consumer<String> output) {
+        output.accept("缓存会话 generation=" + session.generation() + " active=" + session.active());
         if (world != null) output.accept("缓存世界=" + world.folder + " uuid=" + world.id);
         output.accept(storage.describe());
         output.accept("车厢磁盘 " + carriages.describe());
@@ -150,9 +151,9 @@ public final class CacheManager {
     public void close() {
         long deadline = System.nanoTime() + 2_000_000_000L;
         // 两条队列同时排空已接受的写入，共用停服期限。
-        scheduler.beginClose();
-        carriages.beginClose();
         try {
+            scheduler.beginClose();
+            carriages.beginClose();
             scheduler.await(deadline);
             carriages.await(deadline);
         } finally {

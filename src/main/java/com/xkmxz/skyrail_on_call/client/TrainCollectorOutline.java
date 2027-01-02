@@ -69,6 +69,14 @@ public final class TrainCollectorOutline {
         return train != null && train.equals(editorTrain) && editorHighlightLevel == Minecraft.getInstance().level;
     }
 
+    public static void unload(ClientLevel level) {
+        if (level == null || editorHighlightLevel == level) clearEditorHighlight();
+        if (level == null || Minecraft.getInstance().level == level) {
+            markedThisPress = false;
+            expansionAirOffset = 0;
+        }
+    }
+
     public static void clearEditorHighlight() {
         editorHighlightLevel = null;
         editorTrain = null;

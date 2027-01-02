@@ -19,6 +19,12 @@ public final class LifecycleComponents {
         preparation = new TrainPreparation(budget, caches);
         calls = new CallDispatch(preparation, budget, caches);
         events.onDetach(this::detach);
+        events.onUnload(level -> {
+            activeEditors.remove(level);
+            trackChecks.removeIf(check -> check.level() == level);
+        });
+        events.onUnload(calls::unload);
+        events.onUnload(preparation::unload);
         events.onShutdown(this::close);
     }
 

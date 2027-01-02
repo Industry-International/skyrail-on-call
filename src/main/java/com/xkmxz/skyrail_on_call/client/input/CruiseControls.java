@@ -10,6 +10,7 @@ import com.xkmxz.skyrail_on_call.server.train.network.StationInputPayload;
 import com.xkmxz.skyrail_on_call.train.state.CarriageDrivingAccess;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -31,7 +32,17 @@ public final class CruiseControls {
     private static CarriageContraptionEntity pressedCarriage;
     private static double pressedAt;
     private static boolean stationHeld;
-    private static boolean opened;
+
+    public static void unload(ClientLevel level) {
+        if (level == null || pressedCarriage != null && pressedCarriage.level() == level) resetStation();
+        PhysicsCabControls.unload(level);
+    }
+
+    private static void resetStation() {
+        stationHeld = false;
+        pressedCarriage = null;
+        pressedAt = 0;
+    }
 
     @SubscribeEvent
     public static void register(RegisterKeyMappingsEvent event) {
@@ -58,11 +69,10 @@ public final class CruiseControls {
     private static boolean station(int action) {
         if (PhysicsCabControls.station(action, HOLD_SECONDS)) return true;
         if (action == GLFW.GLFW_RELEASE && stationHeld) {
-            if (!opened && pressedCarriage != null && pressedCarriage == stationCarriage()) {
+            if (pressedCarriage != null && pressedCarriage == stationCarriage()) {
                 sendStation(GLFW.glfwGetTime() - pressedAt >= HOLD_SECONDS);
             }
-            stationHeld = false;
-            pressedCarriage = null;
+            resetStation();
             return true;
         }
         if (stationHeld) {
@@ -76,21 +86,18 @@ public final class CruiseControls {
         stationHeld = true;
         pressedCarriage = entity;
         pressedAt = GLFW.glfwGetTime();
-        opened = false;
         return true;
     }
 
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
         PhysicsCabControls.tick(HOLD_SECONDS);
-        if (!stationHeld || opened || pressedCarriage == null) {
-            return;
-        }
+        if (!stationHeld || pressedCarriage == null) return;
         if (pressedCarriage != stationCarriage() || !Minecraft.getInstance().isWindowActive()) {
-            pressedCarriage = null;
+            resetStation();
         } else if (GLFW.glfwGetTime() - pressedAt >= HOLD_SECONDS) {
             sendStation(true);
-            opened = true;
+            resetStation();
         }
     }
 

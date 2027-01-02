@@ -103,6 +103,17 @@ public final class MemoryCache<K, V> {
         if (previous != null) weight -= previous.weight;
     }
 
+    public void invalidateIf(Predicate<K> matches) {
+        var iterator = entries.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            if (!matches.test(entry.getKey())) continue;
+            weight -= entry.getValue().weight;
+            iterator.remove();
+            invalidations++;
+        }
+    }
+
     private void invalid(String reason) {
         invalidations++;
         com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime.debug().record("缓存", name + " " + reason);

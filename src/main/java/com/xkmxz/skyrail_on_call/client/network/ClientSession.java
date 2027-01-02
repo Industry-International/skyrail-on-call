@@ -1,6 +1,8 @@
 package com.xkmxz.skyrail_on_call.client.network;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.client.TrainCollectorOutline;
+import com.xkmxz.skyrail_on_call.client.input.CruiseControls;
 import com.xkmxz.skyrail_on_call.client.screen.ClientCaches;
 import com.xkmxz.skyrail_on_call.network.NetworkSession;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.State;
@@ -32,6 +34,8 @@ public final class ClientSession extends NetworkSession {
     private void release() {
         catalog = null;
         tracks.clear();
+        CruiseControls.unload(null);
+        TrainCollectorOutline.unload(null);
         ClientCaches.disconnect();
     }
 
@@ -50,6 +54,8 @@ public final class ClientSession extends NetworkSession {
     public static void unload(LevelEvent.Unload event) {
         if (!(event.getLevel() instanceof ClientLevel level)) return;
         Minecraft.getInstance().execute(() -> {
+            CruiseControls.unload(level);
+            TrainCollectorOutline.unload(level);
             ClientCaches.current().unload(level);
             if (current != null) current.tracks.unload(level);
         });

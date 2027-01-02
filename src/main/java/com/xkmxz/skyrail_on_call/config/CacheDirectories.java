@@ -32,8 +32,8 @@ public final class CacheDirectories {
         return root().resolve("monitor");
     }
 
-    public static Path trainSource(Path file) {
-        return migrate(file, FMLPaths.CONFIGDIR.get().resolve(Skyrail_on_call.ID).resolve("cache/carriages"));
+    public static Path legacyTrain(Path file) {
+        return FMLPaths.CONFIGDIR.get().resolve(Skyrail_on_call.ID).resolve("cache/carriages").resolve(file.getFileName());
     }
 
     public static Path monitorSource(Path file) {

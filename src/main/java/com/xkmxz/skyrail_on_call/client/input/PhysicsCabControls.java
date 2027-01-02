@@ -21,6 +21,15 @@ final class PhysicsCabControls {
 
     private PhysicsCabControls() {}
 
+    static void unload(ClientLevel unloaded) {
+        if (unloaded != null && level != unloaded) return;
+        receive(new State(0, 0));
+        heartbeat = 0;
+        stationHeld = false;
+        stationOpened = false;
+        stationPressedAt = 0;
+    }
+
     static void receive(State state) {
         if (session != state.session()) {
             stationHeld = false;

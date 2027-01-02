@@ -762,6 +762,17 @@ final class CallDispatch {
         return true;
     }
 
+    void unload(ServerLevel level) {
+        if (warming != null && warming.level == level) warming = null;
+        queue.removeIf(call -> call.level == level);
+        approaches.invalidateIf(key -> {
+            var side = key instanceof HeadKey head ? head.side : (SideKey) key;
+            return side.dimension.equals(level.dimension());
+        });
+        pendingByStation.values().removeIf(request -> request.tickets.releaseFor(level));
+        approachTickets.values().removeIf(tickets -> tickets.releaseFor(level));
+    }
+
     void close() {
         heat.save();
         warming = null;
@@ -923,7 +934,7 @@ final class CallDispatch {
         }
 
         private SideSearch sharedSearch(SideKey key) {
-            if (warming != null && warming.start != null && warming.key.equals(key)
+            if (warming != null && warming.level == level && warming.start != null && warming.key.equals(key)
                 && warming.revision == revision && warming.checksum == checksum) {
                 var work = warming;
                 warming = null;
@@ -938,6 +949,7 @@ final class CallDispatch {
                 return work;
             }
             for (var pending : pendingByStation.values()) {
+                if (pending.level != level) continue;
                 for (var work : pending.searches) {
                     if (work.key.equals(key) && work.revision == revision && work.checksum == checksum && !work.queue.isEmpty()) {
                         sharedSearches++;
@@ -1678,9 +1690,22 @@ final class CallDispatch {
             reroute = null;
         }
 
+        boolean releaseFor(ServerLevel unloaded) {
+            if (level != unloaded) return false;
+            try {
+                close();
+            } catch (RuntimeException failure) {
+                LogUtils.getLogger().warn("Could not release approach tickets in {}", level.dimension(), failure);
+            }
+            return true;
+        }
+
         void close() {
-            cancelReroute();
-            update(Set.of());
+            try {
+                cancelReroute();
+            } finally {
+                update(Set.of());
+            }
         }
     }
 }

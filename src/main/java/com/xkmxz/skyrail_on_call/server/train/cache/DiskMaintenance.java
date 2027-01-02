@@ -193,10 +193,7 @@ final class DiskMaintenance {
                     bytes += file.bytes;
                     boolean excess = carriages ? index > carriageLimit
                         : index > 2048 || bytes > limitBytes || expired(file.time);
-                    if (excess
-                        && Files.isRegularFile(file.path, LinkOption.NOFOLLOW_LINKS)
-                        && Files.getLastModifiedTime(file.path).toMillis() == file.time
-                        && Files.size(file.path) == file.bytes && session.delete(file.path)) {
+                    if (excess && session.delete(file.path, file.time, file.bytes)) {
                         bytes -= file.bytes;
                         if (carriages) carRemoved.incrementAndGet();
                         else removed.incrementAndGet();

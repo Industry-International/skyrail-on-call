@@ -31,12 +31,14 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.level.Level;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.event.entity.EntityMountEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -218,23 +220,38 @@ public final class TrainRuntime {
         physicsTick = tick;
     }
 
-    public static void start(ServerAboutToStartEvent event) {
+    public static synchronized void start(ServerAboutToStartEvent event) {
+        if (current.server == event.getServer()) return;
+        try {
+            if (current.server != null) current.shutdown();
+        } catch (RuntimeException failure) {
+            LogUtils.getLogger().warn("Could not fully release previous train runtime", failure);
+        }
         current = new TrainRuntime(event.getServer());
     }
 
-    public static void stopping(ServerStoppingEvent event) {
-        var runtime = current;
-        if (runtime.server != event.getServer()) return;
-        runtime.phase = TrainPhase.STOPPING;
-        runtime.events.close();
+    private void shutdown() {
+        phase = TrainPhase.STOPPING;
+        events.close();
     }
 
-    public static void stop(ServerStoppedEvent event) {
+    public static synchronized void stopping(ServerStoppingEvent event) {
+        if (current.server == event.getServer()) current.shutdown();
+    }
+
+    public static synchronized void stop(ServerStoppedEvent event) {
         if (current.server != event.getServer()) return;
         try {
-            current.events.close();
+            current.shutdown();
         } finally {
             current = new TrainRuntime(null);
+        }
+    }
+
+    public static void unload(LevelEvent.Unload event) {
+        var runtime = current;
+        if (event.getLevel() instanceof ServerLevel level && level.getServer() == runtime.server) {
+            runtime.events.unload(level);
         }
     }
 
