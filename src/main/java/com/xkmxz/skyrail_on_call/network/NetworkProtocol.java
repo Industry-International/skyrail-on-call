@@ -32,6 +32,8 @@ public enum NetworkProtocol {
     MONITOR_REQUEST("monitor_request", Channel.HISTORY_REQUEST),
     MONITOR_RESUME("monitor_resume", Channel.HISTORY_INITIAL),
     MONITOR_COMBINED("monitor_combined", Channel.HISTORY_STATE),
+    MEMORY_REQUEST("memory_request", Channel.HISTORY_REQUEST),
+    MEMORY_STATE("memory_state", Channel.HISTORY_STATE),
     DIAGNOSTICS_REQUEST("diagnostics_request", Channel.TRAFFIC_REQUEST),
     DIAGNOSTICS_STATE("diagnostics_state", Channel.TRAFFIC_STATE),
     TRAFFIC_STATE("traffic_state", Channel.TRAFFIC_STATE),

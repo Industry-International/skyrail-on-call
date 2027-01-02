@@ -12,6 +12,7 @@ import com.xkmxz.skyrail_on_call.server.train.network.CruiseInputPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.DiagnosticsPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload;
+import com.xkmxz.skyrail_on_call.server.train.network.MemoryPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.PhysicsDrivePayload;
 import com.xkmxz.skyrail_on_call.server.train.network.StationInputPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.PreviewPayload;
@@ -41,6 +42,7 @@ public final class NetworkRegistry {
         PhysicsDrivePayload.register(registry);
         GenerationPayload.register(registry);
         MonitorPayload.register(registry);
+        MemoryPayload.register(registry);
         PreviewPayload.register(registry);
         TrafficPayload.register(registry);
         DiagnosticsPayload.register(registry);
@@ -59,6 +61,8 @@ public final class NetworkRegistry {
         var protocol = NetworkProtocol.lookup(type);
         if (!remaining.remove(protocol)) throw new IllegalStateException("Duplicate handler for " + type.id());
         var registrar = event.registrar("3");
+        if (protocol == NetworkProtocol.MEMORY_REQUEST || protocol == NetworkProtocol.MEMORY_STATE)
+            registrar = registrar.optional();
         StreamCodec<RegistryFriendlyByteBuf, T> playCodec = codec.cast();
         var measured = protocol.channel.measure(playCodec, protocol::classify);
         IPayloadHandler<T> activeHandler = (packet, context) -> {

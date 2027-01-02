@@ -31,6 +31,10 @@ public final class PerformanceHistory {
         return mask;
     }
 
+    int size() {
+        return samples.size();
+    }
+
     public int seconds() {
         return seconds;
     }

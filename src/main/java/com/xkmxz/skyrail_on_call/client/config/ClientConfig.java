@@ -6,6 +6,7 @@ import com.xkmxz.skyrail_on_call.client.screen.PerformanceScreen;
 import com.xkmxz.skyrail_on_call.server.train.network.DiagnosticsPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload;
+import com.xkmxz.skyrail_on_call.server.train.network.MemoryPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.PreviewPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.TrafficPayload;
 import net.neoforged.api.distmarker.Dist;
@@ -36,6 +37,7 @@ public final class ClientConfig {
         GenerationPayload.setClientHandler(ModConfigScreen::receiveGeneration, ModConfigScreen::receiveGenerationSaved,
             ModConfigScreen::receiveGenerationWeights);
         MonitorPayload.setClientHandler(PerformanceScreen::receive);
+        MemoryPayload.setClientHandler(PerformanceScreen::receiveMemory);
         PreviewPayload.setClientHandler(PerformanceScreen::receivePreview);
         DiagnosticsPayload.setClientHandler(PerformanceScreen::receiveDiagnostics);
         TrafficPayload.setClientHandler(PerformanceScreen::receiveTraffic, PerformanceScreen::receiveUpdate);

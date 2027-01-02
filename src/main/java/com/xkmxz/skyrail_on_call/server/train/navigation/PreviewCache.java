@@ -53,6 +53,10 @@ public final class PreviewCache {
         last = null;
     }
 
+    public int size() {
+        return last == null ? 0 : 1;
+    }
+
     private static Key key(ServerPlayer player, TrackGraph graph, GlobalPos target, GlobalPos sign,
                            Position position, Spawn spawn) {
         var level = player.server.getLevel(target.dimension());

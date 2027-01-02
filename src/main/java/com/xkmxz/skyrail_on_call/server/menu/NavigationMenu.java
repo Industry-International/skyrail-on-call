@@ -79,6 +79,10 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private TemporaryTrains.NavigationCall callPlan;
     private NavigationTrips.Plan preview;
     private final PreviewCache previewCache = new PreviewCache();
+
+    public int previewCacheSize() {
+        return previewCache.size();
+    }
     private Component feedback;
     private String deleteResult;
     private SignTrainRemoval deletion;

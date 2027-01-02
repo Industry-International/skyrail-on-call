@@ -7,6 +7,7 @@ import static com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Request;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Resume;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.State;
+import com.xkmxz.skyrail_on_call.server.train.network.MemoryPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.DiagnosticsPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.PreviewPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.TrafficPayload;
@@ -53,6 +54,8 @@ public final class PerformanceScreen extends ConfigScreen {
     private String networkMessage;
     private boolean network;
     private boolean preview;
+    private boolean memory;
+    private MemoryPanel memoryPanel;
     private PreviewPanel previewPanel;
     private boolean diagnostics;
     private boolean details;
@@ -90,9 +93,19 @@ public final class PerformanceScreen extends ConfigScreen {
         var client = Minecraft.getInstance();
         if (packet.token() == 0) {
             client.setScreen(new PerformanceScreen(null));
-        } else if (client.screen instanceof PerformanceScreen screen && !screen.network && !screen.preview && screen.awaiting(packet.token())) {
+        } else if (client.screen instanceof PerformanceScreen screen && !screen.network && !screen.preview
+            && !screen.memory && screen.awaiting(packet.token())) {
             screen.accept(packet, resumed);
         }
+    }
+
+    public static void receiveMemory(MemoryPayload.State packet) {
+        if (!(Minecraft.getInstance().screen instanceof PerformanceScreen screen) || !screen.memory
+            || screen.memoryPanel.local() || !screen.awaiting(packet.token())) return;
+        screen.pending = 0;
+        screen.timedOut = false;
+        screen.memoryPanel.accept(packet);
+        screen.nextRequest = packet.allowed() ? Util.getMillis() + 5000 : Long.MAX_VALUE;
     }
 
     public static void receivePreview(PreviewPayload.State packet) {
@@ -157,6 +170,22 @@ public final class PerformanceScreen extends ConfigScreen {
         resetView();
     }
 
+    private void toggleMemory() {
+        memory = !memory;
+        if (memoryPanel == null) {
+            var connection = Minecraft.getInstance().getConnection();
+            boolean remoteAvailable = connection != null && connection.hasChannel(MemoryPayload.Request.TYPE)
+                && connection.hasChannel(MemoryPayload.State.TYPE);
+            memoryPanel = new MemoryPanel(Minecraft.getInstance().hasSingleplayerServer(), remoteAvailable);
+        }
+        resetView();
+    }
+
+    private void nextRange() {
+        range = (range + 1) % MINUTES.length;
+        rebuildWidgets();
+    }
+
     private void toggleNetwork() {
         network = !network;
         diagnostics = false;
@@ -217,9 +246,13 @@ public final class PerformanceScreen extends ConfigScreen {
     @Override
     public void tick() {
         if (minecraft == null || minecraft.screen != this || minecraft.player == null || session == null || !session.active()) return;
+        if (memory && memoryPanel.local()) {
+            memoryPanel.sampleLocal();
+            return;
+        }
         long now = Util.getMillis();
         if (now < nextRequest) return;
-        if (!network && !preview) {
+        if (!network && !preview && !memory) {
             if (live != null && live.seconds() < 0) return;
             if (loading != null) {
                 if (!loading.isDone()) return;
@@ -231,7 +264,9 @@ public final class PerformanceScreen extends ConfigScreen {
         timedOut = pending != 0;
         pending = session.nextToken();
         nextRequest = now + 6000;
-        if (preview) {
+        if (memory) {
+            ClientNetwork.send(new MemoryPayload.Request(pending, memoryPanel.cursor()));
+        } else if (preview) {
             ClientNetwork.send(new PreviewPayload.Request(pending));
         } else if (diagnostics) {
             ClientNetwork.send(new DiagnosticsPayload.Request(pending, details));
@@ -265,6 +300,19 @@ public final class PerformanceScreen extends ConfigScreen {
             loading = cache.load();
         }
         columns = null;
+        if (memory) {
+            if (memoryPanel.canSwitch()) control(360, 10, 214, 38, memoryPanel.sourceText(), () -> {
+                memoryPanel.switchSource();
+                resetView();
+            });
+            control(586, 10, 148, 38, label("minutes", MINUTES[range]), this::nextRange);
+            control(756, 8, 88, 40, label("back"), this::onClose);
+            for (int i = 0; i < MemoryPanel.ROWS; i++) {
+                int row = i;
+                control(20, MemoryPanel.rowTop(row), 812, 26, MemoryPanel.rowName(row), () -> memoryPanel.toggleRow(row));
+            }
+            return;
+        }
         if (preview) {
             control(570, 8, 170, 40, label("overview"), this::togglePreview);
             control(756, 8, 88, 40, label("back"), this::onClose);
@@ -272,7 +320,8 @@ public final class PerformanceScreen extends ConfigScreen {
         }
         if (selected == TOTAL) {
             if (!network) control(276, 8, 144, 40, label("preview"), this::togglePreview);
-            control(426, 8, 138, 40, label(network ? "overview" : "network"), this::toggleNetwork);
+            control(426, 8, network ? 138 : 100, 40, label(network ? "overview" : "network"), this::toggleNetwork);
+            if (!network) control(530, 10, 116, 38, label("memory.title"), this::toggleMemory);
         }
         if (network) {
             if (diagnostics && !details) {
@@ -287,11 +336,8 @@ public final class PerformanceScreen extends ConfigScreen {
         }
         boolean home = overview();
         control(756, home ? 8 : 12, 88, 40, label("back"), this::onClose);
-        control(home ? 570 : 608, home ? 8 : 82, home ? 170 : 228, home ? 40 : 38,
-            label(home ? "minutes" : "range", MINUTES[range]), () -> {
-                range = (range + 1) % MINUTES.length;
-                rebuildWidgets();
-            });
+        control(home ? 654 : 608, home ? 8 : 82, home ? 96 : 228, home ? 40 : 38,
+            label(home ? "minutes" : "range", MINUTES[range]), this::nextRange);
         if (home) {
             for (int i = 0; i < TOTAL; i++) {
                 if ((live.mask() & (1 << i)) == 0) continue;
@@ -330,7 +376,8 @@ public final class PerformanceScreen extends ConfigScreen {
 
     @Override
     public void onClose() {
-        if (preview) togglePreview();
+        if (memory) toggleMemory();
+        else if (preview) togglePreview();
         else if (diagnostics) toggleDiagnostics();
         else if (network) toggleNetwork();
         else if (selected != TOTAL) select(TOTAL);
@@ -380,6 +427,12 @@ public final class PerformanceScreen extends ConfigScreen {
         g.pose().pushPose();
         g.pose().translate(X, Y, 0);
         g.pose().scale(0.5f, 0.5f, 1);
+        if (memory) {
+            networkTooltip = memoryPanel.draw(g, font, (mouseX - X) * 2, (mouseY - Y) * 2,
+                MINUTES[range], timedOut || session == null || !session.active());
+            g.pose().popPose();
+            return;
+        }
         boolean home = preview || network || overview();
         g.fill(0, 0, 860, 520, 0xff181e23);
         g.fill(0, 0, 860, home ? 58 : 64, 0xff303a40);
@@ -398,6 +451,11 @@ public final class PerformanceScreen extends ConfigScreen {
             (diagnostics && !details || !network && selected == TOTAL) ? 242 : 392, AMBER, 2.3f, true);
         if (selected == TOTAL) {
             caption(g, label(network ? "overview" : "network"), 440, 20, 120, TEAL);
+            if (!network) {
+                g.fill(530, 10, 646, 48, 0xff3f4e57);
+                g.fill(530, 46, 646, 48, TEAL);
+                MemoryPanel.center(g, font, label("memory.title"), 530, 20, 116, 1.7f, TEAL);
+            }
         }
         caption(g, label("back"), 780, home ? 20 : 23, 64, TEXT);
         if (network) {
@@ -413,7 +471,7 @@ public final class PerformanceScreen extends ConfigScreen {
             return;
         }
         if (home) {
-            caption(g, label("minutes", MINUTES[range]), 590, 20, 142, TEXT);
+            caption(g, label("minutes", MINUTES[range]), 658, 20, 92, TEXT);
             dashboard(g);
         } else {
             g.fill(24, 82, 270, 120, 0xff43515a);

@@ -1,5 +1,8 @@
 package com.xkmxz.skyrail_on_call.server.train.runtime;
 
+import com.xkmxz.skyrail_on_call.server.menu.NavigationMenu;
+import com.xkmxz.skyrail_on_call.train.monitor.MemoryHistory;
+
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.server.train.component.JourneyComponents;
@@ -56,6 +59,7 @@ public final class TrainRuntime {
     private final Map<ServerGamePacketListenerImpl, NetworkSession> sessions = new IdentityHashMap<>();
     private final NetworkTraffic traffic = new NetworkTraffic();
     private final TrainTimings timings = new TrainTimings();
+    private final MemoryHistory memory = new MemoryHistory();
     private final TrainIndex index = new TrainIndex();
     private final NavigationScheduler navigationScheduler;
     private final PreviewScheduler previewScheduler;
@@ -141,6 +145,20 @@ public final class TrainRuntime {
 
     public static TrainTimings timings() {
         return current.timings;
+    }
+
+    public static MemoryHistory memory() {
+        return current.memory;
+    }
+
+    private void sampleMemory() {
+        if (!memory.due()) return;
+        int previews = 0;
+        for (var player : server.getPlayerList().getPlayers()) {
+            if (player.containerMenu instanceof NavigationMenu menu)
+                previews += menu.previewCacheSize();
+        }
+        memory.record(index.statistics().trains(), previews, timings.history().size());
     }
 
     public static JourneyComponents components() {
@@ -258,6 +276,7 @@ public final class TrainRuntime {
             try {
                 runtime.events.finishTick();
                 timings.finishTick(runtime.index);
+                runtime.sampleMemory();
             } finally {
                 runtime.phase = TrainPhase.IDLE;
             }
