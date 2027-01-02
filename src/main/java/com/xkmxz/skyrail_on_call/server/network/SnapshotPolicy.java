@@ -29,6 +29,11 @@ public final class SnapshotPolicy {
 
     public enum Catalog { FULL, UNCHANGED, WEIGHTS, APPLY }
 
+    public static Menu config(boolean reading, UUID expected, UUID current) {
+        if (reading) return Menu.FULL;
+        return current.equals(expected) ? Menu.PATCH : Menu.SKIP;
+    }
+
     public static Catalog catalog(Conditional query, UUID layout, UUID revision) {
         if (!query.layout().equals(layout)) return Catalog.FULL;
         if (!revision.equals(query.revision())) return Catalog.WEIGHTS;

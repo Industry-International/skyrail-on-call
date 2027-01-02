@@ -5,6 +5,11 @@ import com.xkmxz.skyrail_on_call.client.TrainCollectorOutline;
 import com.xkmxz.skyrail_on_call.client.input.CruiseControls;
 import com.xkmxz.skyrail_on_call.client.screen.ClientCaches;
 import com.xkmxz.skyrail_on_call.network.NetworkSession;
+import com.xkmxz.skyrail_on_call.server.config.ConfigPayload;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.State;
 import javax.annotation.Nullable;
 import net.minecraft.client.Minecraft;
@@ -25,6 +30,9 @@ public final class ClientSession extends NetworkSession {
         new com.xkmxz.skyrail_on_call.client.screen.NavigationTracks();
     private long sequence;
     private State catalog;
+    private long configToken;
+    private String configModule;
+    private CompletableFuture<ConfigPayload.State> configReply;
 
     private ClientSession(ClientPacketListener connection) {
         super(connection);
@@ -32,6 +40,8 @@ public final class ClientSession extends NetworkSession {
     }
 
     private void release() {
+        if (configReply != null) configReply.cancel(false);
+        configReply = null;
         catalog = null;
         tracks.clear();
         CruiseControls.unload(null);
@@ -76,6 +86,42 @@ public final class ClientSession extends NetworkSession {
 
     public long nextToken() {
         return ++sequence;
+    }
+
+    public CompletableFuture<ConfigPayload.State> readConfig(String module) {
+        return requestConfig(module, ConfigPayload.EMPTY, Map.of());
+    }
+
+    public CompletableFuture<ConfigPayload.State> saveConfig(String module, UUID revision, Map<String, String> changes) {
+        if (changes.isEmpty() || revision.equals(ConfigPayload.EMPTY))
+            throw new IllegalArgumentException("Expected a versioned configuration patch");
+        return requestConfig(module, revision, changes);
+    }
+
+    private CompletableFuture<ConfigPayload.State> requestConfig(String module, UUID revision, Map<String, String> changes) {
+        if (!active() || !connection.hasChannel(ConfigPayload.Request.TYPE) || !connection.hasChannel(ConfigPayload.State.TYPE))
+            return CompletableFuture.failedFuture(new IllegalStateException("Remote configuration unavailable"));
+        if (configReply != null && !configReply.isDone())
+            return CompletableFuture.failedFuture(new IllegalStateException("Configuration request in progress"));
+        var request = new ConfigPayload.Request(nextToken(), module, revision, changes);
+        configModule = module;
+        configToken = request.token();
+        var reply = new CompletableFuture<ConfigPayload.State>();
+        configReply = reply;
+        try {
+            ClientNetwork.send(request);
+        } catch (RuntimeException error) {
+            reply.completeExceptionally(error);
+        }
+        return reply.orTimeout(10, TimeUnit.SECONDS);
+    }
+
+    public static void receiveConfig(ConfigPayload.State response) {
+        var session = current;
+        if (session != null && session.active() && session.configReply != null
+            && session.configToken == response.token() && session.configModule.equals(response.module())) {
+            session.configReply.complete(response);
+        }
     }
 
     @Nullable

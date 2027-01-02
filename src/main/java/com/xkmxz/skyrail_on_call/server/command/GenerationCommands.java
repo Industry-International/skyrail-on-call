@@ -23,6 +23,7 @@ final class GenerationCommands {
 
     static LiteralArgumentBuilder<CommandSourceStack> generation() {
         return Commands.literal("generation")
+            .requires(source -> !source.isPlayer() || Config.remoteAdministration())
             .executes(context -> GenerationPayload.open(context.getSource().getPlayerOrException()))
             .then(Commands.literal("list")
                 .executes(context -> list(context.getSource(), 1))

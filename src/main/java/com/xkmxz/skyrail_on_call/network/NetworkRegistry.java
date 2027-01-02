@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.network;
 
 import com.xkmxz.skyrail_on_call.server.callsign.BindingSelection;
+import com.xkmxz.skyrail_on_call.server.config.ConfigPayload;
 import com.xkmxz.skyrail_on_call.server.menu.ClaimSearchPayload;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationPayload;
 import com.xkmxz.skyrail_on_call.server.menu.TrainCapturePayload;
@@ -42,6 +43,7 @@ public final class NetworkRegistry {
         StationInputPayload.register(registry);
         PhysicsDrivePayload.register(registry);
         GenerationPayload.register(registry);
+        ConfigPayload.register(registry);
         MonitorPayload.register(registry);
         CachePayload.register(registry);
         MemoryPayload.register(registry);
@@ -64,6 +66,7 @@ public final class NetworkRegistry {
         if (!remaining.remove(protocol)) throw new IllegalStateException("Duplicate handler for " + type.id());
         var registrar = event.registrar("3");
         if (protocol == NetworkProtocol.MEMORY_REQUEST || protocol == NetworkProtocol.MEMORY_STATE
+            || protocol == NetworkProtocol.CONFIG_REQUEST || protocol == NetworkProtocol.CONFIG_STATE
             || protocol == NetworkProtocol.CACHE_REQUEST || protocol == NetworkProtocol.CACHE_STATE)
             registrar = registrar.optional();
         StreamCodec<RegistryFriendlyByteBuf, T> playCodec = codec.cast();

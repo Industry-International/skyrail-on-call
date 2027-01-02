@@ -69,6 +69,9 @@ public final class ModConfigScreen extends ConfigScreen {
     private Map<String, Component> choices = Map.of();
     private Page page = Page.OVERVIEW;
     private RemoteGeneration remote;
+    RemoteSettings settings;
+    private final ServerOptions extra = new ServerOptions(this);
+    private boolean showExtra;
     private ConfigAssets assets;
     private ConfigAssets editorImport;
     private ConfigNames names;
@@ -145,6 +148,7 @@ public final class ModConfigScreen extends ConfigScreen {
             templates = new ConfigTemplateEditor(this);
             if (minecraft != null && minecraft.level != null && !minecraft.hasSingleplayerServer()) {
                 remote = new RemoteGeneration();
+                settings = new RemoteSettings(this);
                 choices = remote.choices();
             }
             if (editable()) {
@@ -164,7 +168,78 @@ public final class ModConfigScreen extends ConfigScreen {
             }
             if (page == Page.PERFORMANCE) performance.openCache();
             if (page == Page.GENERATION) openGeneration();
+            reloadSettings();
         }
+        redraw();
+    }
+
+    boolean settingsReady() {
+        return settings == null ? editable() : settings.ready();
+    }
+
+    private boolean serverPage(Page target) {
+        return settings != null && switch (target) {
+            case RUN, CLAIM, COMPATIBILITY, SAFETY, PERFORMANCE -> true;
+            default -> false;
+        };
+    }
+
+    private void reloadSettings() {
+        if (settings == null) return;
+        feedback = Component.empty();
+        switch (page) {
+            case RUN -> settings.open("temporaryTrain");
+            case CLAIM -> settings.open("trainClaims");
+            case SAFETY -> settings.open("safety");
+            case PERFORMANCE -> settings.open(showExtra ? extra.module() : "performance");
+            case COMPATIBILITY -> {
+                if (signalSettings) settings.open("signals");
+                else settings.open("compatibility", "stationGeneration");
+            }
+            default -> settings.open();
+        }
+    }
+
+    boolean loadSettings(String module, Map<String, String> values) {
+        switch (module) {
+            case "temporaryTrain" -> {
+                timeout = values.get("temporaryTrain.emptyTimeoutSeconds");
+                speed = values.get("temporaryTrain.maxCruiseSpeed");
+                physicsSpeed = values.get("temporaryTrain.maxPhysicsCruiseSpeed");
+                stop = values.get("temporaryTrain.stationStopSeconds");
+                deleteCooldown = values.get("temporaryTrain.deleteCooldownSeconds");
+            }
+            case "trainClaims" -> {
+                limit = values.get("trainClaims.maxPerPlayer");
+                item = values.get("trainClaims.costItem");
+                cost = values.get("trainClaims.costCount");
+            }
+            case "compatibility" -> blockSummonedTrainDisassembly =
+                !Boolean.parseBoolean(values.get("temporaryTrain.allowStandardStationDisassembly"));
+            case "stationGeneration" -> {
+                try {
+                    stationMode = Config.StationMode.valueOf(values.get("stationGeneration.mode"));
+                } catch (IllegalArgumentException invalid) {
+                    return false;
+                }
+            }
+            case "signals" -> {
+                signals.clear();
+                for (var option : Config.Signal.values()) {
+                    if (Boolean.parseBoolean(values.get("signals." + option.key))) signals.add(option);
+                }
+                waitSeconds = values.get("signals.maxWaitSeconds");
+            }
+            case "performance" -> performance.load(values);
+            case "safety" -> safety.load(values);
+            default -> extra.load(values);
+        }
+        return true;
+    }
+
+    void openExtra() {
+        showExtra = true;
+        reloadSettings();
         redraw();
     }
 
@@ -196,6 +271,13 @@ public final class ModConfigScreen extends ConfigScreen {
 
     @Override
     public void onClose() {
+        if (settings != null && settings.saving()) return;
+        if (showExtra) {
+            showExtra = false;
+            reloadSettings();
+            redraw();
+            return;
+        }
         if (page == Page.PERFORMANCE && performance.back()) return;
         if (signalSettings) {
             select(Page.COMPATIBILITY);
@@ -220,13 +302,26 @@ public final class ModConfigScreen extends ConfigScreen {
                 label(entry.key), entry == page ? AMBER : BRONZE, () -> select(entry))));
         }
         positionCategories();
-        caption(title, 10, 7, 250, INK);
-        caption(label(page == Page.GENERATION && remote != null ? "remote"
-            : page == Page.KEYS ? "local" : editable() ? "local_config" : "readonly"),
-            366, 7, 34, INK);
+        boolean server = serverPage(page);
+        caption(title, 10, 7, server ? 140 : 250, INK);
+        String source = page == Page.KEYS ? "local" : editable() ? "local_config" : "readonly";
+        if (server || page == Page.GENERATION && remote != null) source = "admin.server";
+        if (settings != null && (page == Page.OVERVIEW || page == Page.COMPATIBILITY && !signalSettings))
+            source = "admin.mixed";
+        caption(label(source), 319, 7, 88, INK);
         caption(Component.literal("Esc"), 412, 7, 16, INK);
         boolean threeButtons = page == Page.TEMPLATES || page == Page.PERFORMANCE || page == Page.SAFETY || signalSettings;
-        if (!feedback.getString().isEmpty()) caption(feedback, 9, 257, threeButtons ? 224 : 300, INK);
+        Component note = feedback;
+        if (server) {
+            if (page == Page.PERFORMANCE && !showExtra)
+                button(153, 4, 98, label("admin.more"), METAL, this::openExtra);
+            button(255, 4, 58, label("remote_refresh"), METAL, () -> {
+                reloadSettings();
+                redraw();
+            }).describe(label("admin.hint"));
+            if (note.getString().isEmpty() || settings.locked()) note = settings.status();
+        }
+        if (!note.getString().isEmpty()) caption(note, 9, 257, threeButtons ? 224 : 300, INK);
         switch (page) {
             case OVERVIEW -> overview();
             case RUN -> run();
@@ -241,9 +336,25 @@ public final class ModConfigScreen extends ConfigScreen {
             }
             case KEYS -> keys();
             case COMPATIBILITY -> compatibility();
-            case PERFORMANCE -> performance.render();
+            case PERFORMANCE -> {
+                if (showExtra) extra.render();
+                else performance.render();
+            }
             case SAFETY -> safety.render();
         }
+        if (server && settings.saving()) {
+            for (var child : children()) {
+                if (child instanceof net.minecraft.client.gui.components.AbstractWidget widget) widget.active = false;
+            }
+        }
+    }
+
+    boolean canApplySettings() {
+        return settingsReady() && (settings == null || !settings.locked());
+    }
+
+    boolean canPickItem() {
+        return page == Page.CLAIM ? canApplySettings() : editable();
     }
 
     private void positionCategories() {
@@ -256,6 +367,8 @@ public final class ModConfigScreen extends ConfigScreen {
     }
 
     private void select(Page entry) {
+        if (entry == page && !signalSettings && !showExtra && serverPage(page)) return;
+        showExtra = false;
         categoryOffset = Math.clamp(categoryOffset, entry.ordinal() - Page.VISIBLE + 1, entry.ordinal());
         if (entry == Page.SAFETY && page != entry) safety.open();
         paletteOpen = false;
@@ -264,6 +377,7 @@ public final class ModConfigScreen extends ConfigScreen {
         if (entry != Page.RUN) runScrolled = false;
         if (entry != Page.COMPATIBILITY) compatibilityScrolled = false;
         page = entry;
+        reloadSettings();
         feedback = Component.empty();
         treeOffset = 0;
         if (entry == Page.GENERATION) openGeneration();
@@ -360,7 +474,7 @@ public final class ModConfigScreen extends ConfigScreen {
     }
 
     void footerNote(Component note) {
-        if (feedback.getString().isEmpty()) caption(note, 9, 257, 305, INK);
+        if (!serverPage(page) && feedback.getString().isEmpty()) caption(note, 9, 257, 305, INK);
     }
 
     void notice(int top, Component title, Component description) {
@@ -400,13 +514,21 @@ public final class ModConfigScreen extends ConfigScreen {
             caption(label(target.key), px + 7, py + 5, 130, TEXT);
             caption(Component.literal("›"), px + 140, py + 5, 9, AMBER);
             caption(label(target.key + "_summary"), px + 7, py + 17, 140, MUTED);
-            caption(label(target == Page.GENERATION && remote != null ? "remote_source" : target.key + "_source"), px + 7, py + 28, 140, AMBER);
+            String source = target.key + "_source";
+            if (target == Page.GENERATION && remote != null || serverPage(target)) {
+                source = switch (target) {
+                    case GENERATION, CLAIM, RUN -> "remote_source";
+                    case COMPATIBILITY -> "admin.mixed";
+                    default -> "admin.op3";
+                };
+            }
+            caption(label(source), px + 7, py + 28, 140, AMBER);
         }
         int thumb = 168 * 4 / (overviewMaxOffset() + 4);
         int offset = overviewMaxOffset() == 0 ? 0 : (168 - thumb) * overviewOffset / overviewMaxOffset();
         row(412, body, 4, 168, INK);
         row(413, body + offset, 3, thumb, METAL);
-        footerNote(label("config_path"));
+        footerNote(label(settings == null ? "config_path" : "admin.overview"));
         back(this::onClose);
     }
 
@@ -441,19 +563,24 @@ public final class ModConfigScreen extends ConfigScreen {
             350, y + 35, 56, MUTED);
         y += 48;
         compatibilityRow(y, "block_disassembly", "block_disassembly_hint", true);
-        button(318, y + 7, 81, label(editable() ? blockSummonedTrainDisassembly ? "toggle_on" : "toggle_off"
-            : "compatibility_unreadable"), editable() && blockSummonedTrainDisassembly ? AMBER : METAL, () -> {
+        button(settings == null ? 318 : 286, y + 7, settings == null ? 81 : 70, label(settingsReady() ? blockSummonedTrainDisassembly ? "toggle_on" : "toggle_off"
+            : "compatibility_unreadable"), settingsReady() && blockSummonedTrainDisassembly ? AMBER : METAL, () -> {
                 blockSummonedTrainDisassembly = !blockSummonedTrainDisassembly;
                 redraw();
-            }).active = editable();
+            }).active = settingsReady();
+        if (settings != null) button(360, y + 7, 42, label("apply"), AMBER, () ->
+            settings.save("compatibility", Map.of("temporaryTrain.allowStandardStationDisassembly",
+                Boolean.toString(!blockSummonedTrainDisassembly)))).active = canApplySettings();
         y += 35;
         compatibilityRow(y, "station_mode", "station_mode_hint", true);
-        button(318, y + 7, 81, label(editable() ? "station_mode_" + stationMode.name()
+        button(settings == null ? 318 : 286, y + 7, settings == null ? 81 : 70, label(settingsReady() ? "station_mode_" + stationMode.name()
             : "compatibility_unreadable"), METAL, () -> {
                 var modes = Config.StationMode.values();
                 stationMode = modes[(stationMode.ordinal() + 1) % modes.length];
                 redraw();
-            }).active = editable();
+            }).active = settingsReady();
+        if (settings != null) button(360, y + 7, 42, label("apply"), AMBER, () ->
+            settings.save("stationGeneration", Map.of("stationGeneration.mode", stationMode.name()))).active = canApplySettings();
         if (compatibilityScrolled) {
             compatibilityRow(y + 35, "signals", "signals_summary", true);
             button(318, y + 42, 81, label("signals_open"), AMBER, this::openSignals);
@@ -469,8 +596,9 @@ public final class ModConfigScreen extends ConfigScreen {
 
     private void compatibilityRow(int y, String title, String hint, boolean available) {
         row(left, y, 311, 31, CARD);
-        caption(label(title), left + 7, y + 4, 210, TEXT);
-        caption(label(hint), left + 7, y + 17, 210, available ? MUTED : 0xFFD9A090);
+        int width = settings != null && (title.equals("block_disassembly") || title.equals("station_mode")) ? 179 : 210;
+        caption(label(title), left + 7, y + 4, width, TEXT);
+        caption(label(hint), left + 7, y + 17, width, available ? MUTED : 0xFFD9A090);
     }
 
     private void compatibilitySwitch(int y, String off, String on, boolean enabled, boolean available,
@@ -493,11 +621,12 @@ public final class ModConfigScreen extends ConfigScreen {
         waitSeconds = editable() ? Integer.toString(Config.maxWaitSeconds()) : "";
         signalsScrolled = false;
         signalSettings = true;
+        reloadSettings();
         message(Component.empty());
     }
 
     private void renderSignals() {
-        boolean local = editable();
+        boolean local = settingsReady();
         heading(label("signals_title"), label(local ? "signals_hint" : "readonly_hint"));
         int y = 72;
         var waitTitle = Component.translatable(Config.WAIT_KEY);
@@ -524,7 +653,7 @@ public final class ModConfigScreen extends ConfigScreen {
             caption(Component.translatable(option.translation), left + 7, y + 4, 210, TEXT);
             caption(Component.translatable(option.translation + ".tooltip"), left + 7, y + 17, 210, MUTED);
             button(318, y + 7, 81, label(local ? enabled ? "toggle_on" : "toggle_off" : "compatibility_unreadable"),
-                enabled ? AMBER : METAL, () -> {
+                local && enabled ? AMBER : METAL, () -> {
                     if (!signals.remove(option)) signals.add(option);
                     message(Component.empty());
                 }).active = local;
@@ -550,9 +679,17 @@ public final class ModConfigScreen extends ConfigScreen {
                     waitTitle, Config.MIN_WAIT, Config.MAX_WAIT));
                 return;
             }
+            if (settings != null) {
+                var values = new LinkedHashMap<String, String>();
+                for (var option : Config.Signal.values())
+                    values.put("signals." + option.key, Boolean.toString(signals.contains(option)));
+                values.put("signals.maxWaitSeconds", Integer.toString(seconds));
+                settings.save("signals", values);
+                return;
+            }
             var draft = signals.clone();
             saveCommon(() -> Config.saveSignals(draft, seconds));
-        });
+        }).active = canApplySettings();
     }
 
     private void saveCompatibility() {
@@ -580,7 +717,7 @@ public final class ModConfigScreen extends ConfigScreen {
     }
 
     private void run() {
-        heading(label("run"), label(editable() ? "run_hint" : "readonly_hint"));
+        heading(label("run"), label(settingsReady() ? "run_hint" : "readonly_hint"));
         int y = body;
         if (!runScrolled) {
             setting(y, 31, "timeout", "seconds", timeout, value -> timeout = value);
@@ -602,11 +739,11 @@ public final class ModConfigScreen extends ConfigScreen {
         setting(73, 36, "limit", "trains", limit, value -> limit = value);
         claimItemSetting();
         setting(154, 36, "cost_count", "items", cost, value -> cost = value);
-        if (editable()) {
+        if (settingsReady()) {
             row(left, 201, right - left, 31, 0xFF322B20);
             row(left, 201, 2, 31, AMBER);
             caption(label("claim_cost"), left + 7, 205, right - left - 14, AMBER);
-        } else notice(201, label("unavailable_values"), label("server_hint"));
+        } else if (settings == null) notice(201, label("unavailable_values"), label("server_hint"));
         commonActions();
     }
 
@@ -614,7 +751,7 @@ public final class ModConfigScreen extends ConfigScreen {
         row(left, 114, right - left, 36, CARD);
         caption(label("cost_item"), left + 7, 120, 167, TEXT);
         caption(label("cost_item_hint"), left + 7, 135, 167, MUTED);
-        if (!editable()) {
+        if (!settingsReady()) {
             button(293, 124, 91, Component.literal("—"), CARD, () -> {}).active = false;
             return;
         }
@@ -645,17 +782,31 @@ public final class ModConfigScreen extends ConfigScreen {
         row(left, py, right - left - inset, height, CARD);
         caption(label(key), left + 7, py + 6, 185 - inset, TEXT);
         caption(hint, left + 7, fieldY + 11, 185 - inset, MUTED);
-        if (editable()) field(293 - inset, fieldY, 91, label(key), value, 128, change);
+        if (settingsReady()) field(293 - inset, fieldY, 91, label(key), value, 128, change);
         else button(293 - inset, fieldY, 91, Component.literal("—"), CARD, () -> {}).active = false;
         if (unit != null) caption(label(unit), 388 - inset, fieldY + 4, 29, MUTED);
     }
 
     private void commonActions() {
-        footerNote(label(editable() ? "run_source" : "config_path"));
-        actions(label("apply"), this::save, editable());
+        footerNote(label(settingsReady() ? "run_source" : "config_path"));
+        actions(label("apply"), this::save, canApplySettings());
     }
 
     private void save() {
+        if (settings != null) {
+            if (page == Page.RUN) {
+                settings.save("temporaryTrain", Map.of(
+                    "temporaryTrain.emptyTimeoutSeconds", timeout,
+                    "temporaryTrain.maxCruiseSpeed", speed,
+                    "temporaryTrain.maxPhysicsCruiseSpeed", physicsSpeed,
+                    "temporaryTrain.stationStopSeconds", stop,
+                    "temporaryTrain.deleteCooldownSeconds", deleteCooldown));
+            } else if (page == Page.CLAIM) {
+                settings.save("trainClaims", Map.of("trainClaims.maxPerPlayer", limit,
+                    "trainClaims.costItem", item, "trainClaims.costCount", cost));
+            }
+            return;
+        }
         if (!editable()) return;
         try {
             int empty = Integer.parseInt(timeout);
@@ -704,6 +855,7 @@ public final class ModConfigScreen extends ConfigScreen {
     @Override
     public void tick() {
         super.tick();
+        if (settings != null) settings.tick();
         if (remote != null && remote.timedOut() && page == Page.GENERATION) redraw();
     }
 
@@ -922,7 +1074,8 @@ public final class ModConfigScreen extends ConfigScreen {
             return true;
         }
         if (vertical != 0 && page == Page.PERFORMANCE && mx >= left && mx < right && my >= 91 && my < 240) {
-            performance.scroll(vertical > 0 ? -1 : 1);
+            if (showExtra) extra.scroll(vertical > 0 ? -1 : 1);
+            else performance.scroll(vertical > 0 ? -1 : 1);
             return true;
         }
         if (vertical != 0 && page == Page.COMPATIBILITY
@@ -996,7 +1149,7 @@ public final class ModConfigScreen extends ConfigScreen {
         }
         if (page == Page.STATIONS) stationNames.renderPreview(graphics, font);
         if (page == Page.NAMES) names.renderPreview(graphics, font);
-        if (page == Page.CLAIM && editable()) {
+        if (page == Page.CLAIM && settingsReady()) {
             var id = ResourceLocation.tryParse(item);
             if (id != null && BuiltInRegistries.ITEM.containsKey(id)) {
                 text(graphics, font, label("claim_cost_preview", cost, BuiltInRegistries.ITEM.get(id).getDescription(), limit),

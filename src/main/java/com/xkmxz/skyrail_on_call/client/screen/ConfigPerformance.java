@@ -4,6 +4,7 @@ import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigScreen.*;
 
 import com.xkmxz.skyrail_on_call.config.Config;
+import java.util.Map;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import java.util.EnumMap;
 import net.minecraft.network.chat.Component;
@@ -71,6 +72,10 @@ final class ConfigPerformance {
         }
     }
 
+    void load(Map<String, String> values) {
+        for (Performance option : Performance.values()) draft.put(option, values.get("performance." + option.key));
+    }
+
     private static int visibleRows(Group tab) {
         return Math.min(4, tab.options.length);
     }
@@ -83,7 +88,7 @@ final class ConfigPerformance {
     }
 
     void render() {
-        boolean editable = screen.editable();
+        boolean editable = screen.settingsReady();
         screen.heading(label(advanced() ? "performance.advanced" : "performance"), label(editable ? group.key + "_hint" : "readonly_hint"));
         var client = Minecraft.getInstance();
         screen.button(311, 33, 104, PerformanceScreen.titleText(), AMBER,
@@ -126,7 +131,7 @@ final class ConfigPerformance {
         }
         screen.button(241, screen.footer(), 78, label("performance.reset"), METAL, this::reset);
         screen.button(324, screen.footer(), 47, label("back"), METAL, screen::onClose);
-        screen.button(375, screen.footer(), 47, label("apply"), AMBER, this::apply);
+        screen.button(375, screen.footer(), 47, label("apply"), AMBER, this::apply).active = screen.canApplySettings();
     }
 
     private void renderOption(Performance option, int y, int height, boolean editable) {
@@ -153,7 +158,7 @@ final class ConfigPerformance {
     }
 
     private void apply() {
-        if (!screen.editable()) return;
+        if (!screen.settingsReady()) return;
         var values = new EnumMap<Performance, Integer>(Performance.class);
         for (Group tab : Group.values()) {
             for (int i = 0; i < tab.options.length; i++) {
@@ -172,6 +177,18 @@ final class ConfigPerformance {
                 screen.message(label("performance.invalid", label("performance." + option.key), option.min, option.max));
                 return;
             }
+        }
+        if (screen.settings != null) {
+            if (values.get(Performance.WARMUP_RESUME_MS) >= values.get(Performance.WARMUP_MS)) {
+                group = Group.CACHE;
+                offset = group.options.length - visibleRows(group);
+                screen.message(label("admin.warmup"));
+                return;
+            }
+            var changes = new java.util.LinkedHashMap<String, String>();
+            values.forEach((option, value) -> changes.put("performance." + option.key, value.toString()));
+            screen.settings.save("performance", changes);
+            return;
         }
         screen.saveCommon(() -> Config.savePerformance(values));
     }

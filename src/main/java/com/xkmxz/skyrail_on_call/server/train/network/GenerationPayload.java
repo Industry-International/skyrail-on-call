@@ -1,6 +1,8 @@
 package com.xkmxz.skyrail_on_call.server.train.network;
 
 import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
+import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
 import com.xkmxz.skyrail_on_call.network.NetworkRegistry;
@@ -213,8 +215,12 @@ public final class GenerationPayload {
 
     private static void handle(Submission request, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player) || request.token() == 0) return;
-        if (!player.hasPermissions(2)) {
+        if (!player.hasPermissions(2) || !Config.remoteAdministration()) {
             NetworkGateway.reply(context, new State(request.token(), Result.DENIED));
+            return;
+        }
+        if (TrainRuntime.session(player).throttleConfig(request instanceof Conditional query && query.saving())) {
+            NetworkGateway.reply(context, new State(request.token(), Result.FAILED));
             return;
         }
         CustomPacketPayload response;

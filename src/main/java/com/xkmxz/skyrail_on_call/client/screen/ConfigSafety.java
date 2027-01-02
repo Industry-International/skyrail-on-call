@@ -4,6 +4,7 @@ import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigScreen.*;
 
 import com.xkmxz.skyrail_on_call.config.Config;
+import java.util.Map;
 import java.util.function.Consumer;
 import net.minecraft.network.chat.Component;
 
@@ -25,8 +26,15 @@ final class ConfigSafety {
         stop = Integer.toString(Config.stopDistance());
     }
 
+    void load(Map<String, String> values) {
+        prevent = Boolean.parseBoolean(values.get("safety.preventCollisions"));
+        intercept = Boolean.parseBoolean(values.get("safety.interceptCollisions"));
+        slow = values.get("safety.slowDistance");
+        stop = values.get("safety.stopDistance");
+    }
+
     void render() {
-        boolean local = screen.editable();
+        boolean local = screen.settingsReady();
         screen.heading(label("safety"), label(local ? "safety_hint" : "readonly_hint"));
         toggle(73, "preventCollisions", prevent, () -> prevent = !prevent);
         distance(107, "slowDistance", slow, Config.DEFAULT_SLOW, Config.MIN_SLOW, Config.MAX_SLOW, value -> slow = value);
@@ -45,16 +53,16 @@ final class ConfigSafety {
             screen.message(Component.empty());
         });
         screen.button(324, screen.footer(), 47, label("back"), METAL, screen::onClose);
-        screen.button(375, screen.footer(), 47, label("apply"), AMBER, this::apply);
+        screen.button(375, screen.footer(), 47, label("apply"), AMBER, this::apply).active = screen.canApplySettings();
     }
 
     private void toggle(int y, String option, boolean enabled, Runnable change) {
-        boolean local = screen.editable();
+        boolean local = screen.settingsReady();
         screen.row(96, y, 319, 30, CARD);
         screen.caption(label("safety." + option), 103, y + 4, 217, TEXT);
         screen.caption(label("safety." + option + "_hint"), 103, y + 17, 217, MUTED);
         var title = label(local ? enabled ? "toggle_on" : "toggle_off" : "compatibility_unreadable");
-        screen.button(326, y + 7, 81, title, enabled ? AMBER : METAL, () -> {
+        screen.button(326, y + 7, 81, title, local && enabled ? AMBER : METAL, () -> {
             change.run();
             screen.message(Component.empty());
         }).active = local;
@@ -67,7 +75,7 @@ final class ConfigSafety {
         screen.caption(title, 103, y + 2, 217, TEXT);
         screen.caption(label("safety." + option + "_hint"), 103, y + 13, 217, MUTED);
         screen.caption(label("performance.range", initial, unit, min, max, unit), 103, y + 24, 217, AMBER);
-        if (screen.editable()) {
+        if (screen.settingsReady()) {
             screen.field(326, y + 9, 53, title, value, 4, edit).setFilter(s -> s.chars().allMatch(Character::isDigit));
             screen.caption(unit, 383, y + 13, 31, MUTED);
         } else {
@@ -76,7 +84,7 @@ final class ConfigSafety {
     }
 
     private void apply() {
-        if (!screen.editable()) return;
+        if (!screen.settingsReady()) return;
         int slowValue = slow.isEmpty() ? 0 : Integer.parseInt(slow);
         int stopValue = stop.isEmpty() ? 0 : Integer.parseInt(stop);
         if (slowValue < Config.MIN_SLOW || slowValue > Config.MAX_SLOW) {
@@ -88,6 +96,14 @@ final class ConfigSafety {
         } else {
             boolean active = prevent;
             boolean guard = intercept;
+            if (screen.settings != null) {
+                screen.settings.save("safety", Map.of(
+                    "safety.preventCollisions", Boolean.toString(active),
+                    "safety.interceptCollisions", Boolean.toString(guard),
+                    "safety.slowDistance", Integer.toString(slowValue),
+                    "safety.stopDistance", Integer.toString(stopValue)));
+                return;
+            }
             screen.saveCommon(() -> Config.saveSafety(active, guard, slowValue, stopValue));
         }
     }

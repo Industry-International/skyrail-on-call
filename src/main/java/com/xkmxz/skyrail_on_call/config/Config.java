@@ -13,6 +13,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 public final class Config {
     private static final ModConfigSpec SPEC;
+    private static final ModConfigSpec.BooleanValue REMOTE_ADMIN;
     private static final ModConfigSpec.BooleanValue MONITOR;
     private static final ModConfigSpec.BooleanValue NETWORK;
     public static final ModConfigSpec.IntValue BROADCAST_DELIVERIES;
@@ -76,7 +77,7 @@ public final class Config {
         SPAWN("spawnCheck"), CHAIN("chainCheck"), RESERVE("cruiseReservation"),
         WAIT("pauseTimeout"), PASSING("passingCheck");
 
-        private final String key;
+        public final String key;
         public final String translation;
         private ModConfigSpec.BooleanValue value;
 
@@ -104,9 +105,10 @@ public final class Config {
 
     public static void saveSignals(java.util.Set<Signal> enabled, int seconds) {
         if (seconds < MIN_WAIT || seconds > MAX_WAIT) throw new IllegalArgumentException(WAIT_KEY);
-        MAX_WAIT_SECONDS.set(seconds);
-        for (Signal option : Signal.values()) option.value.set(enabled.contains(option));
-        SPEC.save();
+        var changes = new java.util.ArrayList<Change>();
+        changes.add(change(MAX_WAIT_SECONDS, seconds));
+        for (Signal option : Signal.values()) changes.add(change(option.value, enabled.contains(option)));
+        commit(changes);
     }
 
     public static final int DEFAULT_SLOW = 32, MIN_SLOW = 8, MAX_SLOW = 64;
@@ -127,11 +129,8 @@ public final class Config {
         if (slow < MIN_SLOW || slow > MAX_SLOW || stop < MIN_STOP || stop > MAX_STOP || stop >= slow) {
             throw new IllegalArgumentException("Invalid safety distances");
         }
-        PREVENT_COLLISIONS.set(prevent);
-        INTERCEPT_COLLISIONS.set(intercept);
-        SLOW_DISTANCE.set(slow);
-        STOP_DISTANCE.set(stop);
-        SPEC.save();
+        commit(List.of(change(PREVENT_COLLISIONS, prevent), change(INTERCEPT_COLLISIONS, intercept),
+            change(SLOW_DISTANCE, slow), change(STOP_DISTANCE, stop)));
     }
 
     public enum Performance {
@@ -196,8 +195,7 @@ public final class Config {
         settings.forEach((option, value) -> {
             if (value < option.min || value > option.max) throw new IllegalArgumentException(option.key);
         });
-        settings.forEach((option, value) -> option.value.set(value));
-        SPEC.save();
+        commit(settings.entrySet().stream().map(entry -> change(entry.getKey().value, entry.getValue())).toList());
     }
 
     public record Settings(int emptySeconds, double maxSpeed, double maxPhysicsSpeed, int stopSeconds, int deleteCooldownSeconds,
@@ -324,7 +322,34 @@ public final class Config {
             .comment(BundledLanguages.comments(safety + ".interceptCollisions.tooltip"))
             .define("interceptCollisions", true);
         builder.pop();
+        REMOTE_ADMIN = builder.comment("允许管理员远程管理本模组配置（含生成权重）。仅能在本地修改。")
+            .define("allowRemoteAdministration", true);
         SPEC = builder.build();
+    }
+
+    public static boolean remoteAdministration() {
+        return SPEC.isLoaded() && REMOTE_ADMIN.get();
+    }
+
+    public static String remoteModule(ModConfigSpec.ConfigValue<?> field) {
+        return field == ALLOW_STANDARD_STATION_DISASSEMBLY ? "compatibility" : field.getPath().getFirst();
+    }
+
+    // 显式开放标量字段，生成列表由目录协议按行校验。
+    public static List<ModConfigSpec.ConfigValue<?>> remoteFields() {
+        var fields = new java.util.ArrayList<ModConfigSpec.ConfigValue<?>>();
+        java.util.Collections.addAll(fields, EMPTY_TIMEOUT_SECONDS, DELETE_COOLDOWN_SECONDS,
+            MAX_CRUISE_SPEED, MAX_PHYSICS_CRUISE_SPEED, STATION_STOP_SECONDS, ALLOW_STANDARD_STATION_DISASSEMBLY,
+            CLAIM_LIMIT, CLAIM_COST_ITEM, CLAIM_COST_COUNT, STATION_MODE, MONITOR, NETWORK, SAMPLE_SECONDS,
+            HISTORY_SIZE, PREVIEW_BUDGET, PREVIEW_REQUESTS, BROADCAST_DELIVERIES, BROADCAST_KIB,
+            BROADCAST_DELAY, BROADCAST_BURST, BROADCAST_PRIORITY, ESTIMATOR_ENABLED, ESTIMATOR_WINDOW,
+            ESTIMATOR_MARGIN, DIAGNOSTICS_ENABLED, NAV_BUDGET, NAV_THRESHOLD, NAV_RATE, NAV_BURST,
+            NAV_GLOBAL, NAV_DELAY, MAX_WAIT_SECONDS, PREVENT_COLLISIONS, INTERCEPT_COLLISIONS,
+            SLOW_DISTANCE, STOP_DISTANCE);
+        fields.addAll(MODULES.values());
+        for (var option : Signal.values()) fields.add(option.value);
+        for (var option : Performance.values()) fields.add(option.value);
+        return List.copyOf(fields);
     }
 
     public static void register(ModContainer container) {
@@ -366,35 +391,68 @@ public final class Config {
     }
 
     public static void saveCompatibility(StationMode mode, boolean blockSummonedTrainDisassembly) {
-        STATION_MODE.set(mode);
-        ALLOW_STANDARD_STATION_DISASSEMBLY.set(!blockSummonedTrainDisassembly);
-        SPEC.save();
+        commit(List.of(change(STATION_MODE, mode),
+            change(ALLOW_STANDARD_STATION_DISASSEMBLY, !blockSummonedTrainDisassembly)));
     }
 
     public static void save(Settings settings) {
-        EMPTY_TIMEOUT_SECONDS.set(settings.emptySeconds());
-        MAX_CRUISE_SPEED.set(settings.maxSpeed());
-        MAX_PHYSICS_CRUISE_SPEED.set(settings.maxPhysicsSpeed());
-        STATION_STOP_SECONDS.set(settings.stopSeconds());
-        DELETE_COOLDOWN_SECONDS.set(settings.deleteCooldownSeconds());
-        ALLOW_STANDARD_STATION_DISASSEMBLY.set(!settings.blockSummonedTrainDisassembly());
-        CLAIM_LIMIT.set(settings.claimLimit());
-        CLAIM_COST_ITEM.set(settings.costItem().toString());
-        CLAIM_COST_COUNT.set(settings.costCount());
-        STATION_MODE.set(settings.stationMode());
-        saveGeneration(settings.generation());
+        commit(List.of(change(EMPTY_TIMEOUT_SECONDS, settings.emptySeconds()),
+            change(MAX_CRUISE_SPEED, settings.maxSpeed()), change(MAX_PHYSICS_CRUISE_SPEED, settings.maxPhysicsSpeed()),
+            change(STATION_STOP_SECONDS, settings.stopSeconds()), change(DELETE_COOLDOWN_SECONDS, settings.deleteCooldownSeconds()),
+            change(ALLOW_STANDARD_STATION_DISASSEMBLY, !settings.blockSummonedTrainDisassembly()),
+            change(CLAIM_LIMIT, settings.claimLimit()), change(CLAIM_COST_ITEM, settings.costItem().toString()),
+            change(CLAIM_COST_COUNT, settings.costCount()), change(STATION_MODE, settings.stationMode()),
+            change(PACK_WEIGHTS, TrainGeneration.encode(settings.generation().packs())),
+            change(ENABLED_GROUPS, TrainGeneration.encode(settings.generation().groups()))));
     }
 
     public static void saveGeneration(TrainGeneration generation) {
-        var previousPacks = PACK_WEIGHTS.get();
-        var previousGroups = ENABLED_GROUPS.get();
+        commit(List.of(change(PACK_WEIGHTS, TrainGeneration.encode(generation.packs())),
+            change(ENABLED_GROUPS, TrainGeneration.encode(generation.groups()))));
+    }
+
+    public record Change(Runnable apply, Runnable restore) {}
+
+    public static <T> Change change(ModConfigSpec.ConfigValue<T> field, T next) {
+        T previous = field.get();
+        return new Change(() -> field.set(next), () -> field.set(previous));
+    }
+
+    public static final class RollbackFailure extends RuntimeException {
+        private RollbackFailure(RuntimeException cause) {
+            super("Could not restore common.toml", cause);
+        }
+    }
+
+    public static void commit(List<Change> changes) {
+        if (changes.isEmpty()) return;
+        int started = 0;
         try {
-            PACK_WEIGHTS.set(TrainGeneration.encode(generation.packs()));
-            ENABLED_GROUPS.set(TrainGeneration.encode(generation.groups()));
+            for (var change : changes) {
+                started++;
+                change.apply.run();
+            }
             SPEC.save();
         } catch (RuntimeException failure) {
-            PACK_WEIGHTS.set(previousPacks);
-            ENABLED_GROUPS.set(previousGroups);
+            boolean restored = true;
+            while (started > 0) {
+                try {
+                    changes.get(--started).restore.run();
+                } catch (RuntimeException error) {
+                    restored = false;
+                    if (error != failure) failure.addSuppressed(error);
+                }
+            }
+            // NeoForge 原子替换文件后还会派发重载事件，事件异常时磁盘可能已经更新。
+            if (restored) {
+                try {
+                    SPEC.save();
+                } catch (RuntimeException error) {
+                    restored = false;
+                    if (error != failure) failure.addSuppressed(error);
+                }
+            }
+            if (!restored) throw new RollbackFailure(failure);
             throw failure;
         }
     }

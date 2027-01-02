@@ -9,6 +9,25 @@ public class NetworkSession {
     private final long monitorInterval;
     private long lastMonitor;
     private boolean requested;
+    private long configWindow;
+    private int configReads;
+    private long lastConfigWrite;
+
+    public boolean throttleConfig(boolean saving) {
+        long now = System.nanoTime();
+        if (saving) {
+            if (lastConfigWrite != 0 && now - lastConfigWrite < 1_000_000_000L) return true;
+            lastConfigWrite = now;
+            return false;
+        }
+        if (configReads == 0 || now - configWindow >= 1_000_000_000L) {
+            configWindow = now;
+            configReads = 0;
+        }
+        if (configReads >= 2) return true;
+        configReads++;
+        return false;
+    }
     private long signSequence;
     private long signToken;
     private GlobalPos sign;

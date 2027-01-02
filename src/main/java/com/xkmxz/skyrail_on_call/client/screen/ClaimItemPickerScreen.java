@@ -224,7 +224,7 @@ final class ClaimItemPickerScreen extends ConfigScreen {
     }
 
     private void confirm() {
-        if (!selection.isEmpty() && parent.editable()) onSelect.accept(itemId(selection));
+        if (!selection.isEmpty() && parent.canPickItem()) onSelect.accept(itemId(selection));
         onClose();
     }
 

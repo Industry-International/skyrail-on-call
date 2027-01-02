@@ -1,6 +1,8 @@
 package com.xkmxz.skyrail_on_call.client.config;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.client.network.ClientSession;
+import com.xkmxz.skyrail_on_call.server.config.ConfigPayload;
 import com.xkmxz.skyrail_on_call.client.screen.ModConfigScreen;
 import com.xkmxz.skyrail_on_call.client.screen.PerformanceScreen;
 import com.xkmxz.skyrail_on_call.server.train.network.DiagnosticsPayload;
@@ -35,6 +37,7 @@ public final class ClientConfig {
     }
 
     public ClientConfig(ModContainer container) {
+        ConfigPayload.setClientHandler(ClientSession::receiveConfig);
         GenerationPayload.setClientHandler(ModConfigScreen::receiveGeneration, ModConfigScreen::receiveGenerationSaved,
             ModConfigScreen::receiveGenerationWeights);
         MonitorPayload.setClientHandler(PerformanceScreen::receive);

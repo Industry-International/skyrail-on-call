@@ -130,7 +130,7 @@ final class RemoteGeneration {
         status = switch (state.result()) {
             case READY -> "remote_hint";
             case SAVED -> "remote_saved";
-            case DENIED -> "remote_denied";
+            case DENIED -> "admin.denied";
             case CONFLICT -> "remote_conflict";
             case TOO_LARGE -> "remote_large";
             default -> "remote_failed";
