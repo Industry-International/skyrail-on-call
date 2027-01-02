@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.train.traffic;
 
 import com.simibubi.create.content.trains.entity.Train;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -77,6 +78,7 @@ public final class Dispatch {
 
     List<Train> dependencies() {
         var peers = new ArrayList<>(signalBlocks.keySet());
+        peers.sort(Comparator.comparing(train -> train.id));
         if (physicalBlocker != null && !signalBlocks.containsKey(physicalBlocker)) peers.add(physicalBlocker);
         return peers;
     }

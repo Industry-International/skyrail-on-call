@@ -27,6 +27,7 @@ public final class TrainBodyGrid {
     private final Set<Train> dirty = new HashSet<>();
     private final List<Body> oversized = new ArrayList<>();
     private long reachQueries;
+    private long revision;
 
     private final TrainIndex index;
 
@@ -134,6 +135,7 @@ public final class TrainBodyGrid {
     }
 
     private void flush() {
+        revision++;
         for (var train : dirty) update(train);
         dirty.clear();
     }
@@ -159,8 +161,16 @@ public final class TrainBodyGrid {
         }
 
         double distanceSquared(Vec3 point) {
-            double t = lengthSq == 0 ? 0 : Math.clamp(point.subtract(from).dot(delta) / lengthSq, 0, 1);
-            return point.distanceToSqr(from.add(delta.scale(t)));
+            double projection = (point.x - from.x) * delta.x + (point.y - from.y) * delta.y
+                + (point.z - from.z) * delta.z;
+            double t = lengthSq == 0 ? 0 : Math.clamp(projection / lengthSq, 0, 1);
+            return point.distanceToSqr(from.x + delta.x * t, from.y + delta.y * t, from.z + delta.z * t);
+        }
+
+        boolean overlaps(int x, int y, int z) {
+            return Math.max(from.x, to.x) >= x - 2.5 && Math.min(from.x, to.x) <= x + 6.5
+                && Math.max(from.y, to.y) >= y - 2.5 && Math.min(from.y, to.y) <= y + 6.5
+                && Math.max(from.z, to.z) >= z - 2.5 && Math.min(from.z, to.z) <= z + 6.5;
         }
 
         boolean near(Vec3 point) {
@@ -174,6 +184,33 @@ public final class TrainBodyGrid {
         public final ResourceKey<Level> dimension;
         private final boolean checkCreate;
         private final boolean protectedOnly;
+        private List<Body> local;
+        private int localX, localY, localZ;
+        private long localRevision;
+
+        // 连续探测只复用同一小格的几何候选。保护资格和精确距离仍逐点判断。
+        private List<Body> nearby(Vec3 point) {
+            int x = (int) Math.floor(point.x) & ~3;
+            int y = (int) Math.floor(point.y) & ~3;
+            int z = (int) Math.floor(point.z) & ~3;
+            if (local != null && localRevision == grid.revision && x == localX && y == localY && z == localZ)
+                return local;
+            var bodies = grid.candidates(point);
+            if (bodies.size() < 12 && grid.oversized.isEmpty()) return bodies;
+            if (local == null) local = new ArrayList<>();
+            else local.clear();
+            localRevision = grid.revision;
+            localX = x;
+            localY = y;
+            localZ = z;
+            for (var body : bodies) {
+                if (body.owner != self && body.overlaps(x, y, z)) local.add(body);
+            }
+            for (var body : grid.oversized) {
+                if (body.owner != self && body.overlaps(x, y, z)) local.add(body);
+            }
+            return local;
+        }
 
         private Obstacles(TrainBodyGrid grid, Train self, boolean protectedOnly) {
             this.protectedOnly = protectedOnly;
@@ -219,7 +256,11 @@ public final class TrainBodyGrid {
             // 长距离或稀疏场景直接遍历车体，避免大量空格查询。
             long area = (long) (maxX - minX + 1) * (maxZ - minZ + 1);
             double distanceSquared = distance * distance;
-            if (grid.oversized.isEmpty() && area <= grid.cells.size()) {
+            if (area <= grid.cells.size()) {
+                for (var body : grid.oversized) {
+                    if (body.owner != self && body.distanceSquared(origin) <= distanceSquared && include(body.owner))
+                        return true;
+                }
                 // 同一线段可能覆盖多个格子，每次搜索只检查一次。
                 long query = ++grid.reachQueries;
                 for (int x = minX; x <= maxX; x++) {
@@ -227,7 +268,7 @@ public final class TrainBodyGrid {
                         var bodies = grid.cells.get(BlockPos.asLong(x, 0, z));
                         if (bodies == null) continue;
                         for (var body : bodies) {
-                            if (body.lastReachQuery == query) continue;
+                            if (body.owner == self || body.lastReachQuery == query) continue;
                             body.lastReachQuery = query;
                             if (body.distanceSquared(origin) <= distanceSquared && include(body.owner)) return true;
                         }
@@ -247,9 +288,8 @@ public final class TrainBodyGrid {
         }
 
         public boolean onTrack(Vec3 point) {
-            if (!grid.oversized.isEmpty()) return withinReach(point, 0.5);
-            for (var body : grid.candidates(point)) {
-                if (body.distanceSquared(point) <= 0.25 && include(body.owner)) return true;
+            for (var body : nearby(point)) {
+                if (body.owner != self && body.distanceSquared(point) <= 0.25 && include(body.owner)) return true;
             }
             return false;
         }
@@ -268,16 +308,9 @@ public final class TrainBodyGrid {
         }
 
         private Body firstBlocker(Vec3 point) {
-            if (!grid.oversized.isEmpty()) {
-                for (var train : grid.index.bodyCandidates()) {
-                    if (!include(train)) continue;
-                    for (var body : grid.segments.getOrDefault(train, List.of())) if (body.near(point)) return body;
-                }
-                return null;
-            }
             Body best = null;
-            for (var body : grid.candidates(point)) {
-                if (!body.near(point) || !include(body.owner)) continue;
+            for (var body : nearby(point)) {
+                if (body.owner == self || !body.near(point) || !include(body.owner)) continue;
                 if (best == null || grid.index.rank(body.owner) < grid.index.rank(best.owner)) best = body;
             }
             return best;

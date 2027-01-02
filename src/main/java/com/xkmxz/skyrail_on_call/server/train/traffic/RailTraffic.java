@@ -35,6 +35,8 @@ import net.minecraft.world.phys.Vec3;
 
 /** Server-thread traffic control. A route is valid only for the navigation that acquired it. */
 public final class RailTraffic {
+    private static final int MEETINGS_PER_ROUND = 4;
+    private static final int CYCLES_PER_ROUND = 2;
     private static final double STOP_GAP = 16;
     private static final double RESUME_GAP = 32;
     private static final double MIN_LOOKAHEAD = 128;
@@ -167,7 +169,9 @@ public final class RailTraffic {
     // Avoid a point inside the shared run, leaving both common approaches accessible.
     private static void planMeeting() {
         var traffic = components().traffic;
-        for (var train : traffic.routes.trains()) {
+        int checked = 0;
+        for (var train : traffic.routes.meetingOrder()) {
+            if (checked >= MEETINGS_PER_ROUND) break;
             var state = traffic.dispatch(train);
             var peer = state.oncoming;
             state.oncoming = null;
@@ -190,6 +194,8 @@ public final class RailTraffic {
                 state.checkedDetours.add(peer);
                 traffic.dispatch(peer).checkedDetours.add(train);
             }
+            checked++;
+            traffic.routes.meetingChecked(route);
             var blocked = meetingPoint(route, progress(train, route), other, progress(peer, other));
             if (blocked == null) continue;
             boolean yield = PRIORITY.compare(train, peer) > 0;
@@ -207,10 +213,9 @@ public final class RailTraffic {
 
     private static Vec3 meetingPoint(Route route, double start, Route other, double peerStart) {
         int first = -1;
-        for (int i = 0; i <= route.path.size(); i++) {
+        for (int i = firstSample(route, start); i <= route.path.size(); i++) {
             if (i < route.path.size()) {
                 var sample = route.path.get(i);
-                if (sample.distance < start) continue;
                 var match = other.conflict(sample, peerStart);
                 if (match != null && match.direction.dot(sample.direction) < -0.9) {
                     if (first < 0) first = i;
@@ -242,7 +247,17 @@ public final class RailTraffic {
         var seen = new HashSet<Train>();
         var path = new ArrayList<Visit>();
         var positions = new HashMap<Train, Integer>();
-        for (var start : traffic.dispatched()) {
+        int attempted = 0;
+        var starts = new ArrayList<Train>();
+        int offset = 0;
+        for (var train : traffic.dispatched()) {
+            var state = traffic.dispatch(train);
+            if (!state.ready(train)) continue;
+            if (state.order < traffic.cycleCursor()) offset++;
+            starts.add(train);
+        }
+        java.util.Collections.rotate(starts, -offset);
+        for (var start : starts) {
             var first = traffic.dispatch(start);
             if (!first.ready(start) || !seen.add(start)) continue;
             positions.put(start, 0);
@@ -264,7 +279,9 @@ public final class RailTraffic {
                         peers.put(cycle.get(i).train, cycle.get(i + 1).train);
                     }
                     peers.put(visit.train, next);
+                    traffic.resumeCyclesAfter(first.order);
                     if (unlock(cycle, peers)) return;
+                    if (++attempted >= CYCLES_PER_ROUND) return;
                 } else if (seen.add(next)) {
                     positions.put(next, path.size());
                     path.add(new Visit(next, state.dependencies().iterator()));
@@ -335,16 +352,44 @@ public final class RailTraffic {
         return yield;
     }
 
-    private static Sample entrance(Route route, double start, Route other, double cleared, double horizon) {
-        if (route.maxX + 2.5 < other.minX || other.maxX + 2.5 < route.minX
-            || route.maxZ + 2.5 < other.minZ || other.maxZ + 2.5 < route.minZ) return null;
+    private static int firstSample(Route route, double distance) {
         int begin = 0;
         int end = route.path.size();
         while (begin < end) {
             int mid = (begin + end) >>> 1;
-            if (route.path.get(mid).distance < start - 1) begin = mid + 1;
+            if (route.path.get(mid).distance < distance) begin = mid + 1;
             else end = mid;
         }
+        return begin;
+    }
+
+    // 只查询本次入口检测会访问的采样区间，已在让行的对象仍交给入口检测撤销。
+    private static Iterable<Train> approaching(RouteIndex routes, Route route, double start, double horizon,
+                                              Set<Train> yielding) {
+        if (routes.small() || route.path.isEmpty() || (start <= 1 && horizon >= route.length))
+            return routes.nearby(route, yielding);
+        double minX = Double.POSITIVE_INFINITY, maxX = Double.NEGATIVE_INFINITY;
+        double minY = Double.POSITIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY;
+        double minZ = Double.POSITIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+        for (int i = firstSample(route, start - 1); i < route.path.size(); i++) {
+            var sample = route.path.get(i);
+            if (sample.distance - start > horizon) break;
+            var point = sample.point;
+            minX = Math.min(minX, point.x);
+            maxX = Math.max(maxX, point.x);
+            minY = Math.min(minY, point.y);
+            maxY = Math.max(maxY, point.y);
+            minZ = Math.min(minZ, point.z);
+            maxZ = Math.max(maxZ, point.z);
+        }
+        if (minX > maxX) return routes.nearby(route, yielding);
+        return routes.nearby(route.dimension, minX, maxX, minY, maxY, minZ, maxZ, yielding);
+    }
+
+    private static Sample entrance(Route route, double start, Route other, double cleared, double horizon) {
+        if (route.maxX + 2.5 < other.minX || other.maxX + 2.5 < route.minX
+            || route.maxZ + 2.5 < other.minZ || other.maxZ + 2.5 < route.minZ) return null;
+        int begin = firstSample(route, start - 1);
         for (int i = begin; i < route.path.size(); i++) {
             var sample = route.path.get(i);
             if (sample.distance - start > horizon) break;
@@ -360,7 +405,7 @@ public final class RailTraffic {
         double start = progress(train, route);
         var trip = NavigationTrips.activeTrip(train);
         var routes = components().traffic.routes;
-        for (var other : routes.nearby(route, state.yieldsTo)) {
+        for (var other : approaching(routes, route, start, horizon, state.yieldsTo)) {
             var peer = routes.get(other);
             if (NavigationTrips.passingPair(trip, other)) continue;
             if (other == train || route.dimension != peer.dimension || !valid(other, peer)) continue;

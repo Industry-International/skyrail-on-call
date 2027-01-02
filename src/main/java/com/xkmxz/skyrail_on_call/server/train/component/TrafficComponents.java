@@ -7,8 +7,8 @@ import com.xkmxz.skyrail_on_call.server.train.runtime.ComponentLifecycle;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainPhase;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -21,9 +21,10 @@ public final class TrafficComponents {
     // 会车规划依赖登记顺序。
     public final RouteIndex routes = new RouteIndex();
     private final Set<Train> cruising = new HashSet<>();
-    private final Map<Train, Dispatch> dispatches = new HashMap<>();
+    private final Map<Train, Dispatch> dispatches = new LinkedHashMap<>();
     private long trafficTick;
     private long sequence;
+    private long cycleCursor;
 
     public long tick() {
         return trafficTick;
@@ -48,6 +49,14 @@ public final class TrafficComponents {
 
     public Set<Train> dispatched() {
         return Collections.unmodifiableSet(dispatches.keySet());
+    }
+
+    public long cycleCursor() {
+        return cycleCursor;
+    }
+
+    public void resumeCyclesAfter(long order) {
+        cycleCursor = order + 1;
     }
 
     public void markCruising(Train train) {

@@ -42,6 +42,7 @@ public final class RouteIndex {
     }
 
     private long sequence;
+    private long meetingCursor;
     private long queries;
     private long candidates;
     private long possible;
@@ -66,6 +67,10 @@ public final class RouteIndex {
         }
     }
 
+    boolean small() {
+        return routes.size() <= 16;
+    }
+
     public Route get(Train train) {
         return routes.get(train);
     }
@@ -74,8 +79,17 @@ public final class RouteIndex {
         return routes.containsKey(train);
     }
 
-    List<Train> trains() {
-        return List.copyOf(routes.keySet());
+    // 用登记序号轮转，撤销或替换路线后无需保留旧列车引用。
+    List<Train> meetingOrder() {
+        var ordered = new ArrayList<>(routes.keySet());
+        int first = 0;
+        while (first < ordered.size() && routes.get(ordered.get(first)).order < meetingCursor) first++;
+        java.util.Collections.rotate(ordered, -first);
+        return ordered;
+    }
+
+    void meetingChecked(Route route) {
+        meetingCursor = route.order + 1;
     }
 
     public void put(Train train, Route route) {
@@ -137,7 +151,7 @@ public final class RouteIndex {
         return nearby(dimension, minX, maxX, minY, maxY, minZ, maxZ, Set.of());
     }
 
-    private Iterable<Train> nearby(ResourceKey<Level> dimension, double minX, double maxX,
+    Iterable<Train> nearby(ResourceKey<Level> dimension, double minX, double maxX,
                                    double minY, double maxY, double minZ, double maxZ, Set<Train> yielding) {
         queries++;
         possible += routes.size();
@@ -146,7 +160,7 @@ public final class RouteIndex {
         if (region == null && yielding.isEmpty()) return List.of();
         var registered = routes.keySet();
         Set<Train> pool = registered;
-        if (routes.size() > 16 && !bounds.oversized() && region != null && region.oversized.size() < routes.size() / 2) {
+        if (!small() && !bounds.oversized() && region != null && region.oversized.size() < routes.size() / 2) {
             // 候选密集时直接按登记顺序过滤，省去大集合的合并和排序。
             int threshold = routes.size() / 2;
             var matches = new HashSet<>(yielding);

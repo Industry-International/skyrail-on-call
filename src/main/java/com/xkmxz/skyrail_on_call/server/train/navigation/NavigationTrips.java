@@ -593,6 +593,16 @@ public final class NavigationTrips {
         if (path == null) return false;
         var geometry = route(old.destination, path, CallJourney.front(train, forward ? 1 : -1));
         if (geometry.length == 0) return false;
+        if (blocked != null && crossesObstacle(geometry, blocked)) return false;
+        // Same destination instance: Create replaces the path in place without cancelling the trip.
+        if (old.destination.withEdgePoint(() -> train.navigation.startNavigation(path)) < 0) return false;
+        trip.plan = new Plan(old.destination, path, geometry, old.station, old.arrivalEnd);
+        RailTraffic.register(train, trip.plan);
+        Create.RAILWAYS.markTracksDirty();
+        return true;
+    }
+
+    private static boolean crossesObstacle(long[] geometry, Vec3 blocked) {
         var points = new ArrayList<Vec3>();
         for (var curve : TrackGeometry.decode(geometry)) {
             points.clear();
@@ -601,15 +611,10 @@ public final class NavigationTrips {
                 var from = points.get(i - 1);
                 var delta = points.get(i).subtract(from);
                 double t = blocked.subtract(from).dot(delta) / Math.max(1e-9, delta.lengthSqr());
-                if (from.add(delta.scale(Math.clamp(t, 0, 1))).distanceToSqr(blocked) <= 6.25) return false;
+                if (from.add(delta.scale(Math.clamp(t, 0, 1))).distanceToSqr(blocked) <= 6.25) return true;
             }
         }
-        // Same destination instance: Create replaces the path in place without cancelling the trip.
-        if (old.destination.withEdgePoint(() -> train.navigation.startNavigation(path)) < 0) return false;
-        trip.plan = new Plan(old.destination, path, geometry, old.station, old.arrivalEnd);
-        RailTraffic.register(train, trip.plan);
-        Create.RAILWAYS.markTracksDirty();
-        return true;
+        return false;
     }
 
     private static boolean start(Train train, Plan plan) {

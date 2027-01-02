@@ -74,7 +74,10 @@ public final class PassingMove {
         var first = direction > 0 ? rear.edge : graph.getConnectionsFrom(rear.node2).get(rear.node1);
         if (first == null) return null;
         double offset = direction > 0 ? rear.position : first.getLength() - rear.position;
-        var queue = new PriorityQueue<>(Comparator.comparingDouble(Step::distance));
+        var queue = new PriorityQueue<>(Comparator.comparingDouble(Step::distance)
+            .thenComparingInt(step -> step.edge.node1.getNetId())
+            .thenComparingInt(step -> step.edge.node2.getNetId())
+            .thenComparing(Comparator.comparingDouble(Step::free).reversed()));
         var visited = new HashSet<TrackEdge>();
         queue.add(new Step(first, 0, offset, false, 0));
         double required = RailTraffic.span(train) + MARGIN + 2;
