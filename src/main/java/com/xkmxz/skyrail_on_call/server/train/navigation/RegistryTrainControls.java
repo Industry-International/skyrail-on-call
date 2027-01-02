@@ -81,12 +81,27 @@ public final class RegistryTrainControls {
         return TrainClaims.message("remote_no_route");
     }
 
-    static List<RemoteTrackDestination> nearbyTargets(Train train, ResourceKey<Level> dimension, Vec3 player) {
-        return nearbyTargets(train, dimension, player, true);
+    static List<RemoteTrackDestination> nearbyTargets(Train train, ResourceKey<Level> dimension, Vec3 player,
+                                                     double maxDistanceSqr) {
+        TrackGraph graph = train.graph;
+        var index = ((TrackSpatialIndex.Owner) graph).skyrail$trackIndex();
+        List<RemoteTrackDestination> nearby = new ArrayList<>();
+        for (var edge : index.nearby(dimension, player, Math.sqrt(maxDistanceSqr))) {
+            double length = edge.getLength();
+            if (length <= 2 * POSITION_EPSILON) continue;
+            var reverse = graph.getConnectionsFrom(edge.node2).get(edge.node1);
+            if (reverse == null) continue;
+            double min = POSITION_EPSILON / length;
+            double fraction = closestFraction(graph, edge, player, min, 1 - min);
+            if (player.distanceToSqr(edge.getPosition(graph, fraction)) <= maxDistanceSqr)
+                nearby.add(new RemoteTrackDestination(graph, edge, reverse, fraction));
+        }
+        nearby.sort(Comparator.comparingDouble(target -> player.distanceToSqr(target.location)));
+        return nearby;
     }
 
-    static List<RemoteTrackDestination> nearbyTargets(Train train, ResourceKey<Level> dimension, Vec3 player,
-                                                     boolean limitToCurrentEnds) {
+    // 远程叫车可以继续尝试更远的可达轨道，保留全图搜索和列车两端限制。
+    private static List<RemoteTrackDestination> nearbyTargets(Train train, ResourceKey<Level> dimension, Vec3 player) {
         TrackGraph graph = train.graph;
         var front = CallJourney.front(train, 1);
         var back = CallJourney.front(train, -1);
@@ -109,10 +124,10 @@ public final class RegistryTrainControls {
                 double min = POSITION_EPSILON / length;
                 double max = 1 - min;
                 // On the starting edge Create can only approach a point ahead of the leading bogey.
-                if (limitToCurrentEnds && edge == front.edge) {
+                if (edge == front.edge) {
                     min = Math.max(min, front.position / length);
                 }
-                if (limitToCurrentEnds && train.doubleEnded && reverse == back.edge) {
+                if (train.doubleEnded && reverse == back.edge) {
                     min = Math.max(min, 1 - back.position / length);
                 }
                 if (min <= max) {

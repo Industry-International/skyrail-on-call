@@ -407,7 +407,7 @@ public final class NavigationTrips {
             candidates = List.of(new RemoteTrackDestination(train.graph, stop.edge, reverse, fraction),
                 new RemoteTrackDestination(train.graph, reverse, stop.edge, 1 - fraction));
         } else {
-            candidates = RegistryTrainControls.nearbyTargets(train, target.dimension(), point, false);
+            candidates = RegistryTrainControls.nearbyTargets(train, target.dimension(), point, exact ? 0.26 : 1024);
         }
         // 统计构造出的有向候选，包含距离筛选和提前命中前的全部候选。
         TrainRuntime.timings().previews.candidates(candidates.size());
@@ -415,7 +415,6 @@ public final class NavigationTrips {
         train.forEachTravellingPointBackwards((wheel, spacing) -> span[0] += spacing);
         Candidate best = null;
         for (var station : candidates) {
-            if (!bound && station.location.distanceToSqr(point) > (exact ? 0.26 : 1024)) break;
             int parkedEnd = station.aligns(train, 1) ? 1 : rearCab && station.aligns(train, -1) ? -1 : 0;
             if (parkedEnd != 0 && Math.abs(train.speed) <= 0.01) {
                 return new Plan(station, new DiscoveredPath(0, 0, new ArrayList<>(), station),
