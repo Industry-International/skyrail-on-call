@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.config;
 
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.config.ConfigHistory;
 import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
 import com.xkmxz.skyrail_on_call.network.NetworkRegistry;
 import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
@@ -112,12 +113,20 @@ public final class ConfigPayload {
             || !player.connection.hasChannel(State.TYPE)) return;
         State response;
         try {
+            boolean writing = !request.changes.isEmpty();
+            boolean limited = TrainRuntime.session(player).throttleConfig(writing);
             if (!player.hasPermissions(2) || !Config.remoteAdministration()) {
                 response = error(request, Result.DENIED);
-            } else if (TrainRuntime.session(player).throttleConfig(!request.changes.isEmpty())) {
+            } else if (limited) {
                 response = error(request, Result.BUSY);
             } else {
-                response = ServerConfig.handle(player, request);
+                response = switch (request.module) {
+                    case "history", "audit" -> ServerConfig.history(player, request);
+                    default -> ServerConfig.handle(player, request);
+                };
+            }
+            if (writing && !limited && response.result != Result.SAVED) {
+                ConfigHistory.rejected(ConfigHistory.Actor.player(player, "REMOTE_GUI", request.module), response.result.name());
             }
         } catch (Config.RollbackFailure failure) {
             LogUtils.getLogger().error("Config rollback failed for {}", player.getUUID(), failure);

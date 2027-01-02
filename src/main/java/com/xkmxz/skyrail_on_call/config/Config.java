@@ -42,6 +42,10 @@ public final class Config {
     private static final AtomicLong VERSION = new AtomicLong();
     private static volatile TickValues published;
 
+    static long version() {
+        return VERSION.get();
+    }
+
     public static void reloaded(ModConfigEvent.Reloading event) {
         if (event.getConfig().getSpec() == SPEC) VERSION.incrementAndGet();
     }
@@ -445,9 +449,13 @@ public final class Config {
             change(ENABLED_GROUPS, TrainGeneration.encode(settings.generation().groups()))));
     }
 
-    public static void saveGeneration(TrainGeneration generation) {
-        commit(List.of(change(PACK_WEIGHTS, TrainGeneration.encode(generation.packs())),
-            change(ENABLED_GROUPS, TrainGeneration.encode(generation.groups()))));
+    public static List<Change> generationChanges(TrainGeneration generation) {
+        return List.of(change(PACK_WEIGHTS, TrainGeneration.encode(generation.packs())),
+            change(ENABLED_GROUPS, TrainGeneration.encode(generation.groups())));
+    }
+
+    public static void saveGeneration(TrainGeneration generation, ConfigHistory.Actor actor) {
+        commit(generationChanges(generation), actor);
     }
 
     public record Change(Runnable apply, Runnable restore) {}
@@ -464,7 +472,32 @@ public final class Config {
     }
 
     public static void commit(List<Change> changes) {
+        var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+        if (server != null && server.isSameThread() && !server.isDedicatedServer()) {
+            for (var player : server.getPlayerList().getPlayers()) {
+                if (server.isSingleplayerOwner(player.getGameProfile())) {
+                    commit(changes, ConfigHistory.Actor.player(player, "LOCAL_GUI", "common"));
+                    return;
+                }
+            }
+        }
+        commit(changes, new ConfigHistory.Actor("local", null, 0, "LOCAL_GUI", "common"));
+    }
+
+    public static void commit(List<Change> changes, ConfigHistory.Actor actor) {
+        commit(changes, actor, null);
+    }
+
+    public static synchronized void commit(List<Change> changes, ConfigHistory.Actor actor,
+                                           ConfigHistory.Snapshot expected) {
         if (changes.isEmpty()) return;
+        ConfigHistory.Transaction transaction;
+        try {
+            transaction = ConfigHistory.prepare(actor);
+        } catch (RuntimeException error) {
+            ConfigHistory.rejected(actor, "BACKUP_FAILED");
+            throw error;
+        }
         int started = 0;
         try {
             for (var change : changes) {
@@ -472,6 +505,9 @@ public final class Config {
                 change.apply.run();
             }
             SPEC.save();
+            if (expected != null && !expected.revision().equals(ConfigHistory.capture().revision()))
+                throw new IllegalStateException("Restored configuration differs from backup");
+            ConfigHistory.saved(transaction);
             VERSION.incrementAndGet();
         } catch (RuntimeException failure) {
             boolean restored = true;
@@ -487,11 +523,13 @@ public final class Config {
             if (restored) {
                 try {
                     SPEC.save();
+                    restored = transaction.before().revision().equals(ConfigHistory.capture().revision());
                 } catch (RuntimeException error) {
                     restored = false;
                     if (error != failure) failure.addSuppressed(error);
                 }
             }
+            ConfigHistory.failed(transaction, restored);
             if (!restored) throw new RollbackFailure(failure);
             throw failure;
         }

@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.train.network;
 
 import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.config.ConfigHistory;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
@@ -215,17 +216,23 @@ public final class GenerationPayload {
 
     private static void handle(Submission request, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player) || request.token() == 0) return;
+        var actor = ConfigHistory.Actor.player(player, "REMOTE_GUI", "generation");
+        boolean writing = request instanceof Conditional update && update.saving();
         if (!player.hasPermissions(2) || !Config.remoteAdministration()) {
+            if (writing && !TrainRuntime.session(player).throttleConfig(true)) ConfigHistory.rejected(actor, "DENIED");
             NetworkGateway.reply(context, new State(request.token(), Result.DENIED));
             return;
         }
-        if (TrainRuntime.session(player).throttleConfig(request instanceof Conditional query && query.saving())) {
+        if (TrainRuntime.session(player).throttleConfig(writing)) {
             NetworkGateway.reply(context, new State(request.token(), Result.FAILED));
             return;
         }
         CustomPacketPayload response;
         try {
-            response = GenerationSettings.handle(request, player.clientInformation().language());
+            response = GenerationSettings.handle(request, player.clientInformation().language(), actor);
+            if (writing && !(response instanceof Saved)) {
+                ConfigHistory.rejected(actor, response instanceof State state ? state.result().name() : "CONFLICT");
+            }
         } catch (RuntimeException failure) {
             LogUtils.getLogger().warn("Could not process train generation settings for {}", player.getUUID(), failure);
             response = new State(request.token(), Result.FAILED);

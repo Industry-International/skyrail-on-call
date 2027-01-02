@@ -6,6 +6,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.config.ConfigHistory;
 import com.xkmxz.skyrail_on_call.config.TrainGeneration;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.network.chat.Component;
 
 final class GenerationCommands {
@@ -111,7 +113,10 @@ final class GenerationCommands {
         var updated = new TrainGeneration(packs, groups);
         if (!updated.equals(current)) {
             try {
-                Config.saveGeneration(updated);
+                var actor = source.getEntity() instanceof ServerPlayer player
+                    ? ConfigHistory.Actor.player(player, "COMMAND", "generation")
+                    : new ConfigHistory.Actor(source.getTextName(), null, 4, "COMMAND", "generation");
+                Config.saveGeneration(updated, actor);
             } catch (RuntimeException failure) {
                 LogUtils.getLogger().warn("Could not save generation settings for {}", id, failure);
                 source.sendFailure(Component.translatable("skyrail_on_call.config_screen.save_failed"));

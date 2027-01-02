@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.train.generation;
 
 import com.xkmxz.skyrail_on_call.server.network.SnapshotPolicy;
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.config.ConfigHistory;
 import com.xkmxz.skyrail_on_call.config.TrainGeneration;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Change;
@@ -26,7 +27,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 public final class GenerationSettings {
-    public static CustomPacketPayload handle(Submission request, String locale) {
+    public static CustomPacketPayload handle(Submission request, String locale, ConfigHistory.Actor actor) {
         var current = Config.generation();
         var entries = catalog(current, locale);
         if (entries.size() > GenerationPayload.MAX_ROWS || tooLarge(entries)) {
@@ -80,7 +81,7 @@ public final class GenerationSettings {
         }
         var updated = new TrainGeneration(packs, groups);
         UUID next = revision(updated, layout);
-        if (!updated.equals(current)) Config.saveGeneration(updated);
+        if (!updated.equals(current)) Config.saveGeneration(updated, actor);
         return new Saved(new Patch(request.token(), next, applied));
     }
 

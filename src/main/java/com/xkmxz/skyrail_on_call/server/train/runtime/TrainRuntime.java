@@ -228,6 +228,7 @@ public final class TrainRuntime {
         } catch (RuntimeException failure) {
             LogUtils.getLogger().warn("Could not fully release previous train runtime", failure);
         }
+        com.xkmxz.skyrail_on_call.config.ConfigHistory.beginSession();
         current = new TrainRuntime(event.getServer());
     }
 

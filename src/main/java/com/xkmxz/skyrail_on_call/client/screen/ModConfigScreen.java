@@ -504,6 +504,9 @@ public final class ModConfigScreen extends ConfigScreen {
 
     private void overview() {
         heading(label("overview"), label("overview_hint"));
+        var session = ClientSession.current();
+        if (session != null) button(298, 33, 118, label("history.title"), METAL,
+            () -> game().setScreen(new ConfigHistoryScreen(this, parent, session)));
         Page[] pages = Page.values();
         int first = 1 + overviewOffset * 2;
         for (int i = first; i < Math.min(first + 8, pages.length); i++) {

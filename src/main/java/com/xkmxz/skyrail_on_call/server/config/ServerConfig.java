@@ -1,11 +1,13 @@
 package com.xkmxz.skyrail_on_call.server.config;
 
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.config.ConfigHistory;
 import com.xkmxz.skyrail_on_call.server.network.SnapshotPolicy;
 import com.xkmxz.skyrail_on_call.server.config.ConfigPayload.Request;
 import com.xkmxz.skyrail_on_call.server.config.ConfigPayload.Result;
 import com.xkmxz.skyrail_on_call.server.config.ConfigPayload.State;
 import java.nio.charset.StandardCharsets;
+import com.xkmxz.skyrail_on_call.config.TrainGeneration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -18,7 +20,7 @@ import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.common.ModConfigSpec.ConfigValue;
 
 /** 仅由逻辑服务端处理。模块按权限拆分，避免普通管理员读写拆车策略。 */
-final class ServerConfig {
+public final class ServerConfig {
     private record Module(int permission, Map<String, ConfigValue<?>> fields) {}
     private static final Map<String, Module> MODULES = register();
 
@@ -122,8 +124,64 @@ final class ServerConfig {
         } catch (IllegalArgumentException invalid) {
             return ConfigPayload.error(request, Result.INVALID);
         }
-        Config.commit(updates);
+        Config.commit(updates, ConfigHistory.Actor.player(player, "REMOTE_GUI", request.module()));
         return new State(request.token(), request.module(), Result.SAVED, revision(request.module(), draft), applied);
+    }
+
+    static State history(ServerPlayer player, Request request) {
+        if (!player.hasPermissions(4)) return ConfigPayload.error(request, Result.DENIED);
+        return processHistory(request, ConfigHistory.Actor.player(player, "REMOTE_GUI", request.module()));
+    }
+
+    public static Result restore(net.minecraft.commands.CommandSourceStack source, String id, UUID revision) {
+        if (!source.hasPermission(4) || source.isPlayer() && !Config.remoteAdministration()) return Result.DENIED;
+        var actor = source.getEntity() instanceof ServerPlayer player
+            ? ConfigHistory.Actor.player(player, "COMMAND", "history")
+            : new ConfigHistory.Actor(source.getTextName(), null, 4, "COMMAND", "history");
+        if (id.length() != 50) return Result.INVALID;
+        var request = new Request(1, "history", revision, Map.of("restore", id));
+        var result = processHistory(request, actor).result();
+        if (result != Result.SAVED) ConfigHistory.rejected(actor, result.name());
+        return result;
+    }
+
+    private static State processHistory(Request request, ConfigHistory.Actor actor) {
+        UUID revision = ConfigHistory.currentRevision();
+        if (request.changes().isEmpty()) {
+            var entries = request.module().equals("audit") ? ConfigHistory.audit() : ConfigHistory.list();
+            return new State(request.token(), request.module(), Result.READY, revision, entries);
+        }
+        if (!request.module().equals("history") || !request.changes().keySet().equals(java.util.Set.of("restore")))
+            return ConfigPayload.error(request, Result.INVALID);
+        if (!revision.equals(request.revision())) return ConfigPayload.error(request, Result.CONFLICT);
+        var current = ConfigHistory.capture();
+        ConfigHistory.Snapshot backup;
+        String id = request.changes().get("restore");
+        var updates = new ArrayList<Config.Change>();
+        try {
+            backup = ConfigHistory.load(id);
+            if (!backup.values().keySet().equals(current.values().keySet())) throw new IllegalArgumentException();
+            for (var module : MODULES.entrySet()) {
+                for (var field : module.getValue().fields.entrySet()) {
+                    stage(field.getValue(), backup.values().get(field.getKey()), updates);
+                }
+                if (!valid(module.getKey(), backup.values())) throw new IllegalArgumentException();
+            }
+            var generation = backup.generation();
+            if (!generation.packs().entrySet().stream().allMatch(e -> TrainGeneration.validPack(e.toString()))
+                || !generation.groups().entrySet().stream().allMatch(e -> TrainGeneration.validGroup(e.toString())))
+                throw new IllegalArgumentException();
+            if (!generation.toString().equals(current.generation().toString()))
+                updates.addAll(Config.generationChanges(generation));
+        } catch (IllegalArgumentException | com.google.gson.JsonParseException invalid) {
+            return ConfigPayload.error(request, Result.INVALID);
+        }
+        if (!ConfigHistory.currentRevision().equals(revision)) return ConfigPayload.error(request, Result.CONFLICT);
+        var operation = new ConfigHistory.Actor(actor.name(), actor.id(), actor.permission(),
+            actor.source() + ":RESTORE:" + id, "history");
+        if (updates.isEmpty()) ConfigHistory.rejected(operation, "UNCHANGED");
+        else Config.commit(updates, operation, backup);
+        return new State(request.token(), request.module(), Result.SAVED, ConfigHistory.currentRevision(), Map.of());
     }
 
     private ServerConfig() {}
