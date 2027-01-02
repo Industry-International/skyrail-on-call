@@ -5,6 +5,7 @@ import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.config.ConfigPayload;
 import com.xkmxz.skyrail_on_call.server.config.ConfigPayload.State;
 import java.util.ArrayDeque;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -43,7 +44,7 @@ final class RemoteSettings {
         discard = pending != null;
         locked = false;
         retries = retryTicks = 0;
-        for (String module : modules) reads.add(module);
+        Collections.addAll(reads, modules);
         status = reads.isEmpty() ? Component.empty() : label("remote_loading");
         requestNext();
     }
@@ -74,7 +75,8 @@ final class RemoteSettings {
     }
 
     void save(String module, Map<String, String> draft) {
-        if (!ready() || locked()) return;
+        var connection = session;
+        if (connection == null || !ready() || locked()) return;
         var baseline = snapshots.get(module);
         if (baseline == null || !baseline.values.keySet().containsAll(draft.keySet())
             || draft.values().stream().anyMatch(value -> value.length() > 128)) {
@@ -101,19 +103,20 @@ final class RemoteSettings {
                     detail.append("\n").append(title).append("  " + before + " → " + value);
                 }
             });
+            //noinspection resource
             var client = screen.game();
             client.setScreen(new ConfirmScreen(confirmed -> {
-                if (!session.active()) return;
+                if (!connection.active()) return;
                 client.setScreen(screen);
-                if (confirmed && snapshots.get(module) == baseline) submit(module, baseline, changes);
+                if (confirmed && snapshots.get(module) == baseline) submit(connection, module, baseline, changes);
             }, label("admin.confirm", label("admin." + module)), detail));
             return;
         }
-        submit(module, baseline, changes);
+        submit(connection, module, baseline, changes);
     }
 
-    private void submit(String module, Snapshot baseline, Map<String, String> changes) {
-        pending = session.saveConfig(module, baseline.revision, changes);
+    private void submit(ClientSession connection, String module, Snapshot baseline, Map<String, String> changes) {
+        pending = connection.saveConfig(module, baseline.revision, changes);
         saving = true;
         status = label("remote_saving");
         screen.message(Component.empty());
@@ -162,7 +165,7 @@ final class RemoteSettings {
         switch (state.result()) {
             case READY -> {
                 if (saving || !module.equals(reads.peek()) || state.revision().equals(ConfigPayload.EMPTY)
-                    || !complete(module, state.values()) || !screen.loadSettings(module, state.values())) {
+                    || !complete(module, state.values()) || screen.loadSettingsFailed(module, state.values())) {
                     fail("admin.unavailable", true);
                     return;
                 }
@@ -180,7 +183,7 @@ final class RemoteSettings {
                 }
                 var values = new HashMap<>(baseline.values);
                 values.putAll(state.values());
-                if (!screen.loadSettings(module, values)) {
+                if (screen.loadSettingsFailed(module, values)) {
                     fail("admin.unknown", true);
                     return;
                 }

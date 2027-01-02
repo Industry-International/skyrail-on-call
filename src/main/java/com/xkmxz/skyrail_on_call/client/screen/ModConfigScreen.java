@@ -203,7 +203,7 @@ public final class ModConfigScreen extends ConfigScreen {
         }
     }
 
-    boolean loadSettings(String module, Map<String, String> values) {
+    boolean loadSettingsFailed(String module, Map<String, String> values) {
         switch (module) {
             case "temporaryTrain" -> {
                 timeout = values.get("temporaryTrain.emptyTimeoutSeconds");
@@ -221,9 +221,11 @@ public final class ModConfigScreen extends ConfigScreen {
                 !Boolean.parseBoolean(values.get("temporaryTrain.allowStandardStationDisassembly"));
             case "stationGeneration" -> {
                 try {
-                    stationMode = Config.StationMode.valueOf(values.get("stationGeneration.mode"));
+                    String mode = values.get("stationGeneration.mode");
+                    if (mode == null) return true;
+                    stationMode = Config.StationMode.valueOf(mode);
                 } catch (IllegalArgumentException invalid) {
-                    return false;
+                    return true;
                 }
             }
             case "signals" -> {
@@ -237,7 +239,7 @@ public final class ModConfigScreen extends ConfigScreen {
             case "safety" -> safety.load(values);
             default -> extra.load(values);
         }
-        return true;
+        return false;
     }
 
     void openExtra() {
@@ -508,8 +510,10 @@ public final class ModConfigScreen extends ConfigScreen {
     private void overview() {
         heading(label("overview"), label("overview_hint"));
         var session = ClientSession.current();
-        if (session != null) button(298, 33, 118, label("history.title"), METAL,
-            () -> game().setScreen(new ConfigHistoryScreen(this, parent, session)));
+        if (session != null) button(298, 33, 118, label("history.title"), METAL, () -> {
+            //noinspection resource
+            game().setScreen(new ConfigHistoryScreen(this, parent, session));
+        });
         Page[] pages = Page.values();
         int first = 1 + overviewOffset * 2;
         for (int i = first; i < Math.min(first + 8, pages.length); i++) {

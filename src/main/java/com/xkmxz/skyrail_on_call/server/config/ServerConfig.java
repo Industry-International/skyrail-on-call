@@ -79,13 +79,13 @@ public final class ServerConfig {
         return format(value);
     }
 
-    private static boolean valid(String module, Map<String, String> draft) {
+    private static boolean violatesConstraints(String module, Map<String, String> draft) {
         return switch (module) {
             case "safety" -> Integer.parseInt(draft.get("safety.slowDistance"))
-                > Integer.parseInt(draft.get("safety.stopDistance"));
+                <= Integer.parseInt(draft.get("safety.stopDistance"));
             case "performance" -> Integer.parseInt(draft.get("performance.warmupResumeMillis"))
-                < Integer.parseInt(draft.get("performance.warmupPauseMillis"));
-            default -> true;
+                >= Integer.parseInt(draft.get("performance.warmupPauseMillis"));
+            default -> false;
         };
     }
 
@@ -118,7 +118,7 @@ public final class ServerConfig {
                     return completedFuture(ConfigPayload.error(request, Result.INVALID));
                 if (!canonical.equals(draft.put(key, canonical))) applied.put(key, canonical);
             }
-            if (!valid(request.module(), draft))
+            if (violatesConstraints(request.module(), draft))
                 return completedFuture(ConfigPayload.error(request, Result.INVALID));
         } catch (IllegalArgumentException invalid) {
             return completedFuture(ConfigPayload.error(request, Result.INVALID));
@@ -205,7 +205,7 @@ public final class ServerConfig {
                     String value = backup.values().get(field.getKey());
                     if (!value.equals(stage(field.getValue(), value, updates))) throw new IllegalArgumentException();
                 }
-                if (!valid(module.getKey(), backup.values())) throw new IllegalArgumentException();
+                if (violatesConstraints(module.getKey(), backup.values())) throw new IllegalArgumentException();
             }
             var generation = backup.generation();
             if (!generation.packs().entrySet().stream().allMatch(e -> TrainGeneration.validPack(e.toString()))
