@@ -12,6 +12,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
 import net.minecraft.network.chat.Component;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 
@@ -86,6 +87,32 @@ final class RemoteSettings {
             screen.message(label("admin.unchanged"));
             return;
         }
+        if (module.equals("safety") || module.equals("signals") || module.equals("compatibility")) {
+            var detail = Component.empty().append(label("admin.risk"));
+            changes.forEach((key, value) -> {
+                String before = baseline.values.get(key);
+                if (module.equals("compatibility")) {
+                    detail.append("\n").append(label("block_disassembly")).append("  ")
+                        .append(label(Boolean.parseBoolean(before) ? "toggle_off" : "toggle_on"))
+                        .append(" → ").append(label(Boolean.parseBoolean(value) ? "toggle_off" : "toggle_on"));
+                } else {
+                    var title = module.equals("signals") ? Component.translatable("skyrail_on_call.configuration." + key)
+                        : label(key);
+                    detail.append("\n").append(title).append("  " + before + " → " + value);
+                }
+            });
+            var client = screen.game();
+            client.setScreen(new ConfirmScreen(confirmed -> {
+                if (!session.active()) return;
+                client.setScreen(screen);
+                if (confirmed && snapshots.get(module) == baseline) submit(module, baseline, changes);
+            }, label("admin.confirm", label("admin." + module)), detail));
+            return;
+        }
+        submit(module, baseline, changes);
+    }
+
+    private void submit(String module, Snapshot baseline, Map<String, String> changes) {
         pending = session.saveConfig(module, baseline.revision, changes);
         saving = true;
         status = label("remote_saving");

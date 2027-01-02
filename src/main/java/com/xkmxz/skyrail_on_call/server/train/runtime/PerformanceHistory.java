@@ -20,7 +20,6 @@ public final class PerformanceHistory {
     private final ArrayDeque<Sample> samples = new ArrayDeque<>();
     private final long[] sums = new long[SERIES];
     private final long[] peaks = new long[SERIES];
-    private long nextConfigCheck;
     private long started;
     private int ticks;
     private int mask;
@@ -56,10 +55,6 @@ public final class PerformanceHistory {
 
     void record(long[] current, TrainIndex index) {
         long now = System.nanoTime();
-        if (seconds == 0 || now - nextConfigCheck >= 0) {
-            configure(now);
-            nextConfigCheck = now + 1_000_000_000L;
-        }
         if (mask == 0) return;
         ticks++;
         long combined = 0;
@@ -90,11 +85,11 @@ public final class PerformanceHistory {
         reset(now);
     }
 
-    private void configure(long now) {
+    void configure(long now) {
         int enabled = Config.monitoredStages();
         if (enabled != 0) enabled |= 1 << TOTAL;
-        int interval = Config.SAMPLE_SECONDS.get();
-        capacity = Config.HISTORY_SIZE.get();
+        int interval = Config.runtime(Config.SAMPLE_SECONDS);
+        capacity = Config.runtime(Config.HISTORY_SIZE);
         if (mask != enabled || seconds != interval) {
             mask = enabled;
             seconds = interval;

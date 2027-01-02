@@ -32,7 +32,8 @@ final class DiskMaintenance {
     private boolean initialScan;
     private boolean carriageDirty;
     private final java.util.Set<Path> directories = new java.util.HashSet<>();
-    private final java.util.Set<Path> unscanned = new java.util.LinkedHashSet<>();
+    private final List<Path> observed = new ArrayList<>();
+    private int nextScan;
     private final Map<Path, Long> routeSizes = new HashMap<>();
     private volatile long routeBytes = -1;
     private volatile long carriageBytes = -1;
@@ -81,23 +82,28 @@ final class DiskMaintenance {
         return limitBytes <= 0;
     }
 
-    void beginTick() {
+    synchronized void beginTick() {
+        long bytes = (long) Performance.DISK_MB.get() << 20;
+        long age = Performance.DISK_DAYS.get() * 86_400_000L;
+        int cars = Performance.CARRIAGE_FILES.get();
+        // 只重置游标。重新启用也要检查停用期间留下的文件。
+        if (bytes != limitBytes || age != lifetime) nextScan = 0;
+        if (cars != carriageLimit) initialScan = false;
+        limitBytes = bytes;
+        lifetime = age;
+        carriageLimit = cars;
         scheduler.beginTick();
         carriageScheduler.beginTick();
-        limitBytes = (long) Performance.DISK_MB.get() << 20;
-        lifetime = Performance.DISK_DAYS.get() * 86_400_000L;
-        carriageLimit = Performance.CARRIAGE_FILES.get();
     }
 
     synchronized void observe(Path directory) {
-        if (directories.add(directory)) unscanned.add(directory);
+        if (directories.add(directory)) observed.add(directory);
     }
 
     public synchronized void allowBackground(boolean maintenanceOnly) {
-        if (!unscanned.isEmpty()) {
-            var path = unscanned.iterator().next();
-            if (scheduler.submit(Priority.MAINTENANCE, new DirectoryJob<>(path, null)))
-                unscanned.remove(path);
+        if (limitBytes > 0 && nextScan < observed.size()) {
+            var path = observed.get(nextScan);
+            if (scheduler.submit(Priority.MAINTENANCE, new DirectoryJob<>(path, null))) nextScan++;
         }
         scheduler.allowBackground(maintenanceOnly);
     }

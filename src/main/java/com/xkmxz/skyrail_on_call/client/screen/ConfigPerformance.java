@@ -178,13 +178,13 @@ final class ConfigPerformance {
                 return;
             }
         }
+        if (values.get(Performance.WARMUP_RESUME_MS) >= values.get(Performance.WARMUP_MS)) {
+            group = Group.CACHE;
+            offset = group.options.length - visibleRows(group);
+            screen.message(label("admin.warmup"));
+            return;
+        }
         if (screen.settings != null) {
-            if (values.get(Performance.WARMUP_RESUME_MS) >= values.get(Performance.WARMUP_MS)) {
-                group = Group.CACHE;
-                offset = group.options.length - visibleRows(group);
-                screen.message(label("admin.warmup"));
-                return;
-            }
             var changes = new java.util.LinkedHashMap<String, String>();
             values.forEach((option, value) -> changes.put("performance." + option.key, value.toString()));
             screen.settings.save("performance", changes);

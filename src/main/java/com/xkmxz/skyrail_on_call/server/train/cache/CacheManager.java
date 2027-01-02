@@ -21,6 +21,7 @@ public final class CacheManager {
     private record World(UUID id, String folder) {}
 
     private final Map<String, MemoryCache<?, ?>> modules = new LinkedHashMap<>();
+    private final java.util.ArrayDeque<MemoryCache<?, ?>> rotation = new java.util.ArrayDeque<>();
     private World world;
     private final CacheIoScheduler scheduler = new CacheIoScheduler(false);
     private final CacheIoScheduler carriages = new CacheIoScheduler(true);
@@ -123,14 +124,16 @@ public final class CacheManager {
                                              ToIntFunction<V> weight) {
         var module = new MemoryCache<K, V>(name, () -> tick, capacity, idleTicks, weight);
         if (modules.putIfAbsent(name, module) != null) throw new IllegalArgumentException(name);
+        rotation.addLast(module);
         return module;
     }
 
     private void maintain() {
         int remaining = 16;
-        for (var module : modules.values()) {
+        for (int i = 0; i < rotation.size() && remaining > 0; i++) {
+            var module = rotation.removeFirst();
+            rotation.addLast(module);
             remaining -= module.trim(remaining);
-            if (remaining == 0) break;
         }
     }
 

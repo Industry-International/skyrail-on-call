@@ -1,4 +1,6 @@
 {
+  "skyrail_on_call.config_screen.admin.confirm": "Change server settings for %s?",
+  "skyrail_on_call.config_screen.admin.risk": "Review these changes before applying them to trains on the server.",
   "skyrail_on_call.config_screen.admin.server": "Server",
   "skyrail_on_call.config_screen.admin.mixed": "Local + server",
   "skyrail_on_call.config_screen.admin.overview": "Server access depends on permissions. Keys and UI preferences are local.",

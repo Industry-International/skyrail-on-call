@@ -121,7 +121,7 @@ public final class BroadcastScheduler {
     }
 
     private static int priorityDelay() {
-        return Math.min(Config.BROADCAST_PRIORITY.get(), Config.BROADCAST_DELAY.get());
+        return Math.min(Config.runtime(Config.BROADCAST_PRIORITY), Config.runtime(Config.BROADCAST_DELAY));
     }
 
     public void finishPreparation(Train train) {
@@ -147,9 +147,9 @@ public final class BroadcastScheduler {
             budgetTick = tick;
             deliveries = estimatedBytes = 0;
         }
-        long people = Config.BROADCAST_DELIVERIES.get();
-        long bytes = Config.BROADCAST_KIB.get() * 1024L;
-        int burst = Config.BROADCAST_BURST.get();
+        long people = Config.runtime(Config.BROADCAST_DELIVERIES);
+        long bytes = Config.runtime(Config.BROADCAST_KIB) * 1024L;
+        int burst = Config.runtime(Config.BROADCAST_BURST);
         recipients.refresh(tick, people, people * burst);
         payload.refresh(tick, bytes, bytes * burst);
     }
@@ -212,7 +212,7 @@ public final class BroadcastScheduler {
                 continue;
             }
             int wait = budgetTick - update.queuedAt;
-            int delay = update.change == TrainChange.OWNER ? Config.BROADCAST_DELAY.get() : priorityDelay();
+            int delay = update.change == TrainChange.OWNER ? Config.runtime(Config.BROADCAST_DELAY) : priorityDelay();
             if (blocked(train.carriages.size(), wait, delay)) continue;
             send(train, update.change, wait);
             iterator.remove();

@@ -27,12 +27,22 @@ public final class PayloadEstimator {
         }
 
         synchronized int estimate(int fallback) {
-            if (count == 0 || !Config.ESTIMATOR_ENABLED.get()) return fallback;
-            return (int) Math.ceil(Math.max(average, p90) * (1 + Config.ESTIMATOR_MARGIN.get() / 100.0));
+            if (count == 0 || !Config.runtime(Config.ESTIMATOR_ENABLED)) return fallback;
+            return (int) Math.ceil(Math.max(average, p90) * (1 + Config.runtime(Config.ESTIMATOR_MARGIN) / 100.0));
         }
     }
 
     private final Samples[] groups = new Samples[5];
+
+    private int window = -1;
+
+    public void configure() {
+        int next = Config.runtime(Config.ESTIMATOR_ENABLED) ? Config.runtime(Config.ESTIMATOR_WINDOW) : 0;
+        if (window == next) return;
+        window = next;
+        // 已发送载荷的编码回调只持有上一组样本，不会重置新窗口。
+        Arrays.setAll(groups, i -> new Samples());
+    }
 
     public PayloadEstimator() {
         Arrays.setAll(groups, i -> new Samples());
@@ -51,11 +61,11 @@ public final class PayloadEstimator {
 
     public java.util.function.IntConsumer feedback(int cars, int estimate, NetworkDiagnostics diagnostics) {
         var samples = group(cars);
-        int window = Config.ESTIMATOR_ENABLED.get() ? Config.ESTIMATOR_WINDOW.get() : 0;
+        int sampleWindow = window;
         var received = new java.util.concurrent.atomic.AtomicBoolean();
         return size -> {
             if (!received.compareAndSet(false, true)) return;
-            if (window > 0) samples.record(size, window);
+            if (sampleWindow > 0) samples.record(size, sampleWindow);
             diagnostics.estimate(estimate, size);
         };
     }

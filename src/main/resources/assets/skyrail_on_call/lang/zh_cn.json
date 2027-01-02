@@ -1,4 +1,6 @@
 {
+  "skyrail_on_call.config_screen.admin.confirm": "确认修改服务端的%s？",
+  "skyrail_on_call.config_screen.admin.risk": "以下修改会影响服务器上的列车，请核对后确认。",
   "skyrail_on_call.config_screen.admin.server": "服务端",
   "skyrail_on_call.config_screen.admin.mixed": "本地与服务端",
   "skyrail_on_call.config_screen.admin.overview": "服务端配置按权限开放，按键和界面偏好保存在本地。",

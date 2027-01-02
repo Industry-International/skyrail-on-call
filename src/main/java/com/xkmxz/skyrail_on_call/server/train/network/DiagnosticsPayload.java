@@ -51,8 +51,8 @@ public final class DiagnosticsPayload {
                         snapshot.peaks()[i], snapshot.largest()[i]));
                 }
             }
-            return new Report(Config.BROADCAST_DELIVERIES.get(), Config.BROADCAST_KIB.get(),
-                Config.BROADCAST_DELAY.get(), TrainRuntime.syncQueue().budget(), snapshot != null,
+            return new Report(Config.runtime(Config.BROADCAST_DELIVERIES), Config.runtime(Config.BROADCAST_KIB),
+                Config.runtime(Config.BROADCAST_DELAY), TrainRuntime.syncQueue().budget(), snapshot != null,
                 snapshot == null ? 0 : snapshot.broadcasts(), snapshot == null ? 0 : snapshot.recipients(), List.copyOf(rows));
         }
     }

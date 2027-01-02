@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.cache;
 
 import com.mojang.logging.LogUtils;
+import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -102,16 +103,18 @@ final class CacheIoScheduler {
         credits = 0;
         paused = true;
         if (carriage) {
-            enabled = com.xkmxz.skyrail_on_call.config.Config.Performance.CARRIAGE_FILES.get() > 0;
-            readCredits = com.xkmxz.skyrail_on_call.config.Config.Performance.CARRIAGE_READS.get();
-            schedule();
+            enabled = Performance.CARRIAGE_FILES.get() > 0;
+            readCredits = Performance.CARRIAGE_READS.get();
+        } else {
+            enabled = Performance.DISK_MB.get() > 0;
         }
+        if (carriage || !enabled) schedule();
     }
 
     synchronized void allowBackground(boolean maintenanceOnly) {
         this.maintenanceOnly = maintenanceOnly;
         paused = false;
-        credits = carriage ? 1 : com.xkmxz.skyrail_on_call.config.Config.Performance.IO_BATCHES.get();
+        credits = carriage ? 1 : Performance.IO_BATCHES.get();
         schedule();
     }
 

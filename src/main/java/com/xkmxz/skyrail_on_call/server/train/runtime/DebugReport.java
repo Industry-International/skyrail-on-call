@@ -99,8 +99,8 @@ public final class DebugReport {
         line("maxWaitTicks=" + Config.maxWaitTicks() + " stopDistance=" + Config.stopDistance()
             + " slowDistance=" + Config.slowDistance() + " prevent=" + Config.preventCollisions()
             + " intercept=" + Config.interceptCollisions() + " stationMode=" + Config.stationMode());
-        line("navBudget=" + Config.NAV_BUDGET.get() + " thresholdKiB=" + Config.NAV_THRESHOLD.get()
-            + " previewMs=" + Config.PREVIEW_BUDGET.get() + " previewRequests=" + Config.PREVIEW_REQUESTS.get());
+        line("navBudget=" + Config.runtime(Config.NAV_BUDGET) + " thresholdKiB=" + Config.runtime(Config.NAV_THRESHOLD)
+            + " previewMs=" + Config.runtime(Config.PREVIEW_BUDGET) + " previewRequests=" + Config.runtime(Config.PREVIEW_REQUESTS));
         line("生成=" + Config.generation() + " 编组=" + TrainTemplates.seriesIds());
         line("不可用=" + TrainTemplates.unavailableSeries() + " 缺少方块=" + TrainTemplates.missingSeriesBlocks());
     }

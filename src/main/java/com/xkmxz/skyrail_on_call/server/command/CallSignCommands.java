@@ -125,7 +125,7 @@ public final class CallSignCommands {
     private static void network(CommandSourceStack source) {
         var budget = TrainRuntime.syncQueue().budget();
         source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.network_budget",
-            Config.BROADCAST_DELIVERIES.get(), Config.BROADCAST_KIB.get(), Config.BROADCAST_DELAY.get(),
+            Config.runtime(Config.BROADCAST_DELIVERIES), Config.runtime(Config.BROADCAST_KIB), Config.runtime(Config.BROADCAST_DELAY),
             budget.queued(), budget.oldest()), false);
         source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.network_peaks",
             budget.limitedTicks(), budget.forced(), budget.peakDeliveries(), budget.peakBytes()), false);

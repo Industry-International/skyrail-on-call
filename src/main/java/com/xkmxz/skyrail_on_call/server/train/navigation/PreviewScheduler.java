@@ -52,8 +52,8 @@ public final class PreviewScheduler {
     public void tick() {
         if (queue.isEmpty()) return;
         long start = System.nanoTime();
-        long budget = Config.PREVIEW_BUDGET.get() * 1_000_000L;
-        int limit = Config.PREVIEW_REQUESTS.get();
+        long budget = Config.runtime(Config.PREVIEW_BUDGET) * 1_000_000L;
+        int limit = Config.runtime(Config.PREVIEW_REQUESTS);
         var served = new HashSet<UUID>();
         while (!queue.isEmpty() && served.size() < limit) {
             if (!served.isEmpty() && System.nanoTime() - start >= budget) break;

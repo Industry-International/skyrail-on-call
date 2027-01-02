@@ -87,8 +87,10 @@ public final class MemoryCache<K, V> {
 
     public void put(K key, V value) {
         invalidate(key);
-        int cost = Math.max(1, weigh.applyAsInt(value));
         int limit = capacity.getAsInt();
+        // 缩容积压只由刻末预算消化，同键旧值仍须失效。
+        if (weight > limit) return;
+        int cost = Math.max(1, weigh.applyAsInt(value));
         if (cost > limit) return;
         // 大条目不能在一次插入中触发整表清理。
         int remaining = 16;

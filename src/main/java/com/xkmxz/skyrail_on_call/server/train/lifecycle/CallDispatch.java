@@ -1406,6 +1406,8 @@ final class CallDispatch {
         final int checksum;
         final TravellingPoint origin;
         final SignalControl.Scan lock;
+        final boolean chain = Signal.CHAIN.enabled();
+        final boolean reserve = Signal.RESERVE.enabled();
         final ArrayDeque<Probe> queue = new ArrayDeque<>();
         final ArrayDeque<ApproachRoute> deferred = new ArrayDeque<>();
         final ArrayDeque<Exit> cached = new ArrayDeque<>();
@@ -1450,6 +1452,7 @@ final class CallDispatch {
         }
 
         boolean step(Tickets tickets, JourneyState current, TravellingPoint head, long now) {
+            if (chain != Signal.CHAIN.enabled() || reserve != Signal.RESERVE.enabled()) return true;
             if (journey != current || train.graph != graph || head.edge != origin.edge || head.position != origin.position
                 || graph.getChecksum() != checksum || ((SignalControl.TrackRevision) graph).skyrail$revision() != revision
                 || Create.RAILWAYS.trackNetworks.get(graph.id) != graph) return true;

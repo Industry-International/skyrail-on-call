@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.train.runtime;
 
+import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationMenu;
 import com.xkmxz.skyrail_on_call.train.monitor.MemoryHistory;
@@ -232,7 +233,11 @@ public final class TrainRuntime {
 
     private void shutdown() {
         phase = TrainPhase.STOPPING;
-        events.close();
+        try {
+            events.close();
+        } finally {
+            Config.releaseTick();
+        }
     }
 
     public static synchronized void stopping(ServerStoppingEvent event) {
@@ -273,9 +278,15 @@ public final class TrainRuntime {
         runtime.advance(TrainPhase.IDLE, TrainPhase.PREPARE);
         runtime.tickStart = System.nanoTime();
         try {
-            runtime.traffic.configure(com.xkmxz.skyrail_on_call.config.Config.monitorNetwork());
-            runtime.traffic.diagnostics.configure(com.xkmxz.skyrail_on_call.config.Config.DIAGNOSTICS_ENABLED.get());
-            runtime.timings.previews.configure(com.xkmxz.skyrail_on_call.config.Config.monitorPreviews());
+            boolean updated = Config.publishTick();
+            runtime.traffic.configure(Config.monitorNetwork());
+            runtime.traffic.diagnostics.configure(Config.runtime(Config.DIAGNOSTICS_ENABLED));
+            runtime.timings.previews.configure(Config.monitorPreviews());
+            if (updated) {
+                runtime.traffic.estimator.configure();
+                runtime.timings.history().configure(System.nanoTime());
+                runtime.healthyTicks = 0;
+            }
             runtime.events.beginTick();
             if (!runtime.cacheStarted) {
                 runtime.caches.bind(event.getServer());
@@ -351,7 +362,7 @@ public final class TrainRuntime {
 
     private void updateWarmupLoad(MinecraftServer server) {
         if (overloaded(server) || !warmupPaused) return;
-        long resume = Performance.WARMUP_RESUME_MS.get() * 1_000_000L;
+        long resume = Math.min(Performance.WARMUP_RESUME_MS.get(), Performance.WARMUP_MS.get() - 1) * 1_000_000L;
         if (server.getAverageTickTimeNanos() > resume || System.nanoTime() - tickStart > resume) {
             healthyTicks = 0;
         } else if (++healthyTicks >= Performance.WARMUP_HEALTHY.get()) {

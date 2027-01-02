@@ -3,6 +3,9 @@ package com.xkmxz.skyrail_on_call.config;
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
 import java.util.EnumMap;
+import java.util.IdentityHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import net.neoforged.fml.event.config.ModConfigEvent;
 import java.util.Locale;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.List;
@@ -34,8 +37,41 @@ public final class Config {
     public static final ModConfigSpec.IntValue PREVIEW_BUDGET;
     public static final ModConfigSpec.IntValue PREVIEW_REQUESTS;
 
+    // 集成服与客户端共用 COMMON。只有逻辑服务端线程读取已发布的刻快照。
+    private record TickValues(Thread owner, long version, IdentityHashMap<ModConfigSpec.ConfigValue<?>, Object> values) {}
+    private static final AtomicLong VERSION = new AtomicLong();
+    private static volatile TickValues published;
+
+    public static void reloaded(ModConfigEvent.Reloading event) {
+        if (event.getConfig().getSpec() == SPEC) VERSION.incrementAndGet();
+    }
+
+    public static boolean publishTick() {
+        long version = VERSION.get();
+        var previous = published;
+        if (previous != null && previous.owner == Thread.currentThread() && previous.version == version) return false;
+        var values = new IdentityHashMap<ModConfigSpec.ConfigValue<?>, Object>();
+        for (var field : remoteFields()) values.put(field, field.get());
+        if (version != VERSION.get()) return false;
+        published = new TickValues(Thread.currentThread(), version, values);
+        return true;
+    }
+
+    public static void releaseTick() {
+        published = null;
+    }
+
+    public static <T> T runtime(ModConfigSpec.ConfigValue<T> field) {
+        var snapshot = published;
+        if (snapshot == null || snapshot.owner != Thread.currentThread()) return field.get();
+        // 每个键只存入该 ConfigValue 自己的 get() 结果。
+        @SuppressWarnings("unchecked")
+        T value = (T) snapshot.values.get(field);
+        return value != null ? value : field.get();
+    }
+
     public static boolean monitorNetwork() {
-        return MONITOR.get() && NETWORK.get();
+        return runtime(MONITOR) && runtime(NETWORK);
     }
 
     public static final ModConfigSpec.IntValue SAMPLE_SECONDS;
@@ -43,14 +79,14 @@ public final class Config {
     private static final EnumMap<Stage, ModConfigSpec.BooleanValue> MODULES = new EnumMap<>(Stage.class);
 
     public static boolean monitorPreviews() {
-        return MONITOR.get() && MODULES.get(Stage.NAVIGATION).get();
+        return runtime(MONITOR) && runtime(MODULES.get(Stage.NAVIGATION));
     }
 
     public static int monitoredStages() {
-        if (!MONITOR.get()) return 0;
+        if (!runtime(MONITOR)) return 0;
         int mask = 0;
         for (var entry : MODULES.entrySet()) {
-            if (entry.getValue().get()) mask |= 1 << entry.getKey().ordinal();
+            if (runtime(entry.getValue())) mask |= 1 << entry.getKey().ordinal();
         }
         return mask;
     }
@@ -87,7 +123,7 @@ public final class Config {
         }
 
         public boolean enabled() {
-            return value.get();
+            return runtime(value);
         }
     }
 
@@ -96,7 +132,7 @@ public final class Config {
     private static final ModConfigSpec.IntValue MAX_WAIT_SECONDS;
 
     public static int maxWaitSeconds() {
-        return MAX_WAIT_SECONDS.get();
+        return runtime(MAX_WAIT_SECONDS);
     }
 
     public static int maxWaitTicks() {
@@ -116,13 +152,13 @@ public final class Config {
     private static final ModConfigSpec.BooleanValue PREVENT_COLLISIONS, INTERCEPT_COLLISIONS;
     private static final ModConfigSpec.IntValue SLOW_DISTANCE, STOP_DISTANCE;
 
-    public static boolean preventCollisions() { return PREVENT_COLLISIONS.get(); }
-    public static boolean interceptCollisions() { return INTERCEPT_COLLISIONS.get(); }
-    public static int stopDistance() { return STOP_DISTANCE.get(); }
+    public static boolean preventCollisions() { return runtime(PREVENT_COLLISIONS); }
+    public static boolean interceptCollisions() { return runtime(INTERCEPT_COLLISIONS); }
+    public static int stopDistance() { return runtime(STOP_DISTANCE); }
 
     public static int slowDistance() {
         // 手动编辑 TOML 可能导致距离顺序颠倒，优先保留停车距离。
-        return Math.max(SLOW_DISTANCE.get(), stopDistance() + 1);
+        return Math.max(runtime(SLOW_DISTANCE), stopDistance() + 1);
     }
 
     public static void saveSafety(boolean prevent, boolean intercept, int slow, int stop) {
@@ -187,7 +223,7 @@ public final class Config {
         }
 
         public int get() {
-            return value.get();
+            return runtime(value);
         }
     }
 
@@ -195,6 +231,9 @@ public final class Config {
         settings.forEach((option, value) -> {
             if (value < option.min || value > option.max) throw new IllegalArgumentException(option.key);
         });
+        if (settings.getOrDefault(Performance.WARMUP_RESUME_MS, Performance.WARMUP_RESUME_MS.value.get())
+            >= settings.getOrDefault(Performance.WARMUP_MS, Performance.WARMUP_MS.value.get()))
+            throw new IllegalArgumentException("warmupResumeMillis");
         commit(settings.entrySet().stream().map(entry -> change(entry.getKey().value, entry.getValue())).toList());
     }
 
@@ -357,11 +396,11 @@ public final class Config {
     }
 
     public static long emptyTimeoutTicks() {
-        return EMPTY_TIMEOUT_SECONDS.get() * 20L;
+        return runtime(EMPTY_TIMEOUT_SECONDS) * 20L;
     }
 
     public static boolean allowStandardStationDisassembly() {
-        return ALLOW_STANDARD_STATION_DISASSEMBLY.get();
+        return runtime(ALLOW_STANDARD_STATION_DISASSEMBLY);
     }
 
     public static TrainGeneration generation() {
@@ -376,14 +415,14 @@ public final class Config {
     }
 
     public static Settings settings() {
-        return new Settings(EMPTY_TIMEOUT_SECONDS.get(), MAX_CRUISE_SPEED.get(), maxPhysicsCruiseSpeed(),
-            STATION_STOP_SECONDS.get(), deleteCooldownSeconds(),
+        return new Settings(runtime(EMPTY_TIMEOUT_SECONDS), runtime(MAX_CRUISE_SPEED), maxPhysicsCruiseSpeed(),
+            runtime(STATION_STOP_SECONDS), deleteCooldownSeconds(),
             CLAIM_LIMIT.get(), claimCostItem(), CLAIM_COST_COUNT.get(), generation(), stationMode(),
             !allowStandardStationDisassembly());
     }
 
     public static StationMode stationMode() {
-        return STATION_MODE.get();
+        return runtime(STATION_MODE);
     }
 
     public static boolean isLoaded() {
@@ -433,6 +472,7 @@ public final class Config {
                 change.apply.run();
             }
             SPEC.save();
+            VERSION.incrementAndGet();
         } catch (RuntimeException failure) {
             boolean restored = true;
             while (started > 0) {
@@ -458,11 +498,11 @@ public final class Config {
     }
 
     public static double maxCruiseSpeed() {
-        return MAX_CRUISE_SPEED.get() / 20;
+        return runtime(MAX_CRUISE_SPEED) / 20;
     }
 
     public static double maxPhysicsCruiseSpeed() {
-        return MAX_PHYSICS_CRUISE_SPEED.get();
+        return runtime(MAX_PHYSICS_CRUISE_SPEED);
     }
 
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
@@ -471,7 +511,7 @@ public final class Config {
     }
 
     public static int stationStopSeconds() {
-        return STATION_STOP_SECONDS.get();
+        return runtime(STATION_STOP_SECONDS);
     }
 
     public static int claimLimit() {

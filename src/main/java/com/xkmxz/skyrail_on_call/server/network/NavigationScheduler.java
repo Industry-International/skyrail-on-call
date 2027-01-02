@@ -44,7 +44,7 @@ public final class NavigationScheduler {
 
     public void submit(ServerPlayer player, NavigationMenu menu, long bytes, boolean recovery, BooleanSupplier send) {
         if (player.containerMenu != menu || !menu.stillValid(player)) return;
-        if (!Config.NAV_BUDGET.get() || bytes < Config.NAV_THRESHOLD.get() * 1024L) {
+        if (!Config.runtime(Config.NAV_BUDGET) || bytes < Config.runtime(Config.NAV_THRESHOLD) * 1024L) {
             queue.remove(player.connection);
             send.getAsBoolean();
             return;
@@ -58,8 +58,8 @@ public final class NavigationScheduler {
         if (queue.isEmpty()) return;
         int tick = server.getTickCount();
         // 以 1/20 字节为单位，保留低速率的补充余数。
-        long rate = Config.NAV_GLOBAL.get() * 1024L;
-        long burst = Config.NAV_BURST.get() * 1024L * 20;
+        long rate = Config.runtime(Config.NAV_GLOBAL) * 1024L;
+        long burst = Config.runtime(Config.NAV_BURST) * 1024L * 20;
         global.refresh(tick, rate, Math.max(rate, burst));
         flush(tick, burst, true);
         flush(tick, burst, false);
@@ -78,14 +78,14 @@ public final class NavigationScheduler {
                 continue;
             }
             var local = connections.computeIfAbsent(entry.getKey(), key -> new NetworkBudget());
-            local.refresh(tick, Config.NAV_RATE.get() * 1024L, burst);
+            local.refresh(tick, Config.runtime(Config.NAV_RATE) * 1024L, burst);
             long cost = task.bytes * 20;
-            if (Config.NAV_BUDGET.get()) {
+            if (Config.runtime(Config.NAV_BUDGET)) {
                 boolean limited = local.blocked(cost);
                 boolean shared = global.blocked(cost);
                 if (limited) diagnostics.count(Metric.CONNECTION);
                 if (shared) diagnostics.count(Metric.GLOBAL);
-                if ((limited || shared) && tick - task.since < Config.NAV_DELAY.get()) continue;
+                if ((limited || shared) && tick - task.since < Config.runtime(Config.NAV_DELAY)) continue;
             }
             iterator.remove();
             if (!task.send.getAsBoolean()) continue;
