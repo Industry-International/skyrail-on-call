@@ -139,7 +139,7 @@ public final class StationBindings extends SavedData {
         }
     }
 
-    private boolean insert(Link link) {
+    private boolean insertIfAbsent(Link link) {
         if (at(link.sign) != null || at(link.platform) != null || ids.containsKey(link.id)) return false;
         signs.put(link.sign, link);
         platforms.put(link.platform, link);
@@ -148,12 +148,14 @@ public final class StationBindings extends SavedData {
     }
 
     boolean bind(ServerLevel level, CallSignEntity sign, Link link, GlobalStation station) {
-        if (!insert(link)) return false;
-        BoundCallStops.remove(level, sign);
-        NavigationStations.updateTrack(level, link.sign, link.track);
-        initializeName(level, link, station.name, sign);
-        setDirty();
-        return true;
+        if (insertIfAbsent(link)) {
+            BoundCallStops.remove(level, sign);
+            NavigationStations.updateTrack(level, link.sign, link.track);
+            initializeName(level, link, station.name, sign);
+            setDirty();
+            return true;
+        }
+        return false;
     }
 
     public void remove(ServerLevel level, BlockPos endpoint) {
@@ -181,7 +183,7 @@ public final class StationBindings extends SavedData {
             var link = new Link(BlockPos.of(entry.getLong("Sign")), BlockPos.of(entry.getLong("Station")),
                 entry.getUUID("Id"), BlockPos.of(entry.getLong("Track")),
                 entry.contains("Original", Tag.TAG_LONG) ? BlockPos.of(entry.getLong("Original")) : null);
-            if (!bindings.insert(link) || !entry.contains("BoundName", Tag.TAG_STRING)) continue;
+            if (!bindings.insertIfAbsent(link) || !entry.contains("BoundName", Tag.TAG_STRING)) continue;
             try {
                 var name = Component.Serializer.fromJson(entry.getString("BoundName"), registries);
                 if (name != null) bindings.names.put(link.id, new BoundName(name,

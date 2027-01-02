@@ -116,7 +116,7 @@ public final class CallJourney {
                         || StationStops.headAligned(train, stop.platform()))) {
                         SignalControl.release(train);
                         MotionResolver.park(train, ConstraintSource.STATION);
-                        if (stop != null && stop.platform() != null && !StationStops.arrive(train, stop.platform())) {
+                        if (stop != null && stop.platform() != null && !StationStops.arrive(train, stop.platform(), 1)) {
                             failApproach(server, train, journey, now);
                             break;
                         }

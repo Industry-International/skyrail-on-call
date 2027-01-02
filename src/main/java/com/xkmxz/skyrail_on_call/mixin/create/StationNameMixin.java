@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 
+@SuppressWarnings("unused")
 @Mixin(value = StationBlockEntity.class, remap = false)
 abstract class StationNameMixin {
     @Inject(method = "updateName", at = @At("HEAD"))

@@ -278,10 +278,6 @@ public final class StationStops {
         }
     }
 
-    public static boolean arrive(Train train, GlobalStation platform) {
-        return arrive(train, platform, 1);
-    }
-
     public static boolean arrive(Train train, GlobalStation platform, int direction) {
         if (train.speed != 0 || !platformAligned(train, platform, direction)) return false;
         var present = platform.getPresentTrain();
@@ -334,7 +330,7 @@ public final class StationStops {
             // 站点紧邻轨道边界时，先走完进入目标边所需的最后一小段。
             if (stop.distance() > 0 && !headAligned(train, stop.platform())) return stop.distance();
             MotionResolver.park(train, ConstraintSource.STATION);
-            if (!arrive(train, stop.platform())) {
+            if (!arrive(train, stop.platform(), 1)) {
                 dockFailures++;
                 return 0;
             }
