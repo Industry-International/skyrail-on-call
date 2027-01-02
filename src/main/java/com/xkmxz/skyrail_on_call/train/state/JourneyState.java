@@ -1,6 +1,11 @@
 package com.xkmxz.skyrail_on_call.train.state;
 
+import com.simibubi.create.content.trains.graph.TrackNodeLocation;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -17,6 +22,16 @@ public final class JourneyState {
     private long phaseSince;
     private boolean carriedPassenger;
     private int signalWaitTicks;
+    private Map<TrackNodeLocation, TrackNodeLocation> exits = Map.of();
+
+    public Map<TrackNodeLocation, TrackNodeLocation> exits() {
+        return exits;
+    }
+
+    public JourneyState withExits(Map<TrackNodeLocation, TrackNodeLocation> route) {
+        exits = Map.copyOf(route);
+        return this;
+    }
 
     public JourneyState(BlockPos stop, Direction axis, int direction, long now) {
         this(stop, axis, direction, now, 0);
@@ -90,6 +105,7 @@ public final class JourneyState {
     }
 
     public void enterPhase(Phase next, long now) {
+        if (next != Phase.APPROACH) exits = Map.of();
         phase = next;
         phaseSince = now;
     }
@@ -105,6 +121,18 @@ public final class JourneyState {
         tag.putInt("ArrivalSide", arrivalSide);
         if (phase == Phase.APPROACH && signalWaitTicks > 0) tag.putInt("SignalWaitTicks", signalWaitTicks);
         if (platform != null) tag.putUUID("Platform", platform);
+        if (!exits.isEmpty()) {
+            var palette = new com.simibubi.create.content.trains.graph.DimensionPalette();
+            var rows = new ListTag();
+            exits.forEach((junction, exit) -> {
+                var row = new CompoundTag();
+                row.put("Junction", junction.write(palette));
+                row.put("Exit", exit.write(palette));
+                rows.add(row);
+            });
+            tag.put("ApproachExits", rows);
+            palette.write(tag);
+        }
         return tag;
     }
 
@@ -121,6 +149,16 @@ public final class JourneyState {
             journey.phase = Phase.valueOf(tag.getString("Phase"));
         } catch (IllegalArgumentException ignored) {
             journey.phase = Phase.EMPTY;
+        }
+        if (journey.phase == Phase.APPROACH && tag.contains("ApproachExits")) {
+            var palette = com.simibubi.create.content.trains.graph.DimensionPalette.read(tag);
+            var route = new HashMap<TrackNodeLocation, TrackNodeLocation>();
+            for (var entry : tag.getList("ApproachExits", Tag.TAG_COMPOUND)) {
+                var row = (CompoundTag) entry;
+                route.put(TrackNodeLocation.read(row.getCompound("Junction"), palette),
+                    TrackNodeLocation.read(row.getCompound("Exit"), palette));
+            }
+            journey.withExits(route);
         }
         journey.carriedPassenger = tag.getBoolean("CarriedPassenger");
         return journey;

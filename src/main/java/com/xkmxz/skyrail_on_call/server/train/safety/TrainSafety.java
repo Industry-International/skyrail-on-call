@@ -4,6 +4,7 @@ import static com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime.compon
 
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
+import com.xkmxz.skyrail_on_call.server.train.journey.ApproachRoute;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
@@ -92,6 +93,7 @@ public final class TrainSafety {
         var selector = follow != null ? probe.follow(follow, found -> unresolved[0] |= !found)
             : train.navigation.destination == null
             ? train.navigation.control(probe) : train.navigation.controlSignalScout();
+        if (follow == null && direction > 0) selector = ApproachRoute.control(train, probe, selector);
         var dimension = front.node1.getLocation().getDimension();
         if (obstacles.onTrack(probe.getPosition(train.graph))) return 0;
         for (double at = 0; at < horizon;) {

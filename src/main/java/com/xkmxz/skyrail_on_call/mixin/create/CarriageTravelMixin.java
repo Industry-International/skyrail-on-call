@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackGraph;
+import com.xkmxz.skyrail_on_call.server.train.journey.ApproachRoute;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainPhase;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
@@ -41,6 +42,9 @@ abstract class CarriageTravelMixin {
                 var follow = distance > 0
                     ? (previousPoint != null ? previousPoint : frontCarriage)
                     : (nextPoint != null ? nextPoint : backCarriage);
+                if (follow == null && distance > 0) {
+                    trackSelector = ApproachRoute.control(carriage.train, point, trackSelector);
+                }
                 distance = MotionResolver.limitTravel(carriage.train, point, distance, follow);
             }
             var edge = point.edge;

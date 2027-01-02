@@ -215,17 +215,17 @@ public final class CallJourney {
         }
         int direction = journey.direction();
         if (stop.platform() != null && direction != 1) return Double.POSITIVE_INFINITY;
-        return approachDistance(stop, front(train, direction), direction, journey.arrivalSide());
+        return approachDistance(stop, front(train, direction), direction, journey.arrivalSide(), ApproachRoute.of(train));
     }
 
-    public static boolean canApproachPlatform(TrainPlacement.TrackAnchor stop, TravellingPoint head, int side) {
+    public static boolean canApproachPlatform(TrainPlacement.TrackAnchor stop, TravellingPoint head, int side, ApproachRoute route) {
         return stop.platform() != null && stop.allows(side)
-            && Double.isFinite(approachDistance(stop, head, 1, side));
+            && Double.isFinite(approachDistance(stop, head, 1, side, route));
     }
 
-    private static double approachDistance(TrainPlacement.TrackAnchor stop, TravellingPoint head, int direction, int side) {
+    private static double approachDistance(TrainPlacement.TrackAnchor stop, TravellingPoint head, int direction, int side, ApproachRoute route) {
         var graph = stop.graph();
-        TravellingPoint target = stop.point();
+        TravellingPoint target = copy(stop.point());
         double wheelOffset = AllBlocks.SMALL_BOGEY.get().getWheelPointSpacing() / 2;
         if (stop.platform() == null && !followTrack(graph, target, wheelOffset * side)) {
             return Double.POSITIVE_INFINITY;
@@ -233,7 +233,7 @@ public final class CallJourney {
         // 站台只接受指定的有向边。普通叫车牌仍允许从任一侧接近。
         var platform = stop.platform();
         TravellingPoint scout = copy(head);
-        var platformProbe = platform == null ? null : new PlatformProbe(platform);
+        var platformProbe = platform == null ? null : new PlatformProbe(platform, route);
         for (double distance = 0; distance <= MAX_APPROACH_DISTANCE + 2; distance += SCOUT_STEP) {
             double delta = distanceOnEdge(scout, target, direction);
             if (platform != null && Double.isFinite(delta) && !platform.canApproachFrom(scout.node2)) {
@@ -248,7 +248,7 @@ public final class CallJourney {
 
             TravellingPoint before = copy(scout);
             var reason = advance(graph, scout, direction * SCOUT_STEP, null,
-                platformProbe == null ? null : platformProbe.listener, false);
+                platformProbe == null ? null : platformProbe.listener, false, null, 0, route);
             if (platformProbe != null && platformProbe.crossed) {
                 if (reason == StopReason.JUNCTION || reason == StopReason.PORTAL
                     || !platform.canApproachFrom(scout.node2)) return Double.POSITIVE_INFINITY;
@@ -264,7 +264,7 @@ public final class CallJourney {
                 while (high - low > EPSILON / 4) {
                     double mid = (low + high) / 2;
                     var probe = copy(before);
-                    if (followTrack(graph, probe, direction * mid)
+                    if (followRoute(graph, probe, direction * mid, route)
                         && distanceOnEdge(probe, target, direction) > 0) {
                         low = mid;
                     } else {
@@ -282,7 +282,14 @@ public final class CallJourney {
         private boolean crossed;
         private final TravellingPoint.IEdgePointListener listener;
 
+        private final ApproachRoute route;
+
         PlatformProbe(GlobalStation platform) {
+            this(platform, ApproachRoute.EMPTY);
+        }
+
+        PlatformProbe(GlobalStation platform, ApproachRoute route) {
+            this.route = route;
             listener = (offset, point) -> {
                 if (point.getFirst() != platform) return false;
                 crossed = true;
@@ -305,7 +312,7 @@ public final class CallJourney {
 
         private boolean reaches(TrackGraph graph, TravellingPoint from, double distance, SignalControl.Scan signals) {
             crossed = false;
-            var reason = advance(graph, copy(from), distance, null, listener, false, signals, 0);
+            var reason = advance(graph, copy(from), distance, null, listener, false, signals, 0, route);
             return crossed && reason != StopReason.JUNCTION && reason != StopReason.PORTAL;
         }
     }
@@ -428,13 +435,14 @@ public final class CallJourney {
         StopReason reason = StopReason.NONE;
         StationStops.Stop stop = null;
         Vec3 previous = scout.getPosition(train.graph);
-        while (clear < lookAhead) {
+        while (clear < lookAhead && clear < remaining) {
             Vec3 from = previous;
             var startEdge = scout.edge;
             double startPosition = scout.position;
             boolean upsideDown = scout.upsideDown;
             StationStops.Stop[] found = {null};
             double step = Math.min(SCOUT_STEP, remaining - clear);
+            if (clear + step <= clear) break;
             signals.noteCrossing(scout, clear, step);
             reason = advance(train.graph, scout, direction * step, train,
                 stops == null || stop != null ? null : (offset, edgePoint) -> {
@@ -558,7 +566,7 @@ public final class CallJourney {
         return new TravellingPoint(point.node1, point.node2, point.edge, point.position, point.upsideDown);
     }
 
-    public static SignalControl.Passage checkApproach(TrackGraph graph, TravellingPoint rear, double distance,
+    public static SignalControl.Passage checkApproach(TrackGraph graph, TravellingPoint rear, double distance, ApproachRoute route,
                                                       @Nullable java.util.function.Consumer<String> blocked) {
         var section = SignalControl.spawnSection(graph, rear);
         if (section != SignalControl.Passage.CLEAR) {
@@ -568,7 +576,7 @@ public final class CallJourney {
             }
             return section;
         }
-        var scan = new SignalControl.Scan(null, graph, 1, false);
+        var scan = new SignalControl.Scan(null, graph, 1, false, route);
         var reason = advance(graph, rear, distance, null, null, true, scan, 0);
         if (reason == StopReason.SIGNAL) {
             if (blocked != null) blocked.accept(scan.obstructionDetail());
@@ -589,8 +597,22 @@ public final class CallJourney {
     public static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, @Nullable Train train,
                                       @Nullable TravellingPoint.IEdgePointListener stations, boolean signals,
                                       @Nullable SignalControl.Scan scan, double clear) {
+        return advance(graph, scout, distance, train, stations, signals, scan, clear, ApproachRoute.EMPTY);
+    }
+
+    public static boolean followRoute(TrackGraph graph, TravellingPoint point, double distance, ApproachRoute route) {
+        return advance(graph, point, distance, null, null, false, null, 0, route) == StopReason.NONE;
+    }
+
+    private static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, @Nullable Train train,
+                                      @Nullable TravellingPoint.IEdgePointListener stations, boolean signals,
+                                      @Nullable SignalControl.Scan scan, double clear, ApproachRoute route) {
         StopReason[] reason = {StopReason.NONE};
         double travelled = scout.travel(graph, distance, (trackGraph, options) -> {
+            if (!route.exits().isEmpty() && reason[0] == StopReason.NONE) {
+                var exit = route.select(scout.node2, options.getSecond());
+                if (exit != null) return exit;
+            }
             if (scan != null && reason[0] == StopReason.NONE) {
                 var selected = scan.select(scout, !signals, clear, options);
                 if (selected != null) return selected;

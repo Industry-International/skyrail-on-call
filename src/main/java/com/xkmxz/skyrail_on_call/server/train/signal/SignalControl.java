@@ -18,6 +18,7 @@ import com.xkmxz.skyrail_on_call.config.Config.Signal;
 import com.xkmxz.skyrail_on_call.mixin.create.NavigationAccess;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.component.SignalComponents;
+import com.xkmxz.skyrail_on_call.server.train.journey.ApproachRoute;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
@@ -329,7 +330,14 @@ public final class SignalControl {
         private UUID chainStart;
         private double chainEntry = Double.POSITIVE_INFINITY;
 
+        private final ApproachRoute approach;
+
         public Scan(Train train, TrackGraph graph, int direction, boolean cruise) {
+            this(train, graph, direction, cruise, cruise || direction < 0 ? ApproachRoute.EMPTY : ApproachRoute.of(train));
+        }
+
+        public Scan(Train train, TrackGraph graph, int direction, boolean cruise, ApproachRoute approach) {
+            this.approach = approach;
             this.train = train;
             this.graph = graph;
             freeCruise = cruise && train != null && train.navigation.destination == null;
@@ -482,6 +490,7 @@ public final class SignalControl {
         @Nullable
         public Map.Entry<TrackNode, TrackEdge> select(TravellingPoint point, boolean preview, double distance,
                 Pair<Boolean, List<Map.Entry<TrackNode, TrackEdge>>> options) {
+            if (!approach.exits().isEmpty()) return approach.select(point.node2, options.getSecond());
             if (!cruise || !preview && (!pending() || atDestination)) return null;
             var chosen = point.steer(TravellingPoint.SteerDirection.NONE, UP).apply(graph, options);
             var incoming = direction > 0 ? point.edge : graph.getConnectionsFrom(point.node2).get(point.node1);
@@ -706,7 +715,7 @@ public final class SignalControl {
                     first = option;
                     continue;
                 }
-                if (!cruise) return null;
+                if (!cruise && approach.exits().isEmpty()) return null;
                 if (options == null) {
                     options = new ArrayList<>();
                     options.add(first);
@@ -715,6 +724,10 @@ public final class SignalControl {
             }
             if (options == null) {
                 return first == null ? null : first.getValue();
+            }
+            if (!cruise) {
+                var selected = approach.select(edge.node2, options);
+                return selected == null ? null : selected.getValue();
             }
             var point = new TravellingPoint(incoming.node1, incoming.node2, incoming,
                 reverse ? 0 : incoming.getLength(), false);
