@@ -11,6 +11,7 @@ import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrackConnections;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.network.NetworkSession;
 import com.xkmxz.skyrail_on_call.server.network.BroadcastScheduler;
+import com.xkmxz.skyrail_on_call.server.network.NavigationScheduler;
 import com.xkmxz.skyrail_on_call.server.train.network.TrainSyncQueue;
 import com.xkmxz.skyrail_on_call.server.train.physics.PhysicsDrivingComponents;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
@@ -55,6 +56,7 @@ public final class TrainRuntime {
     private final NetworkTraffic traffic = new NetworkTraffic();
     private final TrainTimings timings = new TrainTimings();
     private final TrainIndex index = new TrainIndex();
+    private final NavigationScheduler navigationScheduler;
     private final TrainSyncQueue syncQueue;
     private final TrainChanges changes;
     private final TrainTickContext context = new TrainTickContext();
@@ -72,6 +74,7 @@ public final class TrainRuntime {
         }
         var broadcasts = new BroadcastScheduler(server, traffic, events);
         syncQueue = new TrainSyncQueue(server, events, broadcasts);
+        navigationScheduler = new NavigationScheduler(server, traffic.diagnostics, events);
         changes = new TrainChanges(index, components, syncQueue);
         events.seal();
     }
@@ -111,6 +114,10 @@ public final class TrainRuntime {
 
     public static void leaveMovement(TrainPhase previous) {
         current.phase = previous;
+    }
+
+    public static NavigationScheduler navigationScheduler() {
+        return current.navigationScheduler;
     }
 
     public static TrainSyncQueue syncQueue() {
@@ -184,6 +191,7 @@ public final class TrainRuntime {
         runtime.advance(TrainPhase.IDLE, TrainPhase.PREPARE);
         try {
             runtime.traffic.configure(com.xkmxz.skyrail_on_call.config.Config.monitorNetwork());
+            runtime.traffic.diagnostics.configure(com.xkmxz.skyrail_on_call.config.Config.DIAGNOSTICS_ENABLED.get());
             runtime.events.beginTick();
             runtime.index.beginTick(event.getServer().getTickCount());
             runtime.phase = TrainPhase.CREATE_TICK;

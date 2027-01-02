@@ -56,18 +56,6 @@ public final class MonitorPayload {
         }
     }
 
-    // 用通道区分命中和全量回退，两者都复用原有响应编码。
-    public record Resumed(State state) implements CustomPacketPayload {
-        public static final Type<Resumed> TYPE = NetworkProtocol.MONITOR_RESUMED.type();
-        private static final StreamCodec<FriendlyByteBuf, Resumed> CODEC = StreamCodec.of(
-            (buf, packet) -> State.CODEC.encode(buf, packet.state), buf -> new Resumed(State.CODEC.decode(buf)));
-
-        @Override
-        public @Nonnull Type<Resumed> type() {
-            return TYPE;
-        }
-    }
-
     public record State(long token, UUID world, long now, int seconds, int mask, List<Sample> samples)
         implements CustomPacketPayload {
         private static final Type<State> TYPE = NetworkProtocol.MONITOR_STATE.type();
@@ -123,7 +111,6 @@ public final class MonitorPayload {
         }
     }
 
-    // 使用独立可选通道，旧连接仍按原有 State / Resumed 编码收发。
     public record Combined(State state, boolean resumed) implements CustomPacketPayload {
         private static final Type<Combined> TYPE = NetworkProtocol.MONITOR_COMBINED.type();
         public static final StreamCodec<FriendlyByteBuf, Combined> CODEC =
@@ -179,8 +166,6 @@ public final class MonitorPayload {
             (request, context) -> reply(context, request.token(), request.after(), request));
         registry.bind(Combined.TYPE, Combined.CODEC,
             (packet, context) -> receiver.accept(packet.state, packet.resumed));
-        registry.bind(Resumed.TYPE, Resumed.CODEC,
-            (packet, context) -> receiver.accept(packet.state, true));
     }
 
     private static void reply(IPayloadContext context, long token, long after, @Nullable Resume resume) {
@@ -195,9 +180,8 @@ public final class MonitorPayload {
         long now = System.currentTimeMillis();
         history.discardFutureHistory(now);
         UUID world = MonitorWorld.id(player.server);
-        var plan = SnapshotPolicy.history(session, history, world, now, after, resume);
+        var plan = SnapshotPolicy.history(TrainRuntime.traffic().diagnostics, history, world, now, after, resume);
         var state = new State(token, world, now, history.seconds(), history.mask(), history.since(plan.after()));
-        if (plan.combined()) NetworkGateway.reply(context, new Combined(state, plan.resumed()));
-        else NetworkGateway.reply(context, plan.resumed() ? new Resumed(state) : state);
+        NetworkGateway.reply(context, new Combined(state, plan.resumed()));
     }
 }

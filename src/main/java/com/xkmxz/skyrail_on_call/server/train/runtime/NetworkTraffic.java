@@ -3,7 +3,8 @@ package com.xkmxz.skyrail_on_call.server.train.runtime;
 import com.google.common.collect.MapMaker;
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.content.trains.entity.AddTrainPacket;
-import com.simibubi.create.content.trains.entity.RemoveTrainPacket;
+import com.xkmxz.skyrail_on_call.server.network.NetworkDiagnostics;
+import com.xkmxz.skyrail_on_call.server.network.PayloadEstimator;
 import io.netty.buffer.ByteBuf;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -70,9 +71,6 @@ public final class NetworkTraffic {
 
     private static final Channel[] CHANNELS = Channel.values();
 
-    // traffic_state 固定为旧版的前 24 个通道。
-    public static final int LEGACY_CHANNELS = Channel.CREATE_ADD.ordinal();
-
     public record Snapshot(long[] up, long[] down, long[] bytes, long[] packets, int[] largest,
                            long[] peaks, long broadcasts, long recipients) {
         public List<Channel> busiest() {
@@ -108,19 +106,15 @@ public final class NetworkTraffic {
     // 当前秒仍在写入，查询只返回此前完整的 60 秒。
     private final Bucket[] ring = new Bucket[WINDOW + 1];
     // 弱键按实例匹配，避免把同一辆车的其他 Create 同步计入云轨广播。
-    private final Map<CustomPacketPayload, Channel> broadcasts = new MapMaker().weakKeys().makeMap();
+    private record Tracked(Channel channel, java.util.function.IntConsumer feedback) {}
+    private final Map<CustomPacketPayload, Tracked> broadcasts = new MapMaker().weakKeys().makeMap();
     // 所有查看者共享同一秒的只读快照，按需创建，关闭统计时作废全部游标。
     public record Frame(long cursor, long second, Snapshot snapshot) {}
     private final Frame[] frames = new Frame[WINDOW];
     private long cursor;
-    // 编码发生在网络线程，调度时只读取最近一次大小，避免为估算重复编码。
-    private volatile int addSize = 4096;
-    private volatile int removeSize = 16;
     private volatile boolean enabled;
-
-    public int estimatedSize(boolean add) {
-        return add ? addSize : removeSize;
-    }
+    public final NetworkDiagnostics diagnostics = new NetworkDiagnostics();
+    public final PayloadEstimator estimator = new PayloadEstimator();
 
     private long intervalUp;
     private long intervalDown;
@@ -140,10 +134,9 @@ public final class NetworkTraffic {
         return rates;
     }
 
-    public void track(CustomPacketPayload packet) {
-        if (!enabled) return;
-        if (packet instanceof AddTrainPacket) broadcasts.put(packet, Channel.CREATE_ADD);
-        else if (packet instanceof RemoveTrainPacket) broadcasts.put(packet, Channel.CREATE_REMOVE);
+    public void track(CustomPacketPayload packet, int cars, int estimate) {
+        Channel channel = packet instanceof AddTrainPacket ? Channel.CREATE_ADD : Channel.CREATE_REMOVE;
+        broadcasts.put(packet, new Tracked(channel, estimator.feedback(cars, estimate, diagnostics)));
     }
 
     public static <B extends ByteBuf, T extends CustomPacketPayload> StreamCodec<B, T> measureBroadcast(
@@ -152,13 +145,11 @@ public final class NetworkTraffic {
             int start = buffer.writerIndex();
             codec.encode(buffer, packet);
             NetworkTraffic traffic = TrainRuntime.traffic();
-            if (!traffic.enabled) return;
-            Channel channel = traffic.broadcasts.get(packet);
-            if (channel != null) {
+            var tracked = traffic.broadcasts.get(packet);
+            if (tracked != null) {
                 int size = buffer.writerIndex() - start;
-                if (channel == Channel.CREATE_ADD) traffic.addSize = size;
-                else traffic.removeSize = size;
-                traffic.record(channel, size);
+                tracked.feedback.accept(size);
+                traffic.record(tracked.channel, size);
             }
         }, codec);
     }
@@ -175,9 +166,6 @@ public final class NetworkTraffic {
             intervalUp = 0;
             intervalDown = 0;
             if (!active) {
-                broadcasts.clear();
-                addSize = 4096;
-                removeSize = 16;
                 Arrays.fill(frames, null);
                 for (Bucket bucket : ring) bucket.reset(Long.MIN_VALUE);
             }
@@ -223,23 +211,19 @@ public final class NetworkTraffic {
         long now = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime());
         Frame latest = frame(cursor);
         if (latest == null || latest.second != now) {
-            latest = new Frame(++cursor, now, snapshot(true, now - WINDOW));
+            latest = new Frame(++cursor, now, snapshot(now - WINDOW));
             frames[Math.floorMod(cursor, WINDOW)] = latest;
         }
         return latest;
     }
 
-    public synchronized Snapshot snapshot(boolean includeCreate) {
-        if (!enabled) return null;
-        if (includeCreate) {
-            Frame current = latest();
-            return current == null ? null : current.snapshot();
-        }
-        return snapshot(false, TimeUnit.NANOSECONDS.toSeconds(System.nanoTime()) - WINDOW);
+    public synchronized Snapshot snapshot() {
+        Frame current = latest();
+        return current == null ? null : current.snapshot();
     }
 
-    private Snapshot snapshot(boolean includeCreate, long first) {
-        var result = new Snapshot(0, 0, includeCreate ? CHANNELS.length : LEGACY_CHANNELS);
+    private Snapshot snapshot(long first) {
+        var result = new Snapshot(0, 0, CHANNELS.length);
         long events = 0;
         long recipients = 0;
         for (int second = 0; second < WINDOW; second++) {

@@ -24,8 +24,8 @@ public final class NetworkGateway {
     }
 
     static void broadcast(MinecraftServer server, NetworkTraffic traffic, UUID train, String event,
-                          CustomPacketPayload packet) {
-        traffic.track(packet);
+                          int cars, int estimate, CustomPacketPayload packet) {
+        traffic.track(packet, cars, estimate);
         CatnipServices.NETWORK.sendToAllClients(packet);
         traffic.broadcast(server.getTickCount(), event, train, server.getPlayerList().getPlayerCount());
     }

@@ -27,6 +27,10 @@ public final class TrainSyncQueue {
     public record Statistics(long builds, long unchanged, long stationHits, long sortHits, long buildNanos,
                              long fallbacks, long requests, long broadcasts, long merged) {}
 
+    public BroadcastScheduler broadcasts() {
+        return scheduler;
+    }
+
     public BroadcastScheduler.Budget budget() {
         return scheduler.budget();
     }

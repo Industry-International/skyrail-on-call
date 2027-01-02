@@ -42,12 +42,12 @@ final class RemoteGeneration {
     void refresh() {
         if (session == null || !session.active()) return;
         State base = snapshot == null ? session.catalog() : snapshot;
-        if (base != null && session.reuseCatalog()) {
+        if (base != null) {
             requestedBase = base;
             send(new Conditional(GenerationPayload.layout(base.entries()), false,
                 new Patch(session.nextToken(), base.revision(), List.of())));
         } else {
-            send(Request.load(session.nextToken()));
+            send(new Request(session.nextToken()));
         }
     }
 
@@ -59,7 +59,7 @@ final class RemoteGeneration {
         int[] weights = packet.values();
         if (base == null || (weights.length == 0 && !base.revision().equals(packet.revision()) && !base.entries().isEmpty())
             || (weights.length != 0 && weights.length != base.entries().size())) {
-            send(Request.load(session.nextToken()));
+            send(new Request(session.nextToken()));
             return null;
         }
         var entries = new ArrayList<>(base.entries());
@@ -72,24 +72,15 @@ final class RemoteGeneration {
 
     void apply(TrainGeneration draft) {
         if (session == null || !canApply()) return;
-        if (session.savePatch()) {
-            var changes = new ArrayList<Change>();
-            for (int i = 0; i < snapshot.entries().size(); i++) {
-                var entry = snapshot.entries().get(i);
-                int weight = weight(draft, entry);
-                if (weight != entry.weight()) changes.add(new Change(i, weight));
-            }
-            var patch = new Patch(session.nextToken(), snapshot.revision(), changes);
-            if (session.reuseCatalog()) {
-                requestedBase = snapshot;
-                send(new Conditional(GenerationPayload.layout(snapshot.entries()), true, patch));
-            } else {
-                send(patch);
-            }
-        } else {
-            int[] weights = snapshot.entries().stream().mapToInt(entry -> weight(draft, entry)).toArray();
-            send(new Request(session.nextToken(), snapshot.revision(), weights));
+        var changes = new ArrayList<Change>();
+        for (int i = 0; i < snapshot.entries().size(); i++) {
+            var entry = snapshot.entries().get(i);
+            int weight = weight(draft, entry);
+            if (weight != entry.weight()) changes.add(new Change(i, weight));
         }
+        var patch = new Patch(session.nextToken(), snapshot.revision(), changes);
+        requestedBase = snapshot;
+        send(new Conditional(GenerationPayload.layout(snapshot.entries()), true, patch));
     }
 
     private static int weight(TrainGeneration draft, Entry entry) {
@@ -103,7 +94,7 @@ final class RemoteGeneration {
     private void send(Submission request) {
         pending = request.token();
         deadline = Util.getMillis() + 15000;
-        boolean loading = request instanceof Request full && full.loading()
+        boolean loading = request instanceof Request
             || request instanceof Conditional query && !query.saving();
         status = loading ? "remote_loading" : "remote_saving";
         ClientNetwork.send(request);
@@ -115,7 +106,7 @@ final class RemoteGeneration {
         for (var change : patch.changes()) {
             if (change.index() >= entries.size()) {
                 requestedBase = null;
-                send(Request.load(session.nextToken()));
+                send(new Request(session.nextToken()));
                 return true;
             }
             entries.set(change.index(), entries.get(change.index()).withWeight(change.weight()));

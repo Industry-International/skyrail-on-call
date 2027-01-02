@@ -32,34 +32,13 @@ public final class TrafficPayload {
         public @Nonnull Type<Poll> type() { return TYPE; }
     }
 
-    public record Request(long token) implements CustomPacketPayload {
-        public static final Type<Request> TYPE = NetworkProtocol.TRAFFIC_REQUEST.type();
-        private static final StreamCodec<FriendlyByteBuf, Request> CODEC = StreamCodec.composite(
-            ByteBufCodecs.VAR_LONG, Request::token, Request::new);
-
-        @Override
-        public @Nonnull Type<Request> type() {
-            return TYPE;
-        }
-    }
-
     public record State(long token, boolean allowed, @Nullable Snapshot snapshot) implements CustomPacketPayload {
         public static final Type<State> TYPE = NetworkProtocol.TRAFFIC_STATE.type();
-        private static final StreamCodec<FriendlyByteBuf, State> CODEC = StreamCodec.ofMember(
-            State::write, buf -> read(buf, NetworkTraffic.LEGACY_CHANNELS));
-
-        // 固定窗口和通道顺序，空闲通道仅占一个字节。
-        private void write(FriendlyByteBuf buf) {
-            buf.writeVarLong(token);
-            buf.writeBoolean(allowed);
-            buf.writeBoolean(snapshot != null);
-            if (snapshot == null) return;
-            buf.writeVarLong(snapshot.broadcasts());
-            buf.writeVarLong(snapshot.recipients());
-            for (long value : snapshot.up()) buf.writeVarLong(value);
-            for (long value : snapshot.down()) buf.writeVarLong(value);
-            writeChannels(buf, snapshot, -1);
-        }
+        private static final StreamCodec<FriendlyByteBuf, State> CODEC = StreamCodec.of(
+            (buf, state) -> {
+                buf.writeVarLong(state.token);
+                buf.writeBoolean(state.allowed);
+            }, buf -> new State(buf.readVarLong(), buf.readBoolean(), null));
 
         private static void writeChannels(FriendlyByteBuf buf, Snapshot data, int mask) {
             for (int i = 0; i < data.packets().length; i++) {
@@ -70,17 +49,6 @@ public final class TrafficPayload {
                 buf.writeVarInt(data.largest()[i]);
                 buf.writeVarLong(data.peaks()[i]);
             }
-        }
-
-        private static State read(FriendlyByteBuf buf, int channels) {
-            long token = buf.readVarLong();
-            boolean allowed = buf.readBoolean();
-            if (!buf.readBoolean()) return new State(token, allowed, null);
-            var data = new Snapshot(buf.readVarLong(), buf.readVarLong(), channels);
-            for (int i = 0; i < data.up().length; i++) data.up()[i] = buf.readVarLong();
-            for (int i = 0; i < data.down().length; i++) data.down()[i] = buf.readVarLong();
-            readChannels(buf, data, -1);
-            return new State(token, allowed, data);
         }
 
         private static void readChannels(FriendlyByteBuf buf, Snapshot data, int mask) {
@@ -96,18 +64,6 @@ public final class TrafficPayload {
 
         @Override
         public @Nonnull Type<State> type() {
-            return TYPE;
-        }
-    }
-
-    private record BroadcastState(State state) implements CustomPacketPayload {
-        private static final Type<BroadcastState> TYPE = NetworkProtocol.TRAFFIC_BROADCAST_STATE.type();
-        private static final int CHANNELS = Channel.values().length;
-        private static final StreamCodec<FriendlyByteBuf, BroadcastState> CODEC = StreamCodec.of(
-            (buf, packet) -> packet.state.write(buf), buf -> new BroadcastState(State.read(buf, CHANNELS)));
-
-        @Override
-        public @Nonnull Type<BroadcastState> type() {
             return TYPE;
         }
     }
@@ -158,7 +114,7 @@ public final class TrafficPayload {
             int seconds = base == 0 ? NetworkTraffic.WINDOW : buf.readUnsignedByte();
             int mask = base == 0 ? -1 : buf.readVarInt();
             if (seconds > NetworkTraffic.WINDOW) throw new IllegalArgumentException("Invalid traffic window");
-            var data = new Snapshot(buf.readVarLong(), buf.readVarLong(), BroadcastState.CHANNELS);
+            var data = new Snapshot(buf.readVarLong(), buf.readVarLong(), Channel.values().length);
             for (int i = NetworkTraffic.WINDOW - seconds; i < NetworkTraffic.WINDOW; i++) {
                 data.up()[i] = buf.readVarLong();
                 data.down()[i] = buf.readVarLong();
@@ -198,31 +154,25 @@ public final class TrafficPayload {
     public static void register(NetworkRegistry registry) {
         registry.bind(State.TYPE, State.CODEC,
             (packet, context) -> receiver.accept(packet));
-        registry.bind(BroadcastState.TYPE, BroadcastState.CODEC,
-            (packet, context) -> receiver.accept(packet.state));
         registry.bind(Update.TYPE, Update.CODEC,
             (packet, context) -> updates.accept(packet));
         registry.bind(Poll.TYPE, Poll.CODEC,
             (poll, context) -> reply(poll.token(), poll.cursor(), context));
-        registry.bind(Request.TYPE, Request.CODEC,
-            (request, context) -> reply(request.token(), null, context));
     }
 
-    private static void reply(long token, @Nullable Long cursor, IPayloadContext context) {
+    private static void reply(long token, long cursor, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player) || token == 0) return;
         var session = TrainRuntime.session(player);
-        if (!session.supports(NetworkProtocol.TRAFFIC_STATE) || session.throttleMonitor()) return;
+        if (session.throttleMonitor()) return;
         boolean allowed = player.hasPermissions(2);
         var traffic = TrainRuntime.traffic();
-        var plan = SnapshotPolicy.traffic(session, traffic, allowed, cursor);
+        var plan = SnapshotPolicy.traffic(traffic, allowed, cursor);
         Frame current = plan.current();
         if (current != null) {
             NetworkGateway.reply(context, Update.between(token, plan.previous(), current));
             return;
         }
-        var state = new State(token, allowed, allowed ? traffic.snapshot(plan.extended()) : null);
-        if (plan.extended()) NetworkGateway.reply(context, new BroadcastState(state));
-        else NetworkGateway.reply(context, state);
+        NetworkGateway.reply(context, new State(token, allowed, null));
     }
 
     private TrafficPayload() {}

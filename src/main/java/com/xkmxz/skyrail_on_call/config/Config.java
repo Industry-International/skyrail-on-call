@@ -17,6 +17,18 @@ public final class Config {
     private static final ModConfigSpec.BooleanValue NETWORK;
     public static final ModConfigSpec.IntValue BROADCAST_DELIVERIES;
     public static final ModConfigSpec.IntValue BROADCAST_KIB;
+    public static final ModConfigSpec.IntValue BROADCAST_BURST;
+    public static final ModConfigSpec.IntValue BROADCAST_PRIORITY;
+    public static final ModConfigSpec.BooleanValue ESTIMATOR_ENABLED;
+    public static final ModConfigSpec.IntValue ESTIMATOR_WINDOW;
+    public static final ModConfigSpec.IntValue ESTIMATOR_MARGIN;
+    public static final ModConfigSpec.BooleanValue DIAGNOSTICS_ENABLED;
+    public static final ModConfigSpec.BooleanValue NAV_BUDGET;
+    public static final ModConfigSpec.IntValue NAV_THRESHOLD;
+    public static final ModConfigSpec.IntValue NAV_RATE;
+    public static final ModConfigSpec.IntValue NAV_BURST;
+    public static final ModConfigSpec.IntValue NAV_GLOBAL;
+    public static final ModConfigSpec.IntValue NAV_DELAY;
     public static final ModConfigSpec.IntValue BROADCAST_DELAY;
 
     public static boolean monitorNetwork() {
@@ -228,10 +240,28 @@ public final class Config {
         builder.push("broadcast");
         BROADCAST_DELIVERIES = builder.comment("每刻列车广播接收人次软上限，0 关闭。首次发布、移除和到期更新优先。")
             .defineInRange("deliveriesPerTick", 128, 0, 1000000);
-        BROADCAST_KIB = builder.comment("每刻预计下行载荷 KiB 软上限，按同类包最近编码大小估算，0 关闭。")
+        BROADCAST_KIB = builder.comment("每刻预计下行载荷 KiB 软上限，按编组长度和编码样本估算，0 关闭。")
             .defineInRange("kibPerTick", 256, 0, 1048576);
         BROADCAST_DELAY = builder.comment("合并更新最多推迟的服务端刻数，0 表示当刻发送。")
             .defineInRange("maxDelayTicks", 5, 0, 100);
+        BROADCAST_BURST = builder.defineInRange("burstTicks", 2, 1, 20);
+        BROADCAST_PRIORITY = builder.defineInRange("priorityDelayTicks", 2, 0, 100);
+        builder.pop();
+        builder.push("networkEstimator");
+        ESTIMATOR_ENABLED = builder.define("enabled", true);
+        ESTIMATOR_WINDOW = builder.defineInRange("sampleWindow", 64, 8, 512);
+        ESTIMATOR_MARGIN = builder.defineInRange("safetyMarginPercent", 10, 0, 100);
+        builder.pop();
+        builder.push("networkDiagnostics");
+        DIAGNOSTICS_ENABLED = builder.define("enabled", true);
+        builder.pop();
+        builder.push("navigationBudget");
+        NAV_BUDGET = builder.define("enabled", true);
+        NAV_THRESHOLD = builder.defineInRange("thresholdKiB", 16, 0, 1024);
+        NAV_RATE = builder.defineInRange("kibPerSecond", 256, 0, 1048576);
+        NAV_BURST = builder.defineInRange("burstKiB", 128, 1, 1048576);
+        NAV_GLOBAL = builder.defineInRange("globalKibPerSecond", 4096, 0, 1048576);
+        NAV_DELAY = builder.defineInRange("maxDelayTicks", 10, 0, 100);
         builder.pop();
         builder.translation("skyrail_on_call.configuration.signals").push("signals");
         for (var option : Signal.values()) {

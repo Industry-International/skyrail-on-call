@@ -43,7 +43,6 @@ public final class PerformanceScreen extends ConfigScreen {
     private MonitorCache cache;
     private CompletableFuture<State> loading;
     private State cached;
-    private boolean supportsResume;
     private State live;
     private long pending;
     private long nextRequest;
@@ -53,10 +52,9 @@ public final class PerformanceScreen extends ConfigScreen {
     private String networkMessage;
     private boolean network;
     private boolean diagnostics;
-    private boolean supportsDiagnostics;
+    private boolean details;
+    private NetworkDetailsPanel detailsPanel;
     private DiagnosticsPanel diagnosticsPanel;
-    private boolean supportsNetwork;
-    private boolean supportsPoll;
     private long trafficCursor;
     private Snapshot trafficSnapshot;
     private NetworkPanel panel;
@@ -101,12 +99,14 @@ public final class PerformanceScreen extends ConfigScreen {
         screen.timedOut = false;
         var report = packet.report();
         screen.diagnosticsPanel = report == null ? null : new DiagnosticsPanel(report);
-        if (report == null) {
+        screen.detailsPanel = packet.details() == null ? null : new NetworkDetailsPanel(packet.details());
+        if (screen.details && packet.details() == null) screen.networkMessage = "details_disabled";
+        if (!packet.allowed()) {
             screen.networkMessage = "denied";
             screen.trafficSnapshot = null;
             screen.trafficCursor = 0;
         }
-        screen.nextRequest = report == null ? Long.MAX_VALUE : Util.getMillis() + 1000;
+        screen.nextRequest = !packet.allowed() ? Long.MAX_VALUE : Util.getMillis() + 1000;
     }
 
     public static void receiveUpdate(TrafficPayload.Update packet) {
@@ -142,16 +142,19 @@ public final class PerformanceScreen extends ConfigScreen {
     private void toggleNetwork() {
         network = !network;
         diagnostics = false;
+        details = false;
         resetView();
     }
 
     private void toggleDiagnostics() {
-        diagnostics = !diagnostics;
+        if (details) details = false;
+        else diagnostics = !diagnostics;
         resetView();
     }
 
     private void resetView() {
         diagnosticsPanel = null;
+        detailsPanel = null;
         panel = null;
         networkMessage = "network_wait";
         pending = 0;
@@ -175,8 +178,7 @@ public final class PerformanceScreen extends ConfigScreen {
             samples.clear();
             selected = TOTAL;
         }
-        // 旧服务端总是先返回完整历史，仍可按原有规则合并本地较早的样本。
-        if ((resumed || !supportsResume) && compatible(cached, packet)) {
+        if (resumed && compatible(cached, packet)) {
             for (Sample sample : cached.samples()) samples.put(sample.time(), sample);
         }
         cached = null;
@@ -211,11 +213,10 @@ public final class PerformanceScreen extends ConfigScreen {
         pending = session.nextToken();
         nextRequest = now + 6000;
         if (diagnostics) {
-            ClientNetwork.send(new DiagnosticsPayload.Request(pending));
+            ClientNetwork.send(new DiagnosticsPayload.Request(pending, details));
         } else if (network) {
-            if (supportsPoll) ClientNetwork.send(new TrafficPayload.Poll(pending, trafficCursor));
-            else ClientNetwork.send(new TrafficPayload.Request(pending));
-        } else if (cached != null && supportsResume) {
+            ClientNetwork.send(new TrafficPayload.Poll(pending, trafficCursor));
+        } else if (cached != null) {
             ClientNetwork.send(new Resume(pending, cached.world(), cached.now(), cached.seconds(),
                 cached.mask(), cached.samples().getLast().time()));
         } else {
@@ -243,16 +244,17 @@ public final class PerformanceScreen extends ConfigScreen {
             loading = cache.load();
         }
         columns = null;
-        supportsResume = session != null && session.resumeHistory();
-        supportsNetwork = session != null && session.trafficOverview();
-        supportsDiagnostics = session != null && session.diagnostics();
-        supportsPoll = session != null && session.trafficPoll();
-        if (selected == TOTAL && supportsNetwork) {
+        if (selected == TOTAL) {
             control(426, 8, 138, 40, label(network ? "overview" : "network"), this::toggleNetwork);
         }
         if (network) {
-            if (supportsDiagnostics)
-                control(570, 8, 170, 40, label(diagnostics ? "network" : "diagnostics"), this::toggleDiagnostics);
+            if (diagnostics && !details) {
+                control(286, 8, 134, 40, label("details"), () -> {
+                    details = true;
+                    resetView();
+                });
+            }
+            control(570, 8, 170, 40, label(diagnostics && !details ? "network" : "diagnostics"), this::toggleDiagnostics);
             control(756, 8, 88, 40, label("back"), this::onClose);
             return;
         }
@@ -353,15 +355,19 @@ public final class PerformanceScreen extends ConfigScreen {
         boolean home = network || overview();
         g.fill(0, 0, 860, 520, 0xff181e23);
         g.fill(0, 0, 860, home ? 58 : 64, 0xff303a40);
-        drawText(g, font, network ? label(diagnostics ? "diagnostics" : "network") : title, 24, home ? 16 : 19, 392, AMBER, 2.3f, true);
-        if (selected == TOTAL && supportsNetwork) {
+        String heading = details ? "details_title" : diagnostics ? "diagnostics" : "network";
+        drawText(g, font, network ? label(heading) : title, 24, home ? 16 : 19,
+            diagnostics && !details ? 252 : 392, AMBER, 2.3f, true);
+        if (selected == TOTAL) {
             caption(g, label(network ? "overview" : "network"), 440, 20, 120, TEAL);
         }
         caption(g, label("back"), 780, home ? 20 : 23, 64, TEXT);
         if (network) {
-            String target = diagnostics ? "network" : "diagnostics";
-            caption(g, label(supportsDiagnostics ? target : "window"), 590, 20, 142, supportsDiagnostics ? TEAL : TEXT);
-            if (diagnostics && diagnosticsPanel != null)
+            if (diagnostics && !details) caption(g, label("details"), 298, 20, 116, TEAL);
+            caption(g, label(diagnostics && !details ? "network" : "diagnostics"), 590, 20, 142, TEAL);
+            if (details && detailsPanel != null)
+                detailsPanel.draw(g, font, timedOut);
+            else if (diagnostics && diagnosticsPanel != null)
                 networkTooltip = diagnosticsPanel.draw(g, font, (mouseX - X) * 2, (mouseY - Y) * 2, timedOut);
             else if (panel == null) caption(g, label(timedOut ? "timeout" : networkMessage), 250, 248, 540, MUTED);
             else networkTooltip = panel.draw(g, font, (mouseX - X) * 2, (mouseY - Y) * 2, timedOut);

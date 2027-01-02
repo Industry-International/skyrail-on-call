@@ -4,7 +4,7 @@ import com.xkmxz.skyrail_on_call.server.network.SnapshotPolicy;
 import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
 import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
 import com.xkmxz.skyrail_on_call.network.NetworkRegistry;
-import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
+import com.xkmxz.skyrail_on_call.server.network.NetworkDiagnostics.Metric;
 import java.util.Objects;
 import javax.annotation.Nonnull;
 import net.minecraft.nbt.CompoundTag;
@@ -45,8 +45,7 @@ public final class NavigationPayload {
         @Override @Nonnull public Type<State> type() { return TYPE; }
     }
 
-    record Delta(int menu, CompoundTag changes, ListTag removed) implements CustomPacketPayload {
-        private static final Type<Delta> TYPE = NetworkProtocol.NAV_DELTA.type();
+    record Delta(int menu, CompoundTag changes, ListTag removed) {
         private static final StreamCodec<RegistryFriendlyByteBuf, Delta> CODEC = StreamCodec.of(
             (buffer, value) -> {
                 buffer.writeVarInt(value.menu);
@@ -55,8 +54,6 @@ public final class NavigationPayload {
             },
             buffer -> new Delta(buffer.readVarInt(), Objects.requireNonNull(buffer.readNbt()),
                 (ListTag) Objects.requireNonNull(buffer.readNbt(NbtAccounter.create(65536)))));
-
-        @Override @Nonnull public Type<Delta> type() { return TYPE; }
 
         static Delta between(int menu, CompoundTag previous, CompoundTag next) {
             var changes = new CompoundTag();
@@ -81,7 +78,7 @@ public final class NavigationPayload {
     }
 
     record Patch(int base, Delta delta) implements CustomPacketPayload {
-        private static final Type<Patch> TYPE = NetworkProtocol.NAV_PATCH.type();
+        private static final Type<Patch> TYPE = NetworkProtocol.NAV_ROUTE_PATCH.type();
         private static final StreamCodec<RegistryFriendlyByteBuf, Patch> CODEC = StreamCodec.of(
             (buffer, value) -> {
                 buffer.writeVarInt(value.base);
@@ -92,47 +89,35 @@ public final class NavigationPayload {
         @Override @Nonnull public Type<Patch> type() { return TYPE; }
     }
 
-    // 只有支持路线引用的连接才会收到，旧版 nav_patch 始终保留完整数组。
-    private record RoutePatch(Patch patch) implements CustomPacketPayload {
-        private static final Type<RoutePatch> TYPE = NetworkProtocol.NAV_ROUTE_PATCH.type();
-        private static final StreamCodec<RegistryFriendlyByteBuf, RoutePatch> CODEC =
-            Patch.CODEC.map(RoutePatch::new, RoutePatch::patch);
+    enum Failure { MISSING, VERSION, REFERENCE }
 
-        @Override @Nonnull public Type<RoutePatch> type() { return TYPE; }
-    }
-
-    private record Resync(int menu) implements CustomPacketPayload {
+    private record Resync(int menu, Failure failure) implements CustomPacketPayload {
         private static final Type<Resync> TYPE = NetworkProtocol.NAV_RESYNC.type();
         private static final StreamCodec<RegistryFriendlyByteBuf, Resync> CODEC = StreamCodec.of(
-            (buffer, value) -> buffer.writeVarInt(value.menu), buffer -> new Resync(buffer.readVarInt()));
+            (buffer, value) -> {
+                buffer.writeVarInt(value.menu);
+                buffer.writeEnum(value.failure);
+            }, buffer -> new Resync(buffer.readVarInt(), buffer.readEnum(Failure.class)));
 
         @Override @Nonnull public Type<Resync> type() { return TYPE; }
     }
 
     // 完整快照重置为第 0 版。路线几何和列表共享版本，避免跨版本拼接地图。
-    static int send(ServerPlayer player, int menu, int revision, CompoundTag previous, CompoundTag next,
-                    SnapshotPolicy.Menu mode) {
-        if (mode == SnapshotPolicy.Menu.PATCH || mode == SnapshotPolicy.Menu.ROUTE_PATCH) {
+    record Update(CustomPacketPayload packet, int revision, long bytes, Metric reason) {}
+
+    static Update prepare(int menu, int revision, CompoundTag previous, CompoundTag next,
+                          SnapshotPolicy.Menu mode, Metric reason) {
+        if (mode == SnapshotPolicy.Menu.PATCH) {
             Delta delta = Delta.between(menu, previous, next);
             int saved = NavigationRows.compact(previous, delta.changes);
-            int routeSavings = mode == SnapshotPolicy.Menu.ROUTE_PATCH
-                ? NavigationRoutes.compact(previous, next, delta.changes) : 0;
-            if (smaller(delta, next, saved + routeSavings)) {
-                var patch = new Patch(revision, delta);
-                if (routeSavings > 0) NetworkGateway.send(player, new RoutePatch(patch));
-                else NetworkGateway.send(player, patch);
-                return revision + 1;
+            saved += NavigationRoutes.compact(previous, next, delta.changes);
+            if (smaller(delta, next, saved)) {
+                long bytes = 10L + delta.changes.sizeInBytes() + delta.removed.sizeInBytes();
+                return new Update(new Patch(revision, delta), revision + 1, bytes, Metric.PATCH);
             }
-        } else if (mode == SnapshotPolicy.Menu.LEGACY_DELTA) {
-            Delta delta = Delta.between(menu, previous, next);
-            if (smaller(delta, next, 0)) {
-                NetworkGateway.send(player, delta);
-                return 0;
-            }
+            reason = Metric.SAVINGS;
         }
-        if (!previous.isEmpty()) TrainRuntime.syncQueue().fullFallback();
-        NetworkGateway.send(player, new State(menu, next));
-        return 0;
+        return new Update(new State(menu, next), 0, 5L + next.sizeInBytes(), reason);
     }
 
     private static boolean smaller(Delta delta, CompoundTag next, int saved) {
@@ -150,9 +135,9 @@ public final class NavigationPayload {
     }
 
     private static void receivePatch(IPayloadContext context, Patch packet) {
-        if (context.player().containerMenu instanceof NavigationMenu menu && menu.containerId == packet.delta.menu
-            && menu.needsResync(packet)) {
-            NetworkGateway.reply(context, new Resync(menu.containerId));
+        if (context.player().containerMenu instanceof NavigationMenu menu && menu.containerId == packet.delta.menu) {
+            Failure failure = menu.receivePatch(packet);
+            if (failure != null) NetworkGateway.reply(context, new Resync(menu.containerId, failure));
         }
     }
 
@@ -168,17 +153,10 @@ public final class NavigationPayload {
         });
         registry.bind(Resync.TYPE, Resync.CODEC, (packet, context) -> {
             if (context.player() instanceof ServerPlayer player && player.containerMenu instanceof NavigationMenu menu
-                && menu.containerId == packet.menu && menu.stillValid(player)) menu.requestSnapshot();
+                && menu.containerId == packet.menu && menu.stillValid(player)) menu.requestSnapshot(player, packet.failure);
         });
         registry.bind(Patch.TYPE, Patch.CODEC,
             (packet, context) -> receivePatch(context, packet));
-        registry.bind(RoutePatch.TYPE, RoutePatch.CODEC,
-            (packet, context) -> receivePatch(context, packet.patch));
-        registry.bind(Delta.TYPE, Delta.CODEC, (packet, context) -> {
-            if (context.player().containerMenu instanceof NavigationMenu menu && menu.containerId == packet.menu) {
-                menu.receive(packet.apply(menu.snapshot()));
-            }
-        });
     }
 
     private NavigationPayload() {}

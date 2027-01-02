@@ -1,6 +1,8 @@
 package com.xkmxz.skyrail_on_call.server.menu;
 
 import com.xkmxz.skyrail_on_call.server.network.SnapshotPolicy;
+import com.xkmxz.skyrail_on_call.server.network.NetworkDiagnostics.Metric;
+import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
 import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
 
 import com.simibubi.create.Create;
@@ -85,6 +87,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private Trip pendingSpawn;
     private CompoundTag snapshot = new CompoundTag();
     private int snapshotRevision = -1;
+    private Metric fullReason = Metric.INITIAL;
+    private boolean recovering;
     private boolean awaitingSnapshot;
     private record StationRow(NavigationStations.Station station, String name, boolean available, CompoundTag tag) {}
     private final List<StationRow> stationRows = new ArrayList<>();
@@ -147,23 +151,39 @@ public final class NavigationMenu extends AbstractContainerMenu {
         awaitingSnapshot = false;
     }
 
-    boolean needsResync(NavigationPayload.Patch packet) {
-        if (awaitingSnapshot) return false;
+    NavigationPayload.Failure receivePatch(NavigationPayload.Patch packet) {
+        if (awaitingSnapshot) return null;
         if (snapshotRevision >= 0 && packet.base() == snapshotRevision) {
             CompoundTag next = packet.delta().apply(snapshot);
             if (NavigationRoutes.expand(snapshot, next) && NavigationRows.expand(snapshot, next)) {
                 snapshot = next;
                 snapshotRevision++;
-                return false;
+                return null;
             }
+            awaitingSnapshot = true;
+            return NavigationPayload.Failure.REFERENCE;
         }
         awaitingSnapshot = true;
-        return true;
+        return snapshotRevision < 0 ? NavigationPayload.Failure.MISSING : NavigationPayload.Failure.VERSION;
     }
 
-    void requestSnapshot() {
-        // 合并重复请求，下一次正常同步时重新按当前权限生成快照。
+    void requestSnapshot(ServerPlayer player, NavigationPayload.Failure failure) {
+        if (recovering) return;
+        recovering = true;
+        fullReason = switch (failure) {
+            case MISSING -> Metric.MISSING;
+            case VERSION -> Metric.VERSION;
+            case REFERENCE -> Metric.REFERENCE;
+        };
         snapshotRevision = -1;
+        TrainRuntime.navigationScheduler().cancel(player, this);
+        lastUpdate = Long.MIN_VALUE;
+    }
+
+    @Override
+    public void removed(@Nonnull Player player) {
+        if (player instanceof ServerPlayer server) TrainRuntime.navigationScheduler().cancel(server, this);
+        super.removed(player);
     }
 
     @Override
@@ -699,6 +719,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         previewSuccess = false;
         previewVersion++;
         snapshotRevision = -1;
+        fullReason = Metric.REFERENCE;
         feedback = NavigationTrips.text("choose");
         return true;
     }
@@ -897,13 +918,36 @@ public final class NavigationMenu extends AbstractContainerMenu {
             }
         }
         observedTrain = trainId == null ? null : Create.RAILWAYS.trains.get(trainId);
-        var mode = SnapshotPolicy.navigation(TrainRuntime.session(player), snapshotRevision, snapshot, next);
+        var mode = SnapshotPolicy.navigation(snapshotRevision, snapshot, next);
         boolean skip = mode == SnapshotPolicy.Menu.SKIP;
         TrainRuntime.syncQueue().snapshotBuilt(System.nanoTime() - started, skip);
-        if (!skip) {
-            snapshotRevision = NavigationPayload.send(player, containerId, snapshotRevision, snapshot, next, mode);
-            snapshot = next;
+        var scheduler = TrainRuntime.navigationScheduler();
+        if (skip) {
+            scheduler.cancel(player, this);
+            return;
         }
+        var reason = snapshotRevision == Integer.MAX_VALUE ? Metric.VERSION : fullReason;
+        var update = NavigationPayload.prepare(containerId, snapshotRevision, snapshot, next, mode, reason);
+        Train expected = observedTrain;
+        scheduler.submit(player, this, update.bytes(), recovering, () -> {
+            if (expected != null && Create.RAILWAYS.trains.get(expected.id) != expected) {
+                lastUpdate = Long.MIN_VALUE;
+                return false;
+            }
+            NetworkGateway.send(player, update.packet());
+            var diagnostics = TrainRuntime.traffic().diagnostics;
+            diagnostics.count(update.reason());
+            if (recovering) diagnostics.count(Metric.RESYNC);
+            if (update.revision() == 0 && update.reason() != Metric.INITIAL) {
+                diagnostics.count(Metric.NAV_FULL);
+                TrainRuntime.syncQueue().fullFallback();
+            }
+            snapshotRevision = update.revision();
+            snapshot = next;
+            fullReason = Metric.MISSING;
+            recovering = false;
+            return true;
+        });
     }
 
     private void refreshStations(ServerPlayer player, NavigationStations data, NavigationStations.Station source,

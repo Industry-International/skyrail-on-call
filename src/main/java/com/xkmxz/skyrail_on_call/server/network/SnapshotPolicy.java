@@ -1,7 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.network;
 
-import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
-import com.xkmxz.skyrail_on_call.network.NetworkSession;
+import com.xkmxz.skyrail_on_call.server.network.NetworkDiagnostics.Metric;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload.Conditional;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Resume;
 import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic;
@@ -15,21 +14,17 @@ import net.minecraft.nbt.CompoundTag;
 public final class SnapshotPolicy {
     private SnapshotPolicy() {}
 
-    public enum Menu { SKIP, ACK, FULL, LEGACY_DELTA, PATCH, ROUTE_PATCH }
+    public enum Menu { SKIP, ACK, FULL, PATCH }
 
-    public static Menu navigation(NetworkSession session, int revision, CompoundTag previous, CompoundTag next) {
+    public static Menu navigation(int revision, CompoundTag previous, CompoundTag next) {
         if (revision < 0) return Menu.FULL;
         if (next.equals(previous)) return Menu.SKIP;
-        if (previous.isEmpty() || revision == Integer.MAX_VALUE) return Menu.FULL;
-        if (session.navigationPatch())
-            return session.supports(NetworkProtocol.NAV_ROUTE_PATCH) ? Menu.ROUTE_PATCH : Menu.PATCH;
-        return session.supports(NetworkProtocol.NAV_DELTA) ? Menu.LEGACY_DELTA : Menu.FULL;
+        return previous.isEmpty() || revision == Integer.MAX_VALUE ? Menu.FULL : Menu.PATCH;
     }
 
-    public static Menu editor(NetworkSession session, boolean identical, boolean reply) {
+    public static Menu editor(boolean identical, boolean reply) {
         if (!identical) return Menu.FULL;
-        if (!reply) return Menu.SKIP;
-        return session.supports(NetworkProtocol.TRAIN_EDITOR_ACK) ? Menu.ACK : Menu.FULL;
+        return reply ? Menu.ACK : Menu.SKIP;
     }
 
     public enum Catalog { FULL, UNCHANGED, WEIGHTS, APPLY }
@@ -40,30 +35,36 @@ public final class SnapshotPolicy {
         return query.saving() ? Catalog.APPLY : Catalog.UNCHANGED;
     }
 
-    public record History(long after, boolean resumed, boolean combined) {}
+    public record History(long after, boolean resumed) {}
 
-    public static History history(NetworkSession session, PerformanceHistory history, UUID world,
+    public static History history(NetworkDiagnostics diagnostics, PerformanceHistory history, UUID world,
                                   long now, long after, @Nullable Resume resume) {
-        boolean matched = resume != null && session.supports(NetworkProtocol.MONITOR_RESUMED)
-            && world.equals(resume.world()) && resume.seconds() == history.seconds() && resume.mask() == history.mask()
-            && after > 0 && after <= resume.now() && resume.now() <= now && history.containsSample(after);
-        if (after < 0 || after > now || resume != null && !matched) after = 0;
-        return new History(after, matched, session.supports(NetworkProtocol.MONITOR_COMBINED));
+        if (resume != null) {
+            if (!world.equals(resume.world())) diagnostics.count(Metric.WORLD);
+            else if (resume.seconds() != history.seconds() || resume.mask() != history.mask()) diagnostics.count(Metric.CONFIG);
+            else if (after <= 0 || after > resume.now() || resume.now() > now || !history.containsSample(after))
+                diagnostics.count(Metric.MISSING);
+            else return new History(after, true);
+            return new History(0, false);
+        }
+        if (after < 0 || after > now) {
+            diagnostics.count(Metric.CURSOR);
+            after = 0;
+        }
+        return new History(after, false);
     }
 
-    // 游标失效时仍用 Update 发送完整窗口，让客户端一次响应即可建立新基线。
-    public record Traffic(@Nullable Frame previous, @Nullable Frame current, boolean extended) {}
+    public record Traffic(@Nullable Frame previous, @Nullable Frame current) {}
 
-    public static Traffic traffic(NetworkSession session, NetworkTraffic traffic, boolean allowed, @Nullable Long cursor) {
-        if (allowed && cursor != null && session.supports(NetworkProtocol.TRAFFIC_UPDATE)) {
-            Frame current = traffic.latest();
-            if (current != null) {
-                Frame previous = traffic.frame(cursor);
-                if (previous != null && (current.second() < previous.second()
-                    || current.second() - previous.second() >= NetworkTraffic.WINDOW)) previous = null;
-                return new Traffic(previous, current, true);
-            }
+    public static Traffic traffic(NetworkTraffic traffic, boolean allowed, long cursor) {
+        Frame current = allowed ? traffic.latest() : null;
+        if (current == null || cursor == 0) return new Traffic(null, current);
+        Frame previous = traffic.frame(cursor);
+        if (previous == null || current.second() < previous.second()
+            || current.second() - previous.second() >= NetworkTraffic.WINDOW) {
+            traffic.diagnostics.count(Metric.CURSOR);
+            previous = null;
         }
-        return new Traffic(null, null, session.supports(NetworkProtocol.TRAFFIC_BROADCAST_STATE));
+        return new Traffic(previous, current);
     }
 }

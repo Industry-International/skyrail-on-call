@@ -5,6 +5,8 @@ import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
 import com.xkmxz.skyrail_on_call.network.NetworkRegistry;
 import com.xkmxz.skyrail_on_call.server.network.BroadcastScheduler.Budget;
 import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
+import com.xkmxz.skyrail_on_call.server.network.NetworkDiagnostics.Details;
+import com.xkmxz.skyrail_on_call.server.network.NetworkDiagnostics.Metric;
 import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import java.util.ArrayList;
@@ -27,10 +29,10 @@ public final class DiagnosticsPayload {
         receiver = handler;
     }
 
-    public record Request(long token) implements CustomPacketPayload {
+    public record Request(long token, boolean details) implements CustomPacketPayload {
         private static final Type<Request> TYPE = NetworkProtocol.DIAGNOSTICS_REQUEST.type();
         private static final StreamCodec<FriendlyByteBuf, Request> CODEC =
-            StreamCodec.composite(ByteBufCodecs.VAR_LONG, Request::token, Request::new);
+            StreamCodec.composite(ByteBufCodecs.VAR_LONG, Request::token, ByteBufCodecs.BOOL, Request::details, Request::new);
 
         @Override public @Nonnull Type<Request> type() { return TYPE; }
     }
@@ -40,7 +42,7 @@ public final class DiagnosticsPayload {
     public record Report(int deliveries, int kib, int delay, Budget budget, boolean enabled,
                          long broadcasts, long recipients, List<Hotspot> rows) {
         private static Report capture() {
-            var snapshot = TrainRuntime.traffic().snapshot(true);
+            var snapshot = TrainRuntime.traffic().snapshot();
             var rows = new ArrayList<Hotspot>();
             if (snapshot != null) {
                 for (var channel : snapshot.busiest()) {
@@ -55,7 +57,7 @@ public final class DiagnosticsPayload {
         }
     }
 
-    public record State(long token, @Nullable Report report) implements CustomPacketPayload {
+    public record State(long token, boolean allowed, @Nullable Report report, @Nullable Details details) implements CustomPacketPayload {
         private static final Type<State> TYPE = NetworkProtocol.DIAGNOSTICS_STATE.type();
         private static final StreamCodec<FriendlyByteBuf, State> CODEC = StreamCodec.ofMember(State::write, State::read);
 
@@ -63,6 +65,11 @@ public final class DiagnosticsPayload {
 
         private void write(FriendlyByteBuf buf) {
             buf.writeVarLong(token);
+            buf.writeBoolean(allowed);
+            buf.writeBoolean(details != null);
+            if (details != null) {
+                for (long value : details.values()) buf.writeVarLong(value);
+            }
             buf.writeBoolean(report != null);
             if (report == null) return;
             buf.writeVarInt(report.deliveries);
@@ -94,7 +101,14 @@ public final class DiagnosticsPayload {
 
         private static State read(FriendlyByteBuf buf) {
             long token = buf.readVarLong();
-            if (!buf.readBoolean()) return new State(token, null);
+            boolean allowed = buf.readBoolean();
+            Details details = null;
+            if (buf.readBoolean()) {
+                long[] values = new long[Metric.values().length];
+                for (int i = 0; i < values.length; i++) values[i] = buf.readVarLong();
+                details = new Details(values);
+            }
+            if (!buf.readBoolean()) return new State(token, allowed, null, details);
             int deliveries = buf.readVarInt();
             int kib = buf.readVarInt();
             int delay = buf.readVarInt();
@@ -110,7 +124,8 @@ public final class DiagnosticsPayload {
                 rows.add(new Hotspot(buf.readEnum(Channel.class), buf.readVarLong(), buf.readVarLong(),
                     buf.readVarLong(), buf.readVarInt()));
             }
-            return new State(token, new Report(deliveries, kib, delay, budget, enabled, broadcasts, recipients, List.copyOf(rows)));
+            var report = new Report(deliveries, kib, delay, budget, enabled, broadcasts, recipients, List.copyOf(rows));
+            return new State(token, allowed, report, details);
         }
     }
 
@@ -119,8 +134,11 @@ public final class DiagnosticsPayload {
         registry.bind(Request.TYPE, Request.CODEC, (request, context) -> {
             if (!(context.player() instanceof ServerPlayer player) || request.token == 0) return;
             var session = TrainRuntime.session(player);
-            if (!session.diagnostics() || session.throttleMonitor()) return;
-            NetworkGateway.reply(context, new State(request.token, player.hasPermissions(2) ? Report.capture() : null));
+            if (session.throttleMonitor()) return;
+            boolean allowed = player.hasPermissions(2);
+            var report = allowed && !request.details ? Report.capture() : null;
+            var details = allowed && request.details ? TrainRuntime.traffic().diagnostics.snapshot() : null;
+            NetworkGateway.reply(context, new State(request.token, allowed, report, details));
         });
     }
 }

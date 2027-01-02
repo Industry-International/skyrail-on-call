@@ -1,7 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.train.network;
 
 import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
-import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
 import com.xkmxz.skyrail_on_call.network.NetworkRegistry;
@@ -41,53 +40,26 @@ public final class GenerationPayload {
         return UUID.nameUUIDFromBytes(key.toString().getBytes(StandardCharsets.UTF_8));
     }
 
-    public sealed interface Submission extends CustomPacketPayload permits Request, Patch, Conditional {
+    public sealed interface Submission extends CustomPacketPayload permits Request, Conditional {
         long token();
-        UUID revision();
     }
 
-    // 原协议每行 4 B，增量协议用行号差和有符号 24 位权重，满目录也低于 32 KiB。
+    // 使用行号差和有符号 24 位权重，满目录也低于 32 KiB。
     public static final int MAX_ROWS = 8000;
     private static final UUID EMPTY = new UUID(0, 0);
     private static Consumer<State> receiver = state -> {};
     private static Consumer<Patch> savedReceiver = patch -> {};
     private static Consumer<Weights> weightsReceiver = packet -> {};
 
-    public record Request(long token, UUID revision, int[] weights) implements Submission {
+    public record Request(long token) implements Submission {
         private static final Type<Request> TYPE = NetworkProtocol.GENERATION_REQUEST.type();
-        private static final StreamCodec<FriendlyByteBuf, Request> CODEC = StreamCodec.ofMember(Request::write, Request::read);
+        private static final StreamCodec<FriendlyByteBuf, Request> CODEC = StreamCodec.of(
+            (buf, request) -> buf.writeVarLong(request.token), buf -> new Request(buf.readVarLong()));
 
-        public static Request load(long token) {
-            return new Request(token, EMPTY, new int[0]);
-        }
-
-        public boolean loading() {
-            return revision.equals(EMPTY);
-        }
-
-        private void write(FriendlyByteBuf buf) {
-            buf.writeLong(token);
-            buf.writeUUID(revision);
-            buf.writeVarInt(weights.length);
-            for (int weight : weights) buf.writeInt(weight);
-        }
-
-        private static Request read(FriendlyByteBuf buf) {
-            long token = buf.readLong();
-            UUID revision = buf.readUUID();
-            int[] weights = new int[rowCount(buf)];
-            for (int i = 0; i < weights.length; i++) weights[i] = buf.readInt();
-            return new Request(token, revision, weights);
-        }
-
-        @Override
-        public @Nonnull Type<Request> type() {
-            return TYPE;
-        }
+        @Override public @Nonnull Type<Request> type() { return TYPE; }
     }
 
-    public record Patch(long token, UUID revision, List<Change> changes) implements Submission {
-        public static final Type<Patch> TYPE = NetworkProtocol.GENERATION_PATCH.type();
+    public record Patch(long token, UUID revision, List<Change> changes) {
         private static final StreamCodec<FriendlyByteBuf, Patch> CODEC = StreamCodec.ofMember(Patch::write, Patch::read);
 
         private void write(FriendlyByteBuf buf) {
@@ -117,10 +89,6 @@ public final class GenerationPayload {
             return new Patch(token, revision, changes);
         }
 
-        @Override
-        public @Nonnull Type<Patch> type() {
-            return TYPE;
-        }
     }
 
     public record Conditional(UUID layout, boolean saving, Patch patch) implements Submission {
@@ -133,7 +101,7 @@ public final class GenerationPayload {
             }, buf -> new Conditional(buf.readUUID(), buf.readBoolean(), Patch.read(buf)));
 
         @Override public long token() { return patch.token(); }
-        @Override public UUID revision() { return patch.revision(); }
+        public UUID revision() { return patch.revision(); }
         @Override public @Nonnull Type<Conditional> type() { return TYPE; }
     }
 
@@ -239,7 +207,6 @@ public final class GenerationPayload {
         registry.bind(Conditional.TYPE, Conditional.CODEC, GenerationPayload::handle);
         registry.bind(Weights.TYPE, Weights.CODEC,
             (packet, context) -> weightsReceiver.accept(packet));
-        registry.bind(Patch.TYPE, Patch.CODEC, GenerationPayload::handle);
         registry.bind(Saved.TYPE, Saved.CODEC,
             (saved, context) -> savedReceiver.accept(saved.patch));
     }
@@ -248,13 +215,6 @@ public final class GenerationPayload {
         if (!(context.player() instanceof ServerPlayer player) || request.token() == 0) return;
         if (!player.hasPermissions(2)) {
             NetworkGateway.reply(context, new State(request.token(), Result.DENIED));
-            return;
-        }
-        var session = TrainRuntime.session(player);
-        if ((request instanceof Patch && !session.supports(NetworkProtocol.GENERATION_SAVED))
-            || (request instanceof Conditional query && (!session.supports(NetworkProtocol.GENERATION_WEIGHTS)
-                || query.saving() && !session.supports(NetworkProtocol.GENERATION_SAVED)))) {
-            NetworkGateway.reply(context, new State(request.token(), Result.FAILED));
             return;
         }
         CustomPacketPayload response;

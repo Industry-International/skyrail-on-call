@@ -111,7 +111,7 @@ public final class CallSignCommands {
             budget.limitedTicks(), budget.forced(), budget.peakDeliveries(), budget.peakBytes()), false);
         source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.network_events",
             budget.spawns(), budget.edits(), budget.owners(), budget.removals()), false);
-        var snapshot = TrainRuntime.traffic().snapshot(true);
+        var snapshot = TrainRuntime.traffic().snapshot();
         if (snapshot == null) {
             source.sendSuccess(() -> Component.translatable("skyrail_on_call.monitor.network_disabled"), false);
             return 1;

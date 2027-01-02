@@ -2,7 +2,6 @@ package com.xkmxz.skyrail_on_call.server.menu;
 
 import com.xkmxz.skyrail_on_call.server.network.SnapshotPolicy;
 import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
-import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
 
 import com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity;
@@ -137,7 +136,7 @@ public final class TrainEditorMenu extends AbstractContainerMenu {
         }
         // 完整回执和轻量回执共用菜单内的计数，周期同步不占用序号。
         if (reply) replies++;
-        var mode = SnapshotPolicy.editor(TrainRuntime.session(player), next.equals(snapshot), reply);
+        var mode = SnapshotPolicy.editor(next.equals(snapshot), reply);
         if (mode == SnapshotPolicy.Menu.SKIP) return;
         if (mode == SnapshotPolicy.Menu.ACK) {
             NetworkGateway.send(player, new TrainEditorPayload.Ack(containerId, replies));

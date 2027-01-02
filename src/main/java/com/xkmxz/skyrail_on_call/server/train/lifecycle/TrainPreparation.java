@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.train.state.JourneyState;
 import com.xkmxz.skyrail_on_call.train.template.TrainSeries;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
@@ -61,6 +62,7 @@ final class TrainPreparation {
             if (result == null) {
                 requests.addLast(request);
             } else {
+                if (request.train != null) TrainRuntime.syncQueue().broadcasts().finishPreparation(request.train);
                 request.copies.forEach(copy -> copy.cancel(false));
                 request.complete.accept(result);
             }
@@ -143,6 +145,7 @@ final class TrainPreparation {
             }
             if (attached < formation.size() || System.nanoTime() >= deadline) return null;
 
+            if (TrainRuntime.syncQueue().broadcasts().deferSpawn(train)) return null;
             var current = resolve.get();
             if (current == null || !sameWheels(placement, current)) return failure("invalid_track");
             String status = TemporaryTrains.checkPlacement(level, current, train);

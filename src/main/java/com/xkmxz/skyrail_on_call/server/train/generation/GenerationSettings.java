@@ -34,39 +34,22 @@ public final class GenerationSettings {
         }
         UUID layout = GenerationPayload.layout(entries);
         UUID revision = revision(current, layout);
-        if (request instanceof Conditional query) {
-            switch (SnapshotPolicy.catalog(query, layout, revision)) {
-                case FULL -> {
-                    return new State(query.token(), query.saving() ? Result.CONFLICT : Result.READY, revision, entries);
-                }
-                case UNCHANGED -> {
-                    return new GenerationPayload.Weights(query.token(), false, revision, new int[0]);
-                }
-                case WEIGHTS -> {
-                    int[] values = entries.stream().mapToInt(Entry::weight).toArray();
-                    return new GenerationPayload.Weights(query.token(), query.saving(), revision, values);
-                }
-                case APPLY -> request = query.patch();
+        if (request instanceof Request) return new State(request.token(), Result.READY, revision, entries);
+        var query = (Conditional) request;
+        switch (SnapshotPolicy.catalog(query, layout, revision)) {
+            case FULL -> {
+                return new State(query.token(), query.saving() ? Result.CONFLICT : Result.READY, revision, entries);
             }
-        }
-        if (request instanceof Request full && full.loading()) {
-            return new State(request.token(), Result.READY, revision, entries);
-        }
-        if (!revision.equals(request.revision())) {
-            return request instanceof Patch ? new State(request.token(), Result.CONFLICT, revision, entries)
-                : new State(request.token(), Result.CONFLICT);
-        }
-
-        List<Change> changes;
-        if (request instanceof Request full) {
-            if (full.weights().length != entries.size()) return new State(request.token(), Result.CONFLICT);
-            changes = new ArrayList<>();
-            for (int i = 0; i < entries.size(); i++) {
-                if (full.weights()[i] != entries.get(i).weight()) changes.add(new Change(i, full.weights()[i]));
+            case UNCHANGED -> {
+                return new GenerationPayload.Weights(query.token(), false, revision, new int[0]);
             }
-        } else {
-            changes = ((Patch) request).changes();
+            case WEIGHTS -> {
+                int[] values = entries.stream().mapToInt(Entry::weight).toArray();
+                return new GenerationPayload.Weights(query.token(), query.saving(), revision, values);
+            }
+            case APPLY -> { }
         }
+        var changes = query.patch().changes();
 
         // 所有改动先写入副本，任一行无效时整批放弃。
         var packs = new LinkedHashMap<>(current.packs());
@@ -98,8 +81,7 @@ public final class GenerationSettings {
         var updated = new TrainGeneration(packs, groups);
         UUID next = revision(updated, layout);
         if (!updated.equals(current)) Config.saveGeneration(updated);
-        if (request instanceof Patch) return new Saved(new Patch(request.token(), next, applied));
-        return new State(request.token(), Result.SAVED, next, entries);
+        return new Saved(new Patch(request.token(), next, applied));
     }
 
     private static UUID revision(TrainGeneration settings, UUID layout) {

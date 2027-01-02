@@ -5,6 +5,7 @@ import com.simibubi.create.content.trains.entity.AddTrainPacket;
 import com.simibubi.create.content.trains.entity.RemoveTrainPacket;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.config.Config;
+import com.xkmxz.skyrail_on_call.server.network.NetworkDiagnostics.Metric;
 import com.xkmxz.skyrail_on_call.server.train.runtime.ComponentLifecycle;
 import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainChange;
@@ -24,12 +25,17 @@ public final class BroadcastScheduler {
                          long peakBytes, long spawns, long edits, long owners, long removals) {}
 
     private long spawns, edits, owners, removals;
+    private final NetworkBudget recipients = new NetworkBudget();
+    private final NetworkBudget payload = new NetworkBudget();
+    private final Map<UUID, Integer> preparing = new LinkedHashMap<>();
+    private int limitedAt = Integer.MIN_VALUE;
     private int budgetTick;
     private long deliveries, estimatedBytes, peakDeliveries, peakBytes, limitedTicks, forced;
 
     public Budget budget() {
         int oldest = pending.isEmpty() ? 0 : server.getTickCount() - pending.values().iterator().next().queuedAt;
-        return new Budget(pending.size(), oldest, limitedTicks, forced, peakDeliveries, peakBytes,
+        for (int since : preparing.values()) oldest = Math.max(oldest, server.getTickCount() - since);
+        return new Budget(pending.size() + preparing.size(), oldest, limitedTicks, forced, peakDeliveries, peakBytes,
             spawns, edits, owners, removals);
     }
 
@@ -85,7 +91,8 @@ public final class BroadcastScheduler {
         if (published.put(train.id, train) != train) {
             var queued = pending.remove(train.id);
             if (queued != null && queued.train == train) merged++;
-            send(train, change);
+            int since = preparing.getOrDefault(train.id, server.getTickCount());
+            send(train, change, server.getTickCount() - since);
             return;
         }
         var queued = pending.get(train.id);
@@ -102,57 +109,97 @@ public final class BroadcastScheduler {
             merged++;
             return;
         }
-        NetworkGateway.broadcast(server, traffic, train.id, "remove", new RemoveTrainPacket(train));
+        broadcast(train, "remove", 0, 0, true);
         removals++;
-        account(false);
     }
 
-    private void send(Train train, TrainChange change) {
+    // 在注册前等待，避免车厢追踪包先于 Create 的列车注册包到达。
+    public boolean deferSpawn(Train train) {
+        refresh();
+        int since = preparing.computeIfAbsent(train.id, id -> budgetTick);
+        return blocked(train.carriages.size(), budgetTick - since, priorityDelay());
+    }
+
+    private static int priorityDelay() {
+        return Math.min(Config.BROADCAST_PRIORITY.get(), Config.BROADCAST_DELAY.get());
+    }
+
+    public void finishPreparation(Train train) {
+        preparing.remove(train.id);
+    }
+
+    private void send(Train train, TrainChange change, int wait) {
         String event = switch (change) {
             case SPAWN -> "spawn";
             case FORMATION -> "edit";
             case OWNER -> "owner";
             default -> throw new IllegalArgumentException("Unexpected broadcast " + change);
         };
-        NetworkGateway.broadcast(server, traffic, train.id, event, new AddTrainPacket(train));
+        broadcast(train, event, train.carriages.size(), wait, change == TrainChange.FORMATION && !pending.containsKey(train.id));
         if (change == TrainChange.SPAWN) spawns++;
         else if (change == TrainChange.FORMATION) edits++;
         else owners++;
-        account(true);
     }
 
-    private void resetBudgetIfNeeded() {
+    private void refresh() {
         int tick = server.getTickCount();
-        if (budgetTick == tick) return;
-        budgetTick = tick;
-        deliveries = estimatedBytes = 0;
+        if (budgetTick != tick) {
+            budgetTick = tick;
+            deliveries = estimatedBytes = 0;
+        }
+        long people = Config.BROADCAST_DELIVERIES.get();
+        long bytes = Config.BROADCAST_KIB.get() * 1024L;
+        int burst = Config.BROADCAST_BURST.get();
+        recipients.refresh(tick, people, people * burst);
+        payload.refresh(tick, bytes, bytes * burst);
     }
 
-    private void account(boolean add) {
-        resetBudgetIfNeeded();
-        broadcasts++;
+    private boolean limited(int players, long bytes) {
+        boolean people = recipients.blocked(players);
+        boolean size = payload.blocked(bytes);
+        if (!people && !size) return false;
+        if (limitedAt != budgetTick) {
+            limitedAt = budgetTick;
+            limitedTicks++;
+        }
+        traffic.diagnostics.count(people && size ? Metric.BOTH : people ? Metric.DELIVERIES : Metric.BYTES);
+        return true;
+    }
+
+    private boolean blocked(int cars, int wait, int delay) {
         int players = server.getPlayerList().getPlayerCount();
+        if (!limited(players, (long) players * traffic.estimator.estimate(cars))) return false;
+        if (wait < delay) return true;
+        forced++;
+        traffic.diagnostics.count(Metric.DEADLINE);
+        return false;
+    }
+
+    private void broadcast(Train train, String event, int cars, int wait, boolean immediate) {
+        refresh();
+        int players = server.getPlayerList().getPlayerCount();
+        int estimate = traffic.estimator.estimate(cars);
+        long bytes = (long) players * estimate;
+        if (immediate && limited(players, bytes))
+            traffic.diagnostics.count(Metric.PRIORITY);
+        if (recipients.oversized(players) || payload.oversized(bytes)) traffic.diagnostics.count(Metric.OVERSIZE);
+        NetworkGateway.broadcast(server, traffic, train.id, event, cars, estimate,
+            cars == 0 ? new RemoveTrainPacket(train) : new AddTrainPacket(train));
+        recipients.charge(players);
+        payload.charge(bytes);
+        traffic.diagnostics.sent(wait);
+        broadcasts++;
         deliveries += players;
-        estimatedBytes += (long) players * traffic.estimatedSize(add);
+        estimatedBytes += bytes;
         peakDeliveries = Math.max(peakDeliveries, deliveries);
         peakBytes = Math.max(peakBytes, estimatedBytes);
-    }
-
-    private boolean overBudget(int players) {
-        // 单次广播即超出预算时，仍允许空闲刻发送一辆，避免队首饥饿。
-        if (deliveries == 0 || players == 0) return false;
-        int limit = Config.BROADCAST_DELIVERIES.get();
-        long bytes = Config.BROADCAST_KIB.get() * 1024L;
-        return limit > 0 && deliveries + players > limit
-            || bytes > 0 && estimatedBytes + (long) players * traffic.estimatedSize(true) > bytes;
     }
 
     private void flush() {
         published.clear();
         removed.clear();
         if (pending.isEmpty()) return;
-        resetBudgetIfNeeded();
-        int players = server.getPlayerList().getPlayerCount();
+        refresh();
         var iterator = pending.values().iterator();
         while (iterator.hasNext()) {
             var update = iterator.next();
@@ -164,19 +211,16 @@ public final class BroadcastScheduler {
                 iterator.remove();
                 continue;
             }
-            if (overBudget(players)) {
-                if (budgetTick - update.queuedAt < Config.BROADCAST_DELAY.get()) {
-                    limitedTicks++;
-                    break;
-                }
-                forced++;
-            }
-            send(train, update.change);
+            int wait = budgetTick - update.queuedAt;
+            int delay = update.change == TrainChange.OWNER ? Config.BROADCAST_DELAY.get() : priorityDelay();
+            if (blocked(train.carriages.size(), wait, delay)) continue;
+            send(train, update.change, wait);
             iterator.remove();
         }
     }
 
     private void clear() {
+        preparing.clear();
         pending.clear();
         published.clear();
         removed.clear();
