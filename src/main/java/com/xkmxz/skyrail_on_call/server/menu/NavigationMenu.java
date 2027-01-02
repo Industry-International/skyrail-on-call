@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.menu;
 
+import com.xkmxz.skyrail_on_call.server.network.SnapshotPolicy;
 import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
 
 import com.simibubi.create.Create;
@@ -896,10 +897,11 @@ public final class NavigationMenu extends AbstractContainerMenu {
             }
         }
         observedTrain = trainId == null ? null : Create.RAILWAYS.trains.get(trainId);
-        boolean send = snapshotRevision < 0 || !next.equals(snapshot);
-        TrainRuntime.syncQueue().snapshotBuilt(System.nanoTime() - started, !send);
-        if (send) {
-            snapshotRevision = NavigationPayload.send(player, containerId, snapshotRevision, snapshot, next);
+        var mode = SnapshotPolicy.navigation(TrainRuntime.session(player), snapshotRevision, snapshot, next);
+        boolean skip = mode == SnapshotPolicy.Menu.SKIP;
+        TrainRuntime.syncQueue().snapshotBuilt(System.nanoTime() - started, skip);
+        if (!skip) {
+            snapshotRevision = NavigationPayload.send(player, containerId, snapshotRevision, snapshot, next, mode);
             snapshot = next;
         }
     }

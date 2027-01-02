@@ -1,8 +1,8 @@
 package com.xkmxz.skyrail_on_call.server.network;
 
 import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
-import com.xkmxz.skyrail_on_call.server.train.network.TrainSyncQueue;
 import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic;
+import java.util.UUID;
 import net.createmod.catnip.platform.CatnipServices;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.MinecraftServer;
@@ -23,9 +23,10 @@ public final class NetworkGateway {
         context.reply(packet);
     }
 
-    public static void broadcast(MinecraftServer server, NetworkTraffic traffic, TrainSyncQueue.Broadcast update) {
-        traffic.track(update.packet());
-        CatnipServices.NETWORK.sendToAllClients(update.packet());
-        traffic.broadcast(server.getTickCount(), update.event(), update.train().id(), server.getPlayerList().getPlayerCount());
+    static void broadcast(MinecraftServer server, NetworkTraffic traffic, UUID train, String event,
+                          CustomPacketPayload packet) {
+        traffic.track(packet);
+        CatnipServices.NETWORK.sendToAllClients(packet);
+        traffic.broadcast(server.getTickCount(), event, train, server.getPlayerList().getPlayerCount());
     }
 }

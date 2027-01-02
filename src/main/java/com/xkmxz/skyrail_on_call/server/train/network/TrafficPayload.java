@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.train.network;
 
+import com.xkmxz.skyrail_on_call.server.network.SnapshotPolicy;
 import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
 import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
 import com.xkmxz.skyrail_on_call.network.NetworkRegistry;
@@ -118,8 +119,7 @@ public final class TrafficPayload {
 
         private static Update between(long token, @Nullable Frame previous, Frame current) {
             Snapshot data = current.snapshot();
-            if (previous == null || current.second() < previous.second()
-                || current.second() - previous.second() >= NetworkTraffic.WINDOW) {
+            if (previous == null) {
                 return new Update(token, 0, current.cursor(), NetworkTraffic.WINDOW, -1, data);
             }
             int elapsed = (int) (current.second() - previous.second());
@@ -214,16 +214,14 @@ public final class TrafficPayload {
         if (!session.supports(NetworkProtocol.TRAFFIC_STATE) || session.throttleMonitor()) return;
         boolean allowed = player.hasPermissions(2);
         var traffic = TrainRuntime.traffic();
-        if (allowed && cursor != null && session.supports(NetworkProtocol.TRAFFIC_UPDATE)) {
-            Frame current = traffic.latest();
-            if (current != null) {
-                NetworkGateway.reply(context, Update.between(token, traffic.frame(cursor), current));
-                return;
-            }
+        var plan = SnapshotPolicy.traffic(session, traffic, allowed, cursor);
+        Frame current = plan.current();
+        if (current != null) {
+            NetworkGateway.reply(context, Update.between(token, plan.previous(), current));
+            return;
         }
-        boolean extended = session.supports(NetworkProtocol.TRAFFIC_BROADCAST_STATE);
-        var state = new State(token, allowed, allowed ? traffic.snapshot(extended) : null);
-        if (extended) NetworkGateway.reply(context, new BroadcastState(state));
+        var state = new State(token, allowed, allowed ? traffic.snapshot(plan.extended()) : null);
+        if (plan.extended()) NetworkGateway.reply(context, new BroadcastState(state));
         else NetworkGateway.reply(context, state);
     }
 

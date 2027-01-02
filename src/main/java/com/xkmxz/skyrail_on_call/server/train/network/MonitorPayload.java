@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.train.network;
 
+import com.xkmxz.skyrail_on_call.server.network.SnapshotPolicy;
 import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
 import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
 import com.xkmxz.skyrail_on_call.network.NetworkRegistry;
@@ -194,12 +195,9 @@ public final class MonitorPayload {
         long now = System.currentTimeMillis();
         history.discardFutureHistory(now);
         UUID world = MonitorWorld.id(player.server);
-        boolean matched = resume != null && session.supports(NetworkProtocol.MONITOR_RESUMED)
-            && world.equals(resume.world()) && resume.seconds() == history.seconds() && resume.mask() == history.mask()
-            && after > 0 && after <= resume.now() && resume.now() <= now && history.containsSample(after);
-        if (after > now || resume != null && !matched) after = 0;
-        var state = new State(token, world, now, history.seconds(), history.mask(), history.since(after));
-        if (session.supports(NetworkProtocol.MONITOR_COMBINED)) NetworkGateway.reply(context, new Combined(state, matched));
-        else NetworkGateway.reply(context, matched ? new Resumed(state) : state);
+        var plan = SnapshotPolicy.history(session, history, world, now, after, resume);
+        var state = new State(token, world, now, history.seconds(), history.mask(), history.since(plan.after()));
+        if (plan.combined()) NetworkGateway.reply(context, new Combined(state, plan.resumed()));
+        else NetworkGateway.reply(context, plan.resumed() ? new Resumed(state) : state);
     }
 }

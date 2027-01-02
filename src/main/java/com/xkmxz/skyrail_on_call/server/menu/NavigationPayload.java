@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.menu;
 
+import com.xkmxz.skyrail_on_call.server.network.SnapshotPolicy;
 import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
 import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
 import com.xkmxz.skyrail_on_call.network.NetworkRegistry;
@@ -109,22 +110,23 @@ public final class NavigationPayload {
     }
 
     // 完整快照重置为第 0 版。路线几何和列表共享版本，避免跨版本拼接地图。
-    static int send(ServerPlayer player, int menu, int revision, CompoundTag previous, CompoundTag next) {
-        if (revision >= 0 && revision < Integer.MAX_VALUE && !previous.isEmpty()) {
-            var session = TrainRuntime.session(player);
-            if (session.navigationPatch()) {
-                Delta delta = Delta.between(menu, previous, next);
-                int saved = NavigationRows.compact(previous, delta.changes);
-                int routeSavings = session.supports(NetworkProtocol.NAV_ROUTE_PATCH)
-                    ? NavigationRoutes.compact(previous, next, delta.changes) : 0;
-                if (smaller(delta, next, saved + routeSavings)) {
-                    var patch = new Patch(revision, delta);
-                    if (routeSavings > 0) NetworkGateway.send(player, new RoutePatch(patch));
-                    else NetworkGateway.send(player, patch);
-                    return revision + 1;
-                }
-            } else if (session.supports(NetworkProtocol.NAV_DELTA)) {
-                NetworkGateway.send(player, Delta.between(menu, previous, next));
+    static int send(ServerPlayer player, int menu, int revision, CompoundTag previous, CompoundTag next,
+                    SnapshotPolicy.Menu mode) {
+        if (mode == SnapshotPolicy.Menu.PATCH || mode == SnapshotPolicy.Menu.ROUTE_PATCH) {
+            Delta delta = Delta.between(menu, previous, next);
+            int saved = NavigationRows.compact(previous, delta.changes);
+            int routeSavings = mode == SnapshotPolicy.Menu.ROUTE_PATCH
+                ? NavigationRoutes.compact(previous, next, delta.changes) : 0;
+            if (smaller(delta, next, saved + routeSavings)) {
+                var patch = new Patch(revision, delta);
+                if (routeSavings > 0) NetworkGateway.send(player, new RoutePatch(patch));
+                else NetworkGateway.send(player, patch);
+                return revision + 1;
+            }
+        } else if (mode == SnapshotPolicy.Menu.LEGACY_DELTA) {
+            Delta delta = Delta.between(menu, previous, next);
+            if (smaller(delta, next, 0)) {
+                NetworkGateway.send(player, delta);
                 return 0;
             }
         }

@@ -10,7 +10,7 @@ import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrackConnections;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.network.NetworkSession;
-import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
+import com.xkmxz.skyrail_on_call.server.network.BroadcastScheduler;
 import com.xkmxz.skyrail_on_call.server.train.network.TrainSyncQueue;
 import com.xkmxz.skyrail_on_call.server.train.physics.PhysicsDrivingComponents;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
@@ -70,7 +70,8 @@ public final class TrainRuntime {
             events.onLogout(player -> physicsLogout.accept(player, components.physics));
             events.onShutdown(() -> physicsShutdown.accept(components.physics));
         }
-        syncQueue = new TrainSyncQueue(server, events, update -> NetworkGateway.broadcast(server, traffic, update));
+        var broadcasts = new BroadcastScheduler(server, traffic, events);
+        syncQueue = new TrainSyncQueue(server, events, broadcasts);
         changes = new TrainChanges(index, components, syncQueue);
         events.seal();
     }

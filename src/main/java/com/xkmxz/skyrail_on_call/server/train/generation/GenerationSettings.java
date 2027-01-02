@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.train.generation;
 
+import com.xkmxz.skyrail_on_call.server.network.SnapshotPolicy;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.config.TrainGeneration;
 import com.xkmxz.skyrail_on_call.server.train.network.GenerationPayload;
@@ -34,15 +35,19 @@ public final class GenerationSettings {
         UUID layout = GenerationPayload.layout(entries);
         UUID revision = revision(current, layout);
         if (request instanceof Conditional query) {
-            boolean sameVersion = revision.equals(query.revision());
-            if (!query.layout().equals(layout)) {
-                return new State(query.token(), query.saving() ? Result.CONFLICT : Result.READY, revision, entries);
+            switch (SnapshotPolicy.catalog(query, layout, revision)) {
+                case FULL -> {
+                    return new State(query.token(), query.saving() ? Result.CONFLICT : Result.READY, revision, entries);
+                }
+                case UNCHANGED -> {
+                    return new GenerationPayload.Weights(query.token(), false, revision, new int[0]);
+                }
+                case WEIGHTS -> {
+                    int[] values = entries.stream().mapToInt(Entry::weight).toArray();
+                    return new GenerationPayload.Weights(query.token(), query.saving(), revision, values);
+                }
+                case APPLY -> request = query.patch();
             }
-            if (!query.saving() || !sameVersion) {
-                int[] values = sameVersion ? new int[0] : entries.stream().mapToInt(Entry::weight).toArray();
-                return new GenerationPayload.Weights(query.token(), query.saving(), revision, values);
-            }
-            request = query.patch();
         }
         if (request instanceof Request full && full.loading()) {
             return new State(request.token(), Result.READY, revision, entries);
