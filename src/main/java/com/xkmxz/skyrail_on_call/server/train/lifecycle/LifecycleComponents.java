@@ -23,6 +23,11 @@ public final class LifecycleComponents {
     final TrainPreparation preparation = new TrainPreparation();
     final CallDispatch calls = new CallDispatch(preparation);
 
+    public void describeDispatch(java.util.function.Consumer<String> output) {
+        output.accept("轨道检查队列=" + trackChecks.size() + " 编辑维度=" + activeEditors.size());
+        calls.describe(output);
+    }
+
     public void dispatch(long now) {
         TrainRuntime.expect(TrainPhase.LIFECYCLE);
         calls.releaseCompleted();

@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.callsign;
 
 import com.xkmxz.skyrail_on_call.block.entity.CallSignEntity;
 import com.xkmxz.skyrail_on_call.item.CallSignItem;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationMenu;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
@@ -63,6 +64,7 @@ public final class CallSignActions {
     }
 
     public static void open(ServerLevel level, ServerPlayer player, BlockPos pos) {
+        long started = System.nanoTime();
         if (!player.canInteractWithBlock(pos, 0) || !pos.closerToCenterThan(player.getEyePosition(), 6)
             || !(level.getBlockEntity(pos) instanceof CallSignEntity sign)) return;
         var stations = NavigationStations.get(player);
@@ -75,7 +77,10 @@ public final class CallSignActions {
             var station = stations.discover(player, sign);
             if (station != null) player.displayClientMessage(NavigationTrips.text("discovered", station.name(player)), true);
         }
-        NavigationMenu.open(player, NavigationMenu.Mode.SIGN, key, null);
+        boolean opened = NavigationMenu.open(player, NavigationMenu.Mode.SIGN, key, null);
+        TrainRuntime.debug().record("叫车牌菜单", "player=" + player.getUUID() + " sign=" + key
+            + " opened=" + opened + " menu=" + player.containerMenu.containerId
+            + " elapsedUs=" + (System.nanoTime() - started) / 1000);
     }
 
     public static void call(ServerLevel server, ServerPlayer caller, BlockPos pos) {

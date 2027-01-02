@@ -60,6 +60,14 @@ public final class StationBindings extends SavedData {
         return level.getDataStorage().computeIfAbsent(FACTORY, "skyrail_on_call_station_bindings");
     }
 
+    public void describe(java.util.function.Consumer<String> output) {
+        for (var link : signs.values()) {
+            var saved = names.get(link.id);
+            output.accept(link + " 站名=" + (saved == null ? null : saved.text.getString())
+                + " 待同步=" + (saved == null ? null : saved.pending));
+        }
+    }
+
     public Link at(BlockPos pos) {
         var link = signs.get(pos);
         return link == null ? platforms.get(pos) : link;

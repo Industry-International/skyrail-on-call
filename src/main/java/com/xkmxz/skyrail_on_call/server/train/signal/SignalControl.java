@@ -253,6 +253,14 @@ public final class SignalControl {
 
     public enum Passage { CLEAR, WAIT, INVALID }
 
+    public static String describeSection(UUID id) {
+        var group = Create.RAILWAYS.signalEdgeGroups.get(id);
+        if (group == null) return "group=" + id + " missing";
+        return "group=" + id + " fallback=" + group.fallbackGroup
+            + " reserved=" + (group.reserved == null ? null : group.reserved.id)
+            + " trains=" + group.trains.stream().map(train -> train.id).toList();
+    }
+
     public static Passage spawnSection(TrackGraph graph, TravellingPoint rear) {
         var id = rear.edge.getEdgeData().getGroupAtPosition(graph, rear.position);
         if (graph.id.equals(id)) return Passage.CLEAR;
@@ -531,6 +539,12 @@ public final class SignalControl {
                 edge = previous.getFirst();
                 start = edge.getLength();
             }
+        }
+
+        public String obstructionDetail() {
+            if (obstacle == null) return "passage=" + passage + " unknownJunction=" + unknownJunction();
+            return "signal=" + obstacle.id + " " + describeSection(obstacle.groups.get(obstacleSide))
+                + " reason=" + (obstruction == null ? passage : obstruction);
         }
 
         public Passage passage() {

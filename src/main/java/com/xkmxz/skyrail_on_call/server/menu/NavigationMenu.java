@@ -1013,12 +1013,20 @@ public final class NavigationMenu extends AbstractContainerMenu {
         var reason = snapshotRevision == Integer.MAX_VALUE ? Metric.VERSION : fullReason;
         var update = NavigationPayload.prepare(containerId, snapshotRevision, snapshot, next, mode, reason);
         Train expected = observedTrain;
+        boolean firstSnapshot = snapshotRevision < 0;
+        long submitted = firstSnapshot ? System.nanoTime() : 0;
         scheduler.submit(player, this, update.bytes(), recovering, () -> {
             if (expected != null && Create.RAILWAYS.trains.get(expected.id) != expected) {
                 lastUpdate = Long.MIN_VALUE;
                 return false;
             }
             NetworkGateway.send(player, update.packet());
+            if (firstSnapshot) {
+                TrainRuntime.debug().record("菜单首包", "player=" + player.getUUID() + " menu=" + containerId
+                    + " mode=" + this.mode + " origin=" + origin + " stations=" + next.getList("Stations", 10).size()
+                    + " bytes=" + update.bytes() + " buildUs=" + (submitted - started) / 1000
+                    + " queueAndSendUs=" + (System.nanoTime() - submitted) / 1000);
+            }
             var diagnostics = TrainRuntime.traffic().diagnostics;
             diagnostics.count(update.reason());
             if (recovering) diagnostics.count(Metric.RESYNC);

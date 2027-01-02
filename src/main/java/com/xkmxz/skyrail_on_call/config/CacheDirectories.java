@@ -20,6 +20,10 @@ public final class CacheDirectories {
         return root().resolve("trains");
     }
 
+    public static Path debug() {
+        return root().resolve("debug");
+    }
+
     public static Path monitor() {
         return root().resolve("monitor");
     }

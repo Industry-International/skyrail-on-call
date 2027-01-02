@@ -558,12 +558,22 @@ public final class CallJourney {
         return new TravellingPoint(point.node1, point.node2, point.edge, point.position, point.upsideDown);
     }
 
-    public static SignalControl.Passage checkApproach(TrackGraph graph, TravellingPoint rear, double distance) {
+    public static SignalControl.Passage checkApproach(TrackGraph graph, TravellingPoint rear, double distance,
+                                                      @Nullable java.util.function.Consumer<String> blocked) {
         var section = SignalControl.spawnSection(graph, rear);
-        if (section != SignalControl.Passage.CLEAR) return section;
+        if (section != SignalControl.Passage.CLEAR) {
+            if (blocked != null) {
+                var id = rear.edge.getEdgeData().getGroupAtPosition(graph, rear.position);
+                blocked.accept("车尾区间 " + SignalControl.describeSection(id));
+            }
+            return section;
+        }
         var scan = new SignalControl.Scan(null, graph, 1, false);
         var reason = advance(graph, rear, distance, null, null, true, scan, 0);
-        if (reason == StopReason.SIGNAL) return scan.passage();
+        if (reason == StopReason.SIGNAL) {
+            if (blocked != null) blocked.accept(scan.obstructionDetail());
+            return scan.passage();
+        }
         if (reason != StopReason.NONE) return SignalControl.Passage.INVALID;
         // 已完整走到叫车目标，站后的信号不属于本次进站进路。
         scan.confirmDestination();

@@ -60,6 +60,7 @@ public final class TrainRuntime {
     private final NetworkTraffic traffic = new NetworkTraffic();
     private final TrainTimings timings = new TrainTimings();
     private final MemoryHistory memory = new MemoryHistory();
+    private final DebugHistory debug = new DebugHistory();
     private final TrainIndex index = new TrainIndex();
     private final NavigationScheduler navigationScheduler;
     private final PreviewScheduler previewScheduler;
@@ -145,6 +146,10 @@ public final class TrainRuntime {
 
     public static TrainTimings timings() {
         return current.timings;
+    }
+
+    public static DebugHistory debug() {
+        return current.debug;
     }
 
     public static MemoryHistory memory() {
