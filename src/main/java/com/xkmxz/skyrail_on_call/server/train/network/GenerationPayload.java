@@ -1,8 +1,9 @@
 package com.xkmxz.skyrail_on_call.server.train.network;
 
+import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
 import com.mojang.logging.LogUtils;
-import com.xkmxz.skyrail_on_call.Skyrail_on_call;
-import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
+import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
+import com.xkmxz.skyrail_on_call.network.NetworkRegistry;
 import com.xkmxz.skyrail_on_call.server.train.generation.GenerationSettings;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -13,10 +14,7 @@ import javax.annotation.Nonnull;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public final class GenerationPayload {
@@ -55,8 +53,7 @@ public final class GenerationPayload {
     private static Consumer<Weights> weightsReceiver = packet -> {};
 
     public record Request(long token, UUID revision, int[] weights) implements Submission {
-        private static final Type<Request> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "generation_request"));
+        private static final Type<Request> TYPE = NetworkProtocol.GENERATION_REQUEST.type();
         private static final StreamCodec<FriendlyByteBuf, Request> CODEC = StreamCodec.ofMember(Request::write, Request::read);
 
         public static Request load(long token) {
@@ -89,8 +86,7 @@ public final class GenerationPayload {
     }
 
     public record Patch(long token, UUID revision, List<Change> changes) implements Submission {
-        public static final Type<Patch> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "generation_patch"));
+        public static final Type<Patch> TYPE = NetworkProtocol.GENERATION_PATCH.type();
         private static final StreamCodec<FriendlyByteBuf, Patch> CODEC = StreamCodec.ofMember(Patch::write, Patch::read);
 
         private void write(FriendlyByteBuf buf) {
@@ -127,8 +123,7 @@ public final class GenerationPayload {
     }
 
     public record Conditional(UUID layout, boolean saving, Patch patch) implements Submission {
-        public static final Type<Conditional> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "generation_conditional"));
+        public static final Type<Conditional> TYPE = NetworkProtocol.GENERATION_CONDITIONAL.type();
         private static final StreamCodec<FriendlyByteBuf, Conditional> CODEC = StreamCodec.of(
             (buf, value) -> {
                 buf.writeUUID(value.layout);
@@ -142,8 +137,7 @@ public final class GenerationPayload {
     }
 
     public record Weights(long token, boolean conflict, UUID revision, int[] values) implements CustomPacketPayload {
-        public static final Type<Weights> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "generation_weights"));
+        public static final Type<Weights> TYPE = NetworkProtocol.GENERATION_WEIGHTS.type();
         private static final StreamCodec<FriendlyByteBuf, Weights> CODEC = StreamCodec.of(
             (buf, packet) -> {
                 buf.writeLong(packet.token);
@@ -164,8 +158,7 @@ public final class GenerationPayload {
     }
 
     public record Saved(Patch patch) implements CustomPacketPayload {
-        public static final Type<Saved> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "generation_saved"));
+        public static final Type<Saved> TYPE = NetworkProtocol.GENERATION_SAVED.type();
         private static final StreamCodec<FriendlyByteBuf, Saved> CODEC = StreamCodec.of(
             (buf, saved) -> Patch.CODEC.encode(buf, saved.patch), buf -> new Saved(Patch.CODEC.decode(buf)));
 
@@ -176,8 +169,7 @@ public final class GenerationPayload {
     }
 
     public record State(long token, Result result, UUID revision, List<Entry> entries) implements CustomPacketPayload {
-        private static final Type<State> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "generation_state"));
+        private static final Type<State> TYPE = NetworkProtocol.GENERATION_STATE.type();
         private static final StreamCodec<FriendlyByteBuf, State> CODEC = StreamCodec.ofMember(State::write, State::read);
 
         public State(long token, Result result) {
@@ -236,33 +228,31 @@ public final class GenerationPayload {
     }
 
     public static int open(ServerPlayer player) {
-        PacketDistributor.sendToPlayer(player, new State(0, Result.OPEN));
+        NetworkGateway.send(player, new State(0, Result.OPEN));
         return 1;
     }
 
-    public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("1");
-        registrar.playToClient(State.TYPE, Channel.GENERATION_STATE.measure(State.CODEC), (state, context) -> receiver.accept(state));
-        registrar.playToServer(Request.TYPE, Channel.GENERATION_REQUEST.measure(Request.CODEC), GenerationPayload::handle);
-        var optional = registrar.optional();
-        optional.playToServer(Conditional.TYPE, Channel.GENERATION_REQUEST.measure(Conditional.CODEC), GenerationPayload::handle);
-        optional.playToClient(Weights.TYPE, Channel.GENERATION_STATE.measure(Weights.CODEC),
+    public static void register(NetworkRegistry registry) {
+        registry.bind(State.TYPE, State.CODEC, (state, context) -> receiver.accept(state));
+        registry.bind(Request.TYPE, Request.CODEC, GenerationPayload::handle);
+        registry.bind(Conditional.TYPE, Conditional.CODEC, GenerationPayload::handle);
+        registry.bind(Weights.TYPE, Weights.CODEC,
             (packet, context) -> weightsReceiver.accept(packet));
-        optional.playToServer(Patch.TYPE, Channel.GENERATION_REQUEST.measure(Patch.CODEC), GenerationPayload::handle);
-        optional.playToClient(Saved.TYPE, Channel.GENERATION_STATE.measure(Saved.CODEC),
+        registry.bind(Patch.TYPE, Patch.CODEC, GenerationPayload::handle);
+        registry.bind(Saved.TYPE, Saved.CODEC,
             (saved, context) -> savedReceiver.accept(saved.patch));
     }
 
     private static void handle(Submission request, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player) || request.token() == 0) return;
         if (!player.hasPermissions(2)) {
-            context.reply(new State(request.token(), Result.DENIED));
+            NetworkGateway.reply(context, new State(request.token(), Result.DENIED));
             return;
         }
         if ((request instanceof Patch && !player.connection.hasChannel(Saved.TYPE))
             || (request instanceof Conditional query && (!player.connection.hasChannel(Weights.TYPE)
                 || query.saving() && !player.connection.hasChannel(Saved.TYPE)))) {
-            context.reply(new State(request.token(), Result.FAILED));
+            NetworkGateway.reply(context, new State(request.token(), Result.FAILED));
             return;
         }
         CustomPacketPayload response;
@@ -272,7 +262,7 @@ public final class GenerationPayload {
             LogUtils.getLogger().warn("Could not process train generation settings for {}", player.getUUID(), failure);
             response = new State(request.token(), Result.FAILED);
         }
-        context.reply(response);
+        NetworkGateway.reply(context, response);
     }
 
     private GenerationPayload() {}

@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.client.input;
 
+import com.xkmxz.skyrail_on_call.client.network.ClientNetwork;
 import com.simibubi.create.content.contraptions.actors.trainControls.ControlsHandler;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
@@ -17,7 +18,6 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
 
 @EventBusSubscriber(modid = Skyrail_on_call.ID, value = Dist.CLIENT)
@@ -95,7 +95,7 @@ public final class CruiseControls {
     }
 
     private static void sendStation(boolean settings) {
-        PacketDistributor.sendToServer(new StationInputPayload(pressedCarriage.getId(), settings));
+        ClientNetwork.send(new StationInputPayload(pressedCarriage.getId(), settings));
     }
 
     private static CarriageContraptionEntity stationCarriage() {
@@ -117,7 +117,7 @@ public final class CruiseControls {
             return false;
         }
         if (action == GLFW.GLFW_PRESS) {
-            PacketDistributor.sendToServer(new CruiseInputPayload(entity.getId(), 0));
+            ClientNetwork.send(new CruiseInputPayload(entity.getId(), 0));
         }
         return true;
     }
@@ -132,7 +132,7 @@ public final class CruiseControls {
         double scroll = event.getScrollDeltaY();
         if (entity != null && scroll != 0 && ((CarriageDrivingAccess) entity).skyrail$cruiseGear() > 0) {
             event.setCanceled(true);
-            PacketDistributor.sendToServer(new CruiseInputPayload(entity.getId(), scroll > 0 ? 1 : -1));
+            ClientNetwork.send(new CruiseInputPayload(entity.getId(), scroll > 0 ? 1 : -1));
         }
     }
 

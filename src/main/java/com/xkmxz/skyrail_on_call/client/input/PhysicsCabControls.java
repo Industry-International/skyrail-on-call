@@ -1,12 +1,12 @@
 package com.xkmxz.skyrail_on_call.client.input;
 
+import com.xkmxz.skyrail_on_call.client.network.ClientNetwork;
 import static com.xkmxz.skyrail_on_call.server.train.network.PhysicsDrivePayload.*;
 
 import com.xkmxz.skyrail_on_call.server.train.network.PhysicsDrivePayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.Input;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
 
 final class PhysicsCabControls {
@@ -111,6 +111,6 @@ final class PhysicsCabControls {
     }
 
     private static void send(int action) {
-        PacketDistributor.sendToServer(new PhysicsDrivePayload(session, action));
+        ClientNetwork.send(new PhysicsDrivePayload(session, action));
     }
 }

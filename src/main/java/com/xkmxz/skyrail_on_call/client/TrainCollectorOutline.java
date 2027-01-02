@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.client;
 
+import com.xkmxz.skyrail_on_call.client.network.ClientNetwork;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -32,7 +33,6 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
 
 @EventBusSubscriber(modid = Skyrail_on_call.ID, value = Dist.CLIENT)
@@ -93,9 +93,9 @@ public final class TrainCollectorOutline {
         markedThisPress = true;
         boolean offhand = hand == InteractionHand.OFF_HAND;
         if (expanding) {
-            PacketDistributor.sendToServer(new TrainExpansionCornerPayload(offhand, expansionAirOffset));
+            ClientNetwork.send(new TrainExpansionCornerPayload(offhand, expansionAirOffset));
         } else {
-            PacketDistributor.sendToServer(new TrainCaptureCornerPayload(offhand));
+            ClientNetwork.send(new TrainCaptureCornerPayload(offhand));
         }
     }
 

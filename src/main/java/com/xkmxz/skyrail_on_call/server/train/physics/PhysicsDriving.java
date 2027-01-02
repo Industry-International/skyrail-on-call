@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.train.physics;
 
+import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
 import static com.xkmxz.skyrail_on_call.server.train.network.PhysicsDrivePayload.*;
 import static com.xkmxz.skyrail_on_call.server.train.physics.PhysicsSession.FULL;
 import static com.xkmxz.skyrail_on_call.server.train.physics.PhysicsSession.GEARS;
@@ -20,7 +21,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Vector3d;
 
 // Loaded only when Simurail and Sable are installed.
@@ -231,7 +231,7 @@ public final class PhysicsDriving {
         session.apply(0, 0, FULL, 0, 0);
         session.stopUntil = session.vehicle.getLevel().getGameTime() + 100;
         state.stopping.put(session.vehicle, session);
-        if (player != null) PacketDistributor.sendToPlayer(player, new State(0, 0));
+        if (player != null) NetworkGateway.send(player, new State(0, 0));
     }
 
     public static float axleDriveSpeed(PhysicsBogeyBlockEntity bogey) {

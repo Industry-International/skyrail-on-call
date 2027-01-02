@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
+import com.xkmxz.skyrail_on_call.client.network.ClientNetwork;
 import static com.xkmxz.skyrail_on_call.client.screen.ClaimGui.*;
 
 import com.xkmxz.skyrail_on_call.server.menu.ClaimMenu;
@@ -17,7 +18,6 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemLore;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
     private static final int PAGE_BUTTON_Y = 159;
@@ -126,7 +126,7 @@ final class ClaimManagementScreen extends AbstractContainerScreen<ClaimMenu> {
     }
 
     private void submitSearch() {
-        PacketDistributor.sendToServer(new ClaimSearchPayload(menu.containerId, search.getValue()));
+        ClientNetwork.send(new ClaimSearchPayload(menu.containerId, search.getValue()));
     }
 
     private void send(int action) {

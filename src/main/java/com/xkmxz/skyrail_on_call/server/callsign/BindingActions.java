@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.callsign;
 
+import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
 import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
 
 import com.simibubi.create.AllBlocks;
@@ -23,7 +24,6 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class BindingActions {
     private record Pending(WeakReference<BlockEntity> first, long expires) {}
@@ -116,7 +116,7 @@ public final class BindingActions {
         PLACEMENTS.remove(player);
         var pending = PENDING.remove(player);
         if (pending == null) return;
-        PacketDistributor.sendToPlayer(player, new BindingSelection(BlockPos.ZERO, false, 0));
+        NetworkGateway.send(player, new BindingSelection(BlockPos.ZERO, false, 0));
         //noinspection resource
         if (pending.expires > player.serverLevel().getGameTime()) player.displayClientMessage(text("cancelled"), true);
     }
@@ -140,7 +140,7 @@ public final class BindingActions {
             }
             long expires = level.getGameTime() + 1200;
             PENDING.put(player, new Pending(new WeakReference<>(clicked), expires));
-            PacketDistributor.sendToPlayer(player, new BindingSelection(pos, clicked instanceof CallSignEntity, expires));
+            NetworkGateway.send(player, new BindingSelection(pos, clicked instanceof CallSignEntity, expires));
             return;
         }
         if (link != null || bindings.at(first.getBlockPos()) != null) {
@@ -160,7 +160,7 @@ public final class BindingActions {
         String result = bind(player, sign, station);
         if (result.equals("success")) {
             PENDING.remove(player);
-            PacketDistributor.sendToPlayer(player, new BindingSelection(BlockPos.ZERO, false, 0));
+            NetworkGateway.send(player, new BindingSelection(BlockPos.ZERO, false, 0));
         }
         player.displayClientMessage(text(result), true);
     }

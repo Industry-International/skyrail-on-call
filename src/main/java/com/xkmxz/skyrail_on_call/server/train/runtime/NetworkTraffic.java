@@ -40,10 +40,6 @@ public final class NetworkTraffic {
             this.upload = upload;
         }
 
-        public <B extends ByteBuf, T> StreamCodec<B, T> measure(StreamCodec<B, T> codec) {
-            return measure(codec, value -> this);
-        }
-
         public <B extends ByteBuf, T> StreamCodec<B, T> measure(StreamCodec<B, T> codec,
                                                               java.util.function.Function<T, Channel> classify) {
             if (upload) {
@@ -119,7 +115,7 @@ public final class NetworkTraffic {
         return rates;
     }
 
-    void track(CustomPacketPayload packet) {
+    public void track(CustomPacketPayload packet) {
         if (!enabled) return;
         if (packet instanceof AddTrainPacket) broadcasts.put(packet, Channel.CREATE_ADD);
         else if (packet instanceof RemoveTrainPacket) broadcasts.put(packet, Channel.CREATE_REMOVE);
@@ -174,7 +170,7 @@ public final class NetworkTraffic {
         bucket.largest[i] = Math.max(bucket.largest[i], size);
     }
 
-    synchronized void broadcast(int tick, String event, java.util.UUID train, int players) {
+    public synchronized void broadcast(int tick, String event, java.util.UUID train, int players) {
         if (!enabled) return;
         Bucket bucket = current();
         bucket.broadcasts++;

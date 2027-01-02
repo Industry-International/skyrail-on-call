@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
+import com.xkmxz.skyrail_on_call.client.network.ClientNetwork;
 import static com.xkmxz.skyrail_on_call.client.screen.ClaimGui.*;
 
 import com.xkmxz.skyrail_on_call.config.Config;
@@ -11,7 +12,6 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMenu> {
     private static final int FOOTER_TOP = 195;
@@ -66,7 +66,7 @@ final class TrainSettingsScreen extends AbstractContainerScreen<TrainSettingsMen
         apply = button(213, ACTION_Y, 54, label("apply"), () -> {
             int value = value();
             if (value > 0) {
-                PacketDistributor.sendToServer(new TrainSettingsPayload(menu.containerId, value, skip, reverse));
+                ClientNetwork.send(new TrainSettingsPayload(menu.containerId, value, skip, reverse));
             }
         });
         apply.color = AMBER;

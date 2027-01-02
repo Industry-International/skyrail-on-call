@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.menu;
 
+import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
 import static com.xkmxz.skyrail_on_call.server.train.lifecycle.LoadedChunks.hasLoadedChunk;
 
 import com.xkmxz.skyrail_on_call.block.entity.TrainEditorEntity;
@@ -19,7 +20,6 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class TrainEditorMenu extends AbstractContainerMenu {
     public static final int DISASSEMBLE = 0, REASSEMBLE = 1, CONFIRM = 2, CLEAR = 3, REFRESH = 4;
@@ -138,12 +138,12 @@ public final class TrainEditorMenu extends AbstractContainerMenu {
         if (next.equals(snapshot)) {
             if (!reply) return;
             if (player.connection.hasChannel(TrainEditorPayload.Ack.TYPE)) {
-                PacketDistributor.sendToPlayer(player, new TrainEditorPayload.Ack(containerId, replies));
+                NetworkGateway.send(player, new TrainEditorPayload.Ack(containerId, replies));
                 return;
             }
         }
         snapshot = next;
-        PacketDistributor.sendToPlayer(player, new TrainEditorPayload.State(containerId, reply, next));
+        NetworkGateway.send(player, new TrainEditorPayload.State(containerId, reply, next));
     }
 
     private static CompoundTag snapshot(ServerPlayer player, TrainEditorEntity editor) {

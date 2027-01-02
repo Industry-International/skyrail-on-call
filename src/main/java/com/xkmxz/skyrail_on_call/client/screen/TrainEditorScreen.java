@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
+import com.xkmxz.skyrail_on_call.client.network.ClientNetwork;
 import static com.xkmxz.skyrail_on_call.server.menu.TrainEditorMenu.*;
 
 import com.xkmxz.skyrail_on_call.client.TrainCollectorOutline;
@@ -16,7 +17,6 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 final class TrainEditorScreen extends AbstractContainerScreen<TrainEditorMenu> {
     private static final int WIDTH = 340, HEIGHT = 233;
@@ -345,7 +345,7 @@ final class TrainEditorScreen extends AbstractContainerScreen<TrainEditorMenu> {
         waiting = true;
         reply = menu.replies();
         reviewExpanded = false;
-        PacketDistributor.sendToServer(new TrainEditorPayload.Action(menu.containerId, action, editing,
+        ClientNetwork.send(new TrainEditorPayload.Action(menu.containerId, action, editing,
             TrainEditorMenu.sessionId(data), selected, data.getInt("PendingCarriage"), data.getInt("PendingCount"),
             data.getLong("First"), data.getLong("Second")));
     }

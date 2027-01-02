@@ -9,6 +9,7 @@ import com.xkmxz.skyrail_on_call.server.train.lifecycle.LifecycleComponents;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrackConnections;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
+import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
 import com.xkmxz.skyrail_on_call.server.train.network.TrainSyncQueue;
 import com.xkmxz.skyrail_on_call.server.train.physics.PhysicsDrivingComponents;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
@@ -17,7 +18,6 @@ import java.util.EnumSet;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
-import net.createmod.catnip.platform.CatnipServices;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -64,7 +64,7 @@ public final class TrainRuntime {
             events.onLogout(player -> physicsLogout.accept(player, components.physics));
             events.onShutdown(() -> physicsShutdown.accept(components.physics));
         }
-        syncQueue = new TrainSyncQueue(server, events, this::broadcast);
+        syncQueue = new TrainSyncQueue(server, events, update -> NetworkGateway.broadcast(server, traffic, update));
         changes = new TrainChanges(index, components, syncQueue);
         events.seal();
     }
@@ -112,12 +112,6 @@ public final class TrainRuntime {
 
     public static NetworkTraffic traffic() {
         return current.traffic;
-    }
-
-    private void broadcast(TrainSyncQueue.Broadcast update) {
-        traffic.track(update.packet());
-        CatnipServices.NETWORK.sendToAllClients(update.packet());
-        traffic.broadcast(server.getTickCount(), update.event(), update.train().id(), server.getPlayerList().getPlayerCount());
     }
 
     public static TrainTimings timings() {

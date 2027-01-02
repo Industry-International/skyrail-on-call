@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
+import com.xkmxz.skyrail_on_call.client.network.ClientNetwork;
 import static com.xkmxz.skyrail_on_call.client.screen.ClaimGui.*;
 
 import com.xkmxz.skyrail_on_call.server.menu.TrainCaptureMenu;
@@ -13,7 +14,6 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
 
 final class TrainCaptureScreen extends AbstractContainerScreen<TrainCaptureMenu> {
@@ -91,7 +91,7 @@ final class TrainCaptureScreen extends AbstractContainerScreen<TrainCaptureMenu>
     }
 
     private void send(int selected, String id, String pack) {
-        PacketDistributor.sendToServer(new TrainCapturePayload(menu.containerId, selected, id, pack));
+        ClientNetwork.send(new TrainCapturePayload(menu.containerId, selected, id, pack));
     }
 
     private MetalButton button(int x, int y, int width, Component caption, Runnable action) {

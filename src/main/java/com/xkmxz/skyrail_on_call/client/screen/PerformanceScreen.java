@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
+import com.xkmxz.skyrail_on_call.client.network.ClientNetwork;
 import static com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.TOTAL;
 
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Request;
@@ -23,7 +24,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class PerformanceScreen extends ConfigScreen {
     private static final int UP = 0xff9eb6ff;
@@ -180,13 +180,13 @@ public final class PerformanceScreen extends ConfigScreen {
         earliestRequest = now + 550;
         nextRequest = now + 6000;
         if (network) {
-            if (supportsPoll) PacketDistributor.sendToServer(new TrafficPayload.Poll(pending, trafficCursor));
-            else PacketDistributor.sendToServer(new TrafficPayload.Request(pending));
+            if (supportsPoll) ClientNetwork.send(new TrafficPayload.Poll(pending, trafficCursor));
+            else ClientNetwork.send(new TrafficPayload.Request(pending));
         } else if (cached != null && supportsResume) {
-            PacketDistributor.sendToServer(new Resume(pending, cached.world(), cached.now(), cached.seconds(),
+            ClientNetwork.send(new Resume(pending, cached.world(), cached.now(), cached.seconds(),
                 cached.mask(), cached.samples().getLast().time()));
         } else {
-            PacketDistributor.sendToServer(new Request(pending, samples.isEmpty() ? 0 : samples.lastKey()));
+            ClientNetwork.send(new Request(pending, samples.isEmpty() ? 0 : samples.lastKey()));
         }
     }
 

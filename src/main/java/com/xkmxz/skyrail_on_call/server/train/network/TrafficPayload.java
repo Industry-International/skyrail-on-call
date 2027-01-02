@@ -1,6 +1,8 @@
 package com.xkmxz.skyrail_on_call.server.train.network;
 
-import com.xkmxz.skyrail_on_call.Skyrail_on_call;
+import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
+import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
+import com.xkmxz.skyrail_on_call.network.NetworkRegistry;
 import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic;
 import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
 import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Frame;
@@ -13,9 +15,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public final class TrafficPayload {
@@ -23,8 +23,7 @@ public final class TrafficPayload {
     private static Consumer<Update> updates = packet -> {};
 
     public record Poll(long token, long cursor) implements CustomPacketPayload {
-        public static final Type<Poll> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "traffic_poll"));
+        public static final Type<Poll> TYPE = NetworkProtocol.TRAFFIC_POLL.type();
         private static final StreamCodec<FriendlyByteBuf, Poll> CODEC = StreamCodec.composite(
             ByteBufCodecs.VAR_LONG, Poll::token, ByteBufCodecs.VAR_LONG, Poll::cursor, Poll::new);
 
@@ -33,8 +32,7 @@ public final class TrafficPayload {
     }
 
     public record Request(long token) implements CustomPacketPayload {
-        public static final Type<Request> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "traffic_request"));
+        public static final Type<Request> TYPE = NetworkProtocol.TRAFFIC_REQUEST.type();
         private static final StreamCodec<FriendlyByteBuf, Request> CODEC = StreamCodec.composite(
             ByteBufCodecs.VAR_LONG, Request::token, Request::new);
 
@@ -45,8 +43,7 @@ public final class TrafficPayload {
     }
 
     public record State(long token, boolean allowed, @Nullable Snapshot snapshot) implements CustomPacketPayload {
-        public static final Type<State> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "traffic_state"));
+        public static final Type<State> TYPE = NetworkProtocol.TRAFFIC_STATE.type();
         private static final StreamCodec<FriendlyByteBuf, State> CODEC = StreamCodec.ofMember(
             State::write, buf -> read(buf, NetworkTraffic.LEGACY_CHANNELS));
 
@@ -103,8 +100,7 @@ public final class TrafficPayload {
     }
 
     private record BroadcastState(State state) implements CustomPacketPayload {
-        private static final Type<BroadcastState> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "traffic_broadcast_state"));
+        private static final Type<BroadcastState> TYPE = NetworkProtocol.TRAFFIC_BROADCAST_STATE.type();
         private static final int CHANNELS = Channel.values().length;
         private static final StreamCodec<FriendlyByteBuf, BroadcastState> CODEC = StreamCodec.of(
             (buf, packet) -> packet.state.write(buf), buf -> new BroadcastState(State.read(buf, CHANNELS)));
@@ -117,8 +113,7 @@ public final class TrafficPayload {
 
     public record Update(long token, long base, long cursor, int seconds, int mask, Snapshot data)
         implements CustomPacketPayload {
-        public static final Type<Update> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "traffic_update"));
+        public static final Type<Update> TYPE = NetworkProtocol.TRAFFIC_UPDATE.type();
         private static final StreamCodec<FriendlyByteBuf, Update> CODEC = StreamCodec.ofMember(Update::write, Update::read);
 
         private static Update between(long token, @Nullable Frame previous, Frame current) {
@@ -200,17 +195,16 @@ public final class TrafficPayload {
         updates = updateHandler;
     }
 
-    public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("1").optional();
-        registrar.playToClient(State.TYPE, Channel.TRAFFIC_STATE.measure(State.CODEC),
+    public static void register(NetworkRegistry registry) {
+        registry.bind(State.TYPE, State.CODEC,
             (packet, context) -> receiver.accept(packet));
-        registrar.playToClient(BroadcastState.TYPE, Channel.TRAFFIC_STATE.measure(BroadcastState.CODEC),
+        registry.bind(BroadcastState.TYPE, BroadcastState.CODEC,
             (packet, context) -> receiver.accept(packet.state));
-        registrar.playToClient(Update.TYPE, Channel.TRAFFIC_STATE.measure(Update.CODEC),
+        registry.bind(Update.TYPE, Update.CODEC,
             (packet, context) -> updates.accept(packet));
-        registrar.playToServer(Poll.TYPE, Channel.TRAFFIC_REQUEST.measure(Poll.CODEC),
+        registry.bind(Poll.TYPE, Poll.CODEC,
             (poll, context) -> reply(poll.token(), poll.cursor(), context));
-        registrar.playToServer(Request.TYPE, Channel.TRAFFIC_REQUEST.measure(Request.CODEC),
+        registry.bind(Request.TYPE, Request.CODEC,
             (request, context) -> reply(request.token(), null, context));
     }
 
@@ -222,14 +216,14 @@ public final class TrafficPayload {
         if (allowed && cursor != null && player.connection.hasChannel(Update.TYPE)) {
             Frame current = traffic.latest();
             if (current != null) {
-                context.reply(Update.between(token, traffic.frame(cursor), current));
+                NetworkGateway.reply(context, Update.between(token, traffic.frame(cursor), current));
                 return;
             }
         }
         boolean extended = player.connection.hasChannel(BroadcastState.TYPE);
         var state = new State(token, allowed, allowed ? traffic.snapshot(extended) : null);
-        if (extended) context.reply(new BroadcastState(state));
-        else context.reply(state);
+        if (extended) NetworkGateway.reply(context, new BroadcastState(state));
+        else NetworkGateway.reply(context, state);
     }
 
     private TrafficPayload() {}

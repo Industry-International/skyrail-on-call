@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
+import com.xkmxz.skyrail_on_call.client.network.ClientNetwork;
 import static com.xkmxz.skyrail_on_call.client.screen.ClaimGui.*;
 
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -27,7 +28,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private static final int MAP_HEIGHT = 401;
@@ -739,7 +739,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private void send(Action action) { send(action, new CompoundTag()); }
 
     private void send(Action action, CompoundTag data) {
-        PacketDistributor.sendToServer(new NavigationPayload.Request(menu.containerId, action, data));
+        ClientNetwork.send(new NavigationPayload.Request(menu.containerId, action, data));
     }
 
     private CompoundTag checkedMap(CompoundTag state) {

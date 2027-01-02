@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.train.physics;
 
+import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
 import com.crystaelix.simurail.content.bogey.PhysicsBogeyBlockEntity;
 import com.xkmxz.skyrail_on_call.block.CallSigns;
 import com.xkmxz.skyrail_on_call.config.Config;
@@ -13,7 +14,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 final class PhysicsSession {
     static final int GEARS = 5;
@@ -80,7 +80,7 @@ final class PhysicsSession {
     }
 
     void sync(ServerPlayer player) {
-        PacketDistributor.sendToPlayer(player, new State(id, gear));
+        NetworkGateway.send(player, new State(id, gear));
         var key = Component.keybind("key.skyrail_on_call.cruise");
         player.displayClientMessage(gear == 0 ? Component.translatable("skyrail_on_call.cruise.manual", key)
             : Component.translatable("skyrail_on_call.cruise.active", gear,

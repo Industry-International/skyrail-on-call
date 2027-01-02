@@ -1,7 +1,8 @@
 package com.xkmxz.skyrail_on_call.server.train.network;
 
-import com.xkmxz.skyrail_on_call.Skyrail_on_call;
-import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
+import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
+import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
+import com.xkmxz.skyrail_on_call.network.NetworkRegistry;
 import com.xkmxz.skyrail_on_call.server.train.runtime.MonitorWorld;
 import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory;
 import com.xkmxz.skyrail_on_call.server.train.runtime.PerformanceHistory.Sample;
@@ -16,10 +17,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public final class MonitorPayload {
@@ -27,8 +25,7 @@ public final class MonitorPayload {
     private static BiConsumer<State, Boolean> receiver = (state, resumed) -> {};
 
     public record Request(long token, long after) implements CustomPacketPayload {
-        private static final Type<Request> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "monitor_request"));
+        private static final Type<Request> TYPE = NetworkProtocol.MONITOR_REQUEST.type();
         private static final StreamCodec<FriendlyByteBuf, Request> CODEC = StreamCodec.composite(
             ByteBufCodecs.VAR_LONG, Request::token, ByteBufCodecs.VAR_LONG, Request::after, Request::new);
 
@@ -39,8 +36,7 @@ public final class MonitorPayload {
     }
 
     public record Resume(long token, UUID world, long now, int seconds, int mask, long after) implements CustomPacketPayload {
-        public static final Type<Resume> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "monitor_resume"));
+        public static final Type<Resume> TYPE = NetworkProtocol.MONITOR_RESUME.type();
         private static final StreamCodec<FriendlyByteBuf, Resume> CODEC = StreamCodec.ofMember(Resume::write,
             buf -> new Resume(buf.readVarLong(), buf.readUUID(), buf.readLong(), buf.readInt(), buf.readInt(), buf.readLong()));
 
@@ -61,8 +57,7 @@ public final class MonitorPayload {
 
     // 用通道区分命中和全量回退，两者都复用原有响应编码。
     public record Resumed(State state) implements CustomPacketPayload {
-        public static final Type<Resumed> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "monitor_resumed"));
+        public static final Type<Resumed> TYPE = NetworkProtocol.MONITOR_RESUMED.type();
         private static final StreamCodec<FriendlyByteBuf, Resumed> CODEC = StreamCodec.of(
             (buf, packet) -> State.CODEC.encode(buf, packet.state), buf -> new Resumed(State.CODEC.decode(buf)));
 
@@ -74,8 +69,7 @@ public final class MonitorPayload {
 
     public record State(long token, UUID world, long now, int seconds, int mask, List<Sample> samples)
         implements CustomPacketPayload {
-        private static final Type<State> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "monitor_state"));
+        private static final Type<State> TYPE = NetworkProtocol.MONITOR_STATE.type();
         public static final StreamCodec<FriendlyByteBuf, State> CODEC = StreamCodec.ofMember(State::write, State::read);
 
         private void write(FriendlyByteBuf buf) {
@@ -130,8 +124,7 @@ public final class MonitorPayload {
 
     // 使用独立可选通道，旧连接仍按原有 State / Resumed 编码收发。
     public record Combined(State state, boolean resumed) implements CustomPacketPayload {
-        private static final Type<Combined> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "monitor_combined"));
+        private static final Type<Combined> TYPE = NetworkProtocol.MONITOR_COMBINED.type();
         public static final StreamCodec<FriendlyByteBuf, Combined> CODEC =
             StreamCodec.ofMember(Combined::write, Combined::read);
 
@@ -172,26 +165,20 @@ public final class MonitorPayload {
 
     public static int open(ServerPlayer player) {
         // 打开指令只发送界面信号，界面显示后再发出首个请求。
-        PacketDistributor.sendToPlayer(player, new State(0, EMPTY, 0, 0, 0, List.of()));
+        NetworkGateway.send(player, new State(0, EMPTY, 0, 0, 0, List.of()));
         return 1;
     }
 
-    public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("1");
-        registrar.playToClient(State.TYPE, Channel.HISTORY_STATE.measure(State.CODEC,
-            state -> state.samples().isEmpty() ? Channel.HISTORY_EMPTY : Channel.HISTORY_STATE),
+    public static void register(NetworkRegistry registry) {
+        registry.bind(State.TYPE, State.CODEC,
             (packet, context) -> receiver.accept(packet, false));
-        registrar.playToServer(Request.TYPE, Channel.HISTORY_REQUEST.measure(Request.CODEC,
-            request -> request.after() == 0 ? Channel.HISTORY_INITIAL : Channel.HISTORY_REQUEST),
+        registry.bind(Request.TYPE, Request.CODEC,
             (request, context) -> reply(context, request.token(), request.after(), null));
-        var optional = registrar.optional();
-        optional.playToServer(Resume.TYPE, Channel.HISTORY_INITIAL.measure(Resume.CODEC),
+        registry.bind(Resume.TYPE, Resume.CODEC,
             (request, context) -> reply(context, request.token(), request.after(), request));
-        optional.playToClient(Combined.TYPE, Channel.HISTORY_STATE.measure(Combined.CODEC,
-            packet -> packet.state.samples().isEmpty() ? Channel.HISTORY_EMPTY : Channel.HISTORY_STATE),
+        registry.bind(Combined.TYPE, Combined.CODEC,
             (packet, context) -> receiver.accept(packet.state, packet.resumed));
-        optional.playToClient(Resumed.TYPE, Channel.HISTORY_STATE.measure(Resumed.CODEC,
-            packet -> packet.state.samples().isEmpty() ? Channel.HISTORY_EMPTY : Channel.HISTORY_STATE),
+        registry.bind(Resumed.TYPE, Resumed.CODEC,
             (packet, context) -> receiver.accept(packet.state, true));
     }
 
@@ -200,7 +187,7 @@ public final class MonitorPayload {
         var history = TrainRuntime.timings().history();
         if (history.shouldThrottle(player)) return;
         if (!player.hasPermissions(2)) {
-            context.reply(new State(token, EMPTY, 0, -1, 0, List.of()));
+            NetworkGateway.reply(context, new State(token, EMPTY, 0, -1, 0, List.of()));
             return;
         }
         long now = System.currentTimeMillis();
@@ -211,7 +198,7 @@ public final class MonitorPayload {
             && after > 0 && after <= resume.now() && resume.now() <= now && history.containsSample(after);
         if (after > now || resume != null && !matched) after = 0;
         var state = new State(token, world, now, history.seconds(), history.mask(), history.since(after));
-        if (player.connection.hasChannel(Combined.TYPE)) context.reply(new Combined(state, matched));
-        else context.reply(matched ? new Resumed(state) : state);
+        if (player.connection.hasChannel(Combined.TYPE)) NetworkGateway.reply(context, new Combined(state, matched));
+        else NetworkGateway.reply(context, matched ? new Resumed(state) : state);
     }
 }

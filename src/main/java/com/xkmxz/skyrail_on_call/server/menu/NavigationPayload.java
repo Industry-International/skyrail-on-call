@@ -1,7 +1,8 @@
 package com.xkmxz.skyrail_on_call.server.menu;
 
-import com.xkmxz.skyrail_on_call.Skyrail_on_call;
-import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
+import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
+import com.xkmxz.skyrail_on_call.network.NetworkProtocol;
+import com.xkmxz.skyrail_on_call.network.NetworkRegistry;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import java.util.Objects;
 import javax.annotation.Nonnull;
@@ -13,15 +14,12 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.player.Player;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public final class NavigationPayload {
     public record Request(int menu, NavigationMenu.Action action, CompoundTag data) implements CustomPacketPayload {
-        private static final Type<Request> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Skyrail_on_call.ID, "nav_request"));
+        private static final Type<Request> TYPE = NetworkProtocol.NAV_REQUEST.type();
         private static final StreamCodec<RegistryFriendlyByteBuf, Request> CODEC = StreamCodec.of(
             (buffer, value) -> {
                 buffer.writeVarInt(value.menu);
@@ -35,7 +33,7 @@ public final class NavigationPayload {
     }
 
     public record State(int menu, CompoundTag data) implements CustomPacketPayload {
-        private static final Type<State> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Skyrail_on_call.ID, "nav_state"));
+        private static final Type<State> TYPE = NetworkProtocol.NAV_STATE.type();
         private static final StreamCodec<RegistryFriendlyByteBuf, State> CODEC = StreamCodec.of(
             (buffer, value) -> {
                 buffer.writeVarInt(value.menu);
@@ -47,7 +45,7 @@ public final class NavigationPayload {
     }
 
     record Delta(int menu, CompoundTag changes, ListTag removed) implements CustomPacketPayload {
-        private static final Type<Delta> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Skyrail_on_call.ID, "nav_delta"));
+        private static final Type<Delta> TYPE = NetworkProtocol.NAV_DELTA.type();
         private static final StreamCodec<RegistryFriendlyByteBuf, Delta> CODEC = StreamCodec.of(
             (buffer, value) -> {
                 buffer.writeVarInt(value.menu);
@@ -82,7 +80,7 @@ public final class NavigationPayload {
     }
 
     record Patch(int base, Delta delta) implements CustomPacketPayload {
-        private static final Type<Patch> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Skyrail_on_call.ID, "nav_patch"));
+        private static final Type<Patch> TYPE = NetworkProtocol.NAV_PATCH.type();
         private static final StreamCodec<RegistryFriendlyByteBuf, Patch> CODEC = StreamCodec.of(
             (buffer, value) -> {
                 buffer.writeVarInt(value.base);
@@ -95,8 +93,7 @@ public final class NavigationPayload {
 
     // 只有支持路线引用的连接才会收到，旧版 nav_patch 始终保留完整数组。
     private record RoutePatch(Patch patch) implements CustomPacketPayload {
-        private static final Type<RoutePatch> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
-            Skyrail_on_call.ID, "nav_route_patch"));
+        private static final Type<RoutePatch> TYPE = NetworkProtocol.NAV_ROUTE_PATCH.type();
         private static final StreamCodec<RegistryFriendlyByteBuf, RoutePatch> CODEC =
             Patch.CODEC.map(RoutePatch::new, RoutePatch::patch);
 
@@ -104,7 +101,7 @@ public final class NavigationPayload {
     }
 
     private record Resync(int menu) implements CustomPacketPayload {
-        private static final Type<Resync> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Skyrail_on_call.ID, "nav_resync"));
+        private static final Type<Resync> TYPE = NetworkProtocol.NAV_RESYNC.type();
         private static final StreamCodec<RegistryFriendlyByteBuf, Resync> CODEC = StreamCodec.of(
             (buffer, value) -> buffer.writeVarInt(value.menu), buffer -> new Resync(buffer.readVarInt()));
 
@@ -121,17 +118,17 @@ public final class NavigationPayload {
                     ? NavigationRoutes.compact(previous, next, delta.changes) : 0;
                 if (smaller(delta, next, saved + routeSavings)) {
                     var patch = new Patch(revision, delta);
-                    if (routeSavings > 0) PacketDistributor.sendToPlayer(player, new RoutePatch(patch));
-                    else PacketDistributor.sendToPlayer(player, patch);
+                    if (routeSavings > 0) NetworkGateway.send(player, new RoutePatch(patch));
+                    else NetworkGateway.send(player, patch);
                     return revision + 1;
                 }
             } else if (player.connection.hasChannel(Delta.TYPE)) {
-                PacketDistributor.sendToPlayer(player, Delta.between(menu, previous, next));
+                NetworkGateway.send(player, Delta.between(menu, previous, next));
                 return 0;
             }
         }
         if (!previous.isEmpty()) TrainRuntime.syncQueue().fullFallback();
-        PacketDistributor.sendToPlayer(player, new State(menu, next));
+        NetworkGateway.send(player, new State(menu, next));
         return 0;
     }
 
@@ -149,34 +146,32 @@ public final class NavigationPayload {
         return overhead < 0;
     }
 
-    private static void receivePatch(Player player, Patch packet) {
-        if (player.containerMenu instanceof NavigationMenu menu && menu.containerId == packet.delta.menu
+    private static void receivePatch(IPayloadContext context, Patch packet) {
+        if (context.player().containerMenu instanceof NavigationMenu menu && menu.containerId == packet.delta.menu
             && menu.needsResync(packet)) {
-            PacketDistributor.sendToServer(new Resync(menu.containerId));
+            NetworkGateway.reply(context, new Resync(menu.containerId));
         }
     }
 
-    public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("1");
-        registrar.playToServer(Request.TYPE, Channel.NAV_REQUEST.measure(Request.CODEC), (packet, context) -> {
+    public static void register(NetworkRegistry registry) {
+        registry.bind(Request.TYPE, Request.CODEC, (packet, context) -> {
             if (context.player() instanceof ServerPlayer player && player.containerMenu instanceof NavigationMenu menu
                 && menu.containerId == packet.menu) menu.act(player, packet);
         });
-        registrar.playToClient(State.TYPE, Channel.NAV_STATE.measure(State.CODEC), (packet, context) -> {
+        registry.bind(State.TYPE, State.CODEC, (packet, context) -> {
             if (context.player().containerMenu instanceof NavigationMenu menu && menu.containerId == packet.menu) {
                 menu.receive(packet.data);
             }
         });
-        var optional = registrar.optional();
-        optional.playToServer(Resync.TYPE, Channel.NAV_REQUEST.measure(Resync.CODEC), (packet, context) -> {
+        registry.bind(Resync.TYPE, Resync.CODEC, (packet, context) -> {
             if (context.player() instanceof ServerPlayer player && player.containerMenu instanceof NavigationMenu menu
                 && menu.containerId == packet.menu && menu.stillValid(player)) menu.requestSnapshot();
         });
-        optional.playToClient(Patch.TYPE, Channel.NAV_DELTA.measure(Patch.CODEC),
-            (packet, context) -> receivePatch(context.player(), packet));
-        optional.playToClient(RoutePatch.TYPE, Channel.NAV_DELTA.measure(RoutePatch.CODEC),
-            (packet, context) -> receivePatch(context.player(), packet.patch));
-        optional.playToClient(Delta.TYPE, Channel.NAV_DELTA.measure(Delta.CODEC), (packet, context) -> {
+        registry.bind(Patch.TYPE, Patch.CODEC,
+            (packet, context) -> receivePatch(context, packet));
+        registry.bind(RoutePatch.TYPE, RoutePatch.CODEC,
+            (packet, context) -> receivePatch(context, packet.patch));
+        registry.bind(Delta.TYPE, Delta.CODEC, (packet, context) -> {
             if (context.player().containerMenu instanceof NavigationMenu menu && menu.containerId == packet.menu) {
                 menu.receive(packet.apply(menu.snapshot()));
             }

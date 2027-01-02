@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
+import com.xkmxz.skyrail_on_call.client.network.ClientNetwork;
 import static com.xkmxz.skyrail_on_call.client.screen.ConfigLabels.label;
 
 import com.xkmxz.skyrail_on_call.config.TrainGeneration;
@@ -27,7 +28,6 @@ import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 final class RemoteGeneration {
     // 只缓存当前连接已确认的服务端状态，草稿独立维护。重开仍须通过权限和版本检查。
@@ -115,7 +115,7 @@ final class RemoteGeneration {
         boolean loading = request instanceof Request full && full.loading()
             || request instanceof Conditional query && !query.saving();
         status = loading ? "remote_loading" : "remote_saving";
-        PacketDistributor.sendToServer(request);
+        ClientNetwork.send(request);
     }
 
     boolean receiveSaved(Patch patch) {
