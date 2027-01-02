@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.server.train.cache.MemoryCache.Stats;
 import com.xkmxz.skyrail_on_call.config.CacheDirectories;
+import com.xkmxz.skyrail_on_call.cache.CacheFiles;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -17,9 +18,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.Executors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
@@ -34,11 +32,7 @@ final class NavigationMapCache {
     private static final int SIDE = XaeroTerrain.SIDE;
     private static final int REGION_SHIFT = XaeroTerrain.REGION_SHIFT;
     private static final int SAMPLE_SHIFT = XaeroTerrain.SAMPLE_SHIFT;
-    private static final ExecutorService IO = Executors.newSingleThreadExecutor(task -> {
-        var thread = new Thread(task, "Skyrail map cache");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private ClientCacheIo io;
     private long hits;
     private long misses;
     private long evictions;
@@ -68,16 +62,13 @@ final class NavigationMapCache {
         return (int) pending.values().stream().filter(task -> !task.isDone()).count();
     }
 
-    private AtomicBoolean valid = new AtomicBoolean(true);
-
     void unload(ClientLevel unloaded) {
         if (unloaded == level) clear();
     }
 
     private void cancelLoads() {
-        valid.set(false);
-        valid = new AtomicBoolean(true);
-        pending.values().forEach(task -> task.cancel(false));
+        if (io != null) io.close();
+        io = null;
         pending.clear();
     }
 
@@ -205,7 +196,8 @@ final class NavigationMapCache {
         int maxZ = (int) Math.floor(z + height / (2 * scale)) >> REGION_SHIFT;
         long now = System.currentTimeMillis();
         Scope requested = scope;
-        var session = valid;
+        if (io == null) io = new ClientCacheIo("Skyrail map cache");
+        var session = io;
         for (int ring = 0; ring <= 5 && pending.size() < 8; ring++) {
             for (int X = Math.max(minX, rx - ring); X <= Math.min(maxX, rx + ring) && pending.size() < 8; X++) {
                 for (int Z = Math.max(minZ, rz - ring); Z <= Math.min(maxZ, rz + ring) && pending.size() < 8; Z++) {
@@ -218,7 +210,7 @@ final class NavigationMapCache {
                         continue;
                     }
                     misses++;
-                    pending.put(key, CompletableFuture.supplyAsync(() -> load(requested, key, previous, session), IO));
+                    pending.put(key, session.submit(() -> load(requested, key, previous, session)));
                 }
             }
         }
@@ -232,8 +224,8 @@ final class NavigationMapCache {
         return 0;
     }
 
-    private static Tile load(Scope scope, Region region, Tile previous, AtomicBoolean session) {
-        if (!session.get()) return null;
+    private static Tile load(Scope scope, Region region, Tile previous, ClientCacheIo session) {
+        if (!session.active()) return null;
         String name = region.x + "_" + region.z;
         Path source = scope.source == null ? null : scope.source.resolve(name + ".xwmc");
         Path disk = scope.disk == null ? null : scope.disk.resolve(name + ".bin");
@@ -245,11 +237,13 @@ final class NavigationMapCache {
         Tile cached = previous;
         if (cached == null || cached.pixels == null) {
             cached = readTile(disk, now);
+            if (!session.active()) return null;
             if (cached == null && scope.legacy != null) {
                 cached = readTile(scope.legacy.resolve(name + ".bin"), now);
                 if (cached != null) saveTile(disk, cached, session);
             }
         }
+        if (!session.active()) return null;
         try {
             if (source != null && Files.isRegularFile(source)) {
                 long stamp = Files.getLastModifiedTime(source).toMillis();
@@ -268,7 +262,7 @@ final class NavigationMapCache {
     }
 
     private static Tile readTile(Path disk, long now) {
-        if (disk == null || !Files.isRegularFile(disk)) return null;
+        if (disk == null || CacheFiles.busy(disk) || !Files.isRegularFile(disk)) return null;
         try (var input = new DataInputStream(new java.io.BufferedInputStream(Files.newInputStream(disk)))) {
             if (input.readInt() != FORMAT) return null;
             long stamp = input.readLong();
@@ -280,8 +274,8 @@ final class NavigationMapCache {
         }
     }
 
-    private static void saveTile(Path disk, Tile tile, AtomicBoolean session) {
-        if (disk == null) return;
+    private static void saveTile(Path disk, Tile tile, ClientCacheIo session) {
+        if (disk == null || !session.active()) return;
         try {
             save(disk, tile.sourceTime, tile.pixels, session);
         } catch (IOException error) {
@@ -289,7 +283,7 @@ final class NavigationMapCache {
         }
     }
 
-    private static void save(Path disk, long stamp, int[] pixels, AtomicBoolean session) throws IOException {
+    private static void save(Path disk, long stamp, int[] pixels, ClientCacheIo session) throws IOException {
         Files.createDirectories(disk.getParent());
         Path temp = Files.createTempFile(disk.getParent(), "terrain-", ".tmp");
         try {
@@ -298,8 +292,11 @@ final class NavigationMapCache {
                 out.writeLong(stamp);
                 for (int pixel : pixels) out.writeInt(pixel);
             }
-            if (!session.get()) return;
-            Files.move(temp, disk, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            CacheFiles.tryModify(disk, () -> {
+                if (!session.active()) return false;
+                Files.move(temp, disk, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                return true;
+            });
         } finally {
             Files.deleteIfExists(temp);
         }

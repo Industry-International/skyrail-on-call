@@ -17,6 +17,7 @@ final class CacheIoScheduler {
         default void cancel() {}
         // 正在执行的任务只结束等待，游标由工作线程释放。
         default void abort() { cancel(); }
+        default void abortQueued() { abort(); }
     }
 
     private static final class Entry {
@@ -119,6 +120,10 @@ final class CacheIoScheduler {
             || queue.stream().anyMatch(entry -> entry.priority.ordinal() <= Priority.WRITE.ordinal());
     }
 
+    synchronized boolean closing() {
+        return closing;
+    }
+
     synchronized boolean yieldBackground() {
         return closing || paused || !carriage && foregroundBusy();
     }
@@ -195,10 +200,17 @@ final class CacheIoScheduler {
             + " maxReadWaitUs=" + maxWaitNanos / 1000 + " paused=" + paused;
     }
 
-    synchronized void beginClose() {
-        schedule();
-        closing = true;
-        worker.shutdown();
+    void beginClose() {
+        List<Entry> abandoned;
+        synchronized (this) {
+            abandoned = queue.stream().filter(entry -> entry.priority != Priority.WRITE).toList();
+            queue.removeAll(abandoned);
+            schedule();
+            closing = true;
+            worker.shutdown();
+        }
+        // 取消可能完成 Future，回调必须在队列锁外执行。
+        for (var entry : abandoned) entry.job.abortQueued();
     }
 
     void await(long deadline) {
@@ -217,8 +229,11 @@ final class CacheIoScheduler {
             queue.clear();
             executing = active;
         }
-        worker.shutdownNow();
         if (executing != null) executing.job.abort();
-        for (var entry : remaining) entry.job.cancel();
+        for (var entry : remaining) entry.job.abortQueued();
+        // 中断阻塞 I/O 时可能同步关闭通道。
+        if (!worker.isTerminated()) {
+            Thread.ofPlatform().daemon().name("Skyrail cache shutdown").start(worker::shutdownNow);
+        }
     }
 }

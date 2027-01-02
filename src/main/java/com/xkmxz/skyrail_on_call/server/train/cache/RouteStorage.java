@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.train.cache;
 
+import com.xkmxz.skyrail_on_call.cache.CacheFiles;
 import com.google.gson.Gson;
 import com.mojang.logging.LogUtils;
 import com.xkmxz.skyrail_on_call.config.CacheDirectories;
@@ -115,6 +116,7 @@ public final class RouteStorage {
         if (prefix == null) return CompletableFuture.completedFuture(Map.of());
         var directory = prefix.directory.resolve("geometry");
         return maintenance.recent(directory, (path, loaded) -> {
+            if (CacheFiles.busy(path)) return;
             try (var in = new DataInputStream(new GZIPInputStream(Files.newInputStream(path)))) {
                 String identity = in.readUTF();
                 var file = new FileKey(directory, identity);
@@ -196,6 +198,7 @@ public final class RouteStorage {
 
     private <T> T decode(FileKey key, Class<T> type) {
         Path file = key.file();
+        if (CacheFiles.busy(file)) return null;
         try {
             if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > MAX_BYTES) return null;
             if (maintenance.expired(Files.getLastModifiedTime(file).toMillis())) {

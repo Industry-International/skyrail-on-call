@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
 import com.mojang.logging.LogUtils;
+import com.xkmxz.skyrail_on_call.cache.CacheFiles;
 import com.xkmxz.skyrail_on_call.server.train.cache.MemoryCache.Stats;
 import com.xkmxz.skyrail_on_call.config.CacheDirectories;
 import com.xkmxz.skyrail_on_call.server.train.network.MonitorPayload.Combined;
@@ -19,25 +20,16 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import javax.annotation.Nullable;
-import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.level.storage.LevelResource;
 
 final class MonitorCache {
-    // 同一路径快速重开时，先完成上个界面的写入。
-    private static CompletableFuture<Void> pending = CompletableFuture.completedFuture(null);
     private final Path file;
-    private volatile boolean closed;
+    private final ClientCacheIo io = new ClientCacheIo("Skyrail monitor cache");
 
     void close() {
-        closed = true;
-    }
-    private final java.util.concurrent.atomic.AtomicInteger tasks = new java.util.concurrent.atomic.AtomicInteger();
-
-    private void track(CompletableFuture<Void> task) {
-        tasks.incrementAndGet();
-        pending = task.whenComplete((ignored, error) -> tasks.decrementAndGet());
+        io.close();
     }
 
     private volatile int entries = -1;
@@ -50,7 +42,7 @@ final class MonitorCache {
     }
 
     int queued() {
-        return tasks.get();
+        return io.queued();
     }
 
     MonitorCache(Minecraft client) {
@@ -72,21 +64,21 @@ final class MonitorCache {
 
     CompletableFuture<State> load() {
         if (file == null) return CompletableFuture.completedFuture(null);
-        var result = pending.thenApplyAsync(unused -> closed ? null : read(), Util.ioPool()).exceptionally(error -> {
-            LogUtils.getLogger().warn("Monitor cache read failed", error);
-            return null;
-        });
-        track(result.thenAccept(state -> {
+        return io.submit(() -> {
+            State state = read();
+            if (!io.active()) return null;
             entries = state == null ? 0 : 1;
             if (state == null) misses++;
             else hits++;
-        }));
-        return result;
+            return state;
+        });
     }
 
     @Nullable
     private State read() {
-        Path source = CacheDirectories.monitorSource(file);
+        if (CacheFiles.busy(file)) return null;
+        Path source = source();
+        if (!io.active()) return null;
         if (!Files.isRegularFile(source)) return null;
         try {
             if (Files.size(source) > 512_000) throw new IOException("Oversized monitor cache");
@@ -120,37 +112,51 @@ final class MonitorCache {
         } catch (IOException | RuntimeException error) {
             LogUtils.getLogger().warn("Skipping unreadable monitor cache {}", source, error);
             invalidations++;
-            if (!closed) delete(source);
+            delete(source);
             return null;
         }
     }
 
-    void discard() {
-        if (file != null) track(pending.thenRunAsync(() -> {
-            if (closed) return;
-            var source = CacheDirectories.monitorSource(file);
-            delete(source);
-            if (entries == 1) invalidations++;
-            entries = Files.isRegularFile(source) ? 1 : 0;
-        }, Util.ioPool()).exceptionally(error -> {
-            LogUtils.getLogger().warn("Monitor cache discard failed", error);
-            return null;
-        }));
+    private Path source() {
+        if (Files.exists(file)) return file;
+        Path legacy = CacheDirectories.legacyMonitor(file);
+        if (!Files.isRegularFile(legacy, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return file;
+        try {
+            Files.createDirectories(file.getParent());
+            CacheFiles.tryModify(file, () -> {
+                if (!io.active()) return false;
+                Files.move(legacy, file);
+                return true;
+            });
+            return file;
+        } catch (IOException ignored) {
+            return Files.exists(file) ? file : legacy;
+        }
     }
 
-    private static void delete(Path source) {
+    void discard() {
+        if (file == null) return;
+        io.execute(() -> {
+            if (CacheFiles.busy(file)) return;
+            var source = source();
+            if (delete(source) && entries == 1) invalidations++;
+            entries = Files.isRegularFile(source) ? 1 : 0;
+        });
+    }
+
+    private boolean delete(Path source) {
         try {
-            Files.deleteIfExists(source);
+            return CacheFiles.tryModify(file, () -> io.active() && Files.deleteIfExists(source));
         } catch (IOException | SecurityException error) {
             LogUtils.getLogger().warn("Cannot discard monitor cache {}", source, error);
+            return false;
         }
     }
 
     void save(State live, List<Sample> samples) {
         if (file == null) return;
         var snapshot = new State(1, live.world(), live.now(), live.seconds(), live.mask(), samples);
-        track(pending.thenRunAsync(() -> {
-            if (closed) return;
+        io.execute(() -> {
             var buf = new FriendlyByteBuf(Unpooled.buffer());
             try {
                 buf.writeByte(2);
@@ -161,13 +167,17 @@ final class MonitorCache {
                     try (var stream = Files.newOutputStream(temp)) {
                         buf.readBytes(stream, buf.readableBytes());
                     }
-                    if (closed) return;
-                    try {
-                        Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                    } catch (AtomicMoveNotSupportedException ignored) {
-                        Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
-                    }
-                    entries = 1;
+                    boolean saved = CacheFiles.tryModify(file, () -> {
+                        if (!io.active()) return false;
+                        try {
+                            Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                        } catch (AtomicMoveNotSupportedException ignored) {
+                            if (!io.active()) return false;
+                            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+                        }
+                        return true;
+                    });
+                    if (saved) entries = 1;
                 } finally {
                     Files.deleteIfExists(temp);
                 }
@@ -176,9 +186,6 @@ final class MonitorCache {
             } finally {
                 buf.release();
             }
-        }, Util.ioPool()).exceptionally(error -> {
-            LogUtils.getLogger().warn("Monitor cache write failed", error);
-            return null;
-        }));
+        });
     }
 }

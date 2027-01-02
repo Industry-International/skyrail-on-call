@@ -115,7 +115,7 @@ final class DiskMaintenance {
     synchronized <T> CompletableFuture<Map<String, T>> recent(Path directory, BiConsumer<Path, Map<String, T>> loader) {
         observe(directory);
         var job = new DirectoryJob<>(directory, loader);
-        if (!scheduler.submit(Priority.GEOMETRY, job)) job.cancel();
+        if (!scheduler.submit(Priority.GEOMETRY, job)) job.abort();
         return job.result;
     }
 
@@ -219,14 +219,33 @@ final class DiskMaintenance {
 
         @Override
         public void cancel() {
-            try {
-                if (stream != null) stream.close();
-            } catch (IOException failure) {
-                LogUtils.getLogger().debug("Cannot close directory {}", directory, failure);
-            }
             if (carriages) trimmingCarriages = false;
-            result.complete(Map.of());
+            if (!session.active() || (carriages ? carriageScheduler : scheduler).closing()) {
+                abortQueued();
+                return;
+            }
+            abort();
+            if (stream != null) closeStream(stream);
+            stream = null;
+        }
+
+        @Override
+        public void abortQueued() {
+            abort();
+            // 调度器已独占摘出该任务。后台只捕获目录流，避免挂住整个旧队列。
+            var abandoned = stream;
+            stream = null;
+            if (abandoned != null) {
+                Thread.ofPlatform().daemon().name("Skyrail directory cleanup").start(() -> closeStream(abandoned));
+            }
+        }
+
+        private static void closeStream(DirectoryStream<Path> stream) {
+            try {
+                stream.close();
+            } catch (IOException failure) {
+                LogUtils.getLogger().debug("Cannot close cache directory", failure);
+            }
         }
     }
-
 }

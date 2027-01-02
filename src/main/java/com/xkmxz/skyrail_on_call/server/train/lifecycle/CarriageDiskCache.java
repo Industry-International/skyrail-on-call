@@ -1,6 +1,7 @@
 package com.xkmxz.skyrail_on_call.server.train.lifecycle;
 
 import com.mojang.logging.LogUtils;
+import com.xkmxz.skyrail_on_call.cache.CacheFiles;
 import com.xkmxz.skyrail_on_call.config.CacheDirectories;
 import com.xkmxz.skyrail_on_call.server.train.cache.CacheSession;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
@@ -65,6 +66,7 @@ final class CarriageDiskCache {
             if (!session.active()) return new Lookup(null, null);
             Files.createDirectories(directory);
             file = directory.resolve(hash + ".nbt");
+            if (CacheFiles.busy(file)) return new Lookup(null, null);
             Path source = session.migrate(CacheDirectories.legacyTrain(file), file);
             if (!session.active()) return new Lookup(null, null);
             if (Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS) && Files.size(source) <= MAX_FILE_BYTES) {
