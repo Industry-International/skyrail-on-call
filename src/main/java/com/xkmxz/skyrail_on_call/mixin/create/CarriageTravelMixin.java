@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.simibubi.create.content.trains.graph.TrackGraph;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainPhase;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import net.minecraft.world.level.Level;
@@ -30,23 +31,30 @@ abstract class CarriageTravelMixin {
             @Local(argsOnly = true, ordinal = 1) TravellingPoint backCarriage,
             @Local(name = "prevPoint") TravellingPoint previousPoint,
             @Local(name = "nextPoint") TravellingPoint nextPoint) {
-        if (!level.isClientSide && distance != 0) {
-            var carriage = (Carriage) (Object) this;
-            // Match the neighbour used by Create to build the selected front/back selector.
-            var follow = distance > 0
-                ? (previousPoint != null ? previousPoint : frontCarriage)
-                : (nextPoint != null ? nextPoint : backCarriage);
-            distance = MotionResolver.limitTravel(carriage.train, point, distance, follow);
+        if (level.isClientSide)
+            return original.call(point, graph, distance, trackSelector, signalListener, turnListener, portalListener);
+        var previous = TrainRuntime.enterMovement(TrainPhase.TRAVEL);
+        try {
+            if (distance != 0) {
+                var carriage = (Carriage) (Object) this;
+                // Match the neighbour used by Create to build the selected front/back selector.
+                var follow = distance > 0
+                    ? (previousPoint != null ? previousPoint : frontCarriage)
+                    : (nextPoint != null ? nextPoint : backCarriage);
+                distance = MotionResolver.limitTravel(carriage.train, point, distance, follow);
+            }
+            var edge = point.edge;
+            double position = point.position;
+            double travelled = original.call(point, graph, distance, trackSelector, signalListener, turnListener, portalListener);
+            if (edge != point.edge || position != point.position) {
+                var carriage = (Carriage) (Object) this;
+                var dimension = edge == point.edge && edge != null && !edge.isInterDimensional() && point.node1 != null
+                    ? point.node1.getLocation().getDimension() : null;
+                ((TrainRuntime.Motion) carriage.train).skyrail$wheelMoved(dimension);
+            }
+            return travelled;
+        } finally {
+            TrainRuntime.leaveMovement(previous);
         }
-        var edge = point.edge;
-        double position = point.position;
-        double travelled = original.call(point, graph, distance, trackSelector, signalListener, turnListener, portalListener);
-        if (!level.isClientSide && (edge != point.edge || position != point.position)) {
-            var carriage = (Carriage) (Object) this;
-            var dimension = edge == point.edge && edge != null && !edge.isInterDimensional() && point.node1 != null
-                ? point.node1.getLocation().getDimension() : null;
-            ((TrainRuntime.Motion) carriage.train).skyrail$wheelMoved(dimension);
-        }
-        return travelled;
     }
 }

@@ -1,11 +1,19 @@
 package com.xkmxz.skyrail_on_call.server.train.component;
 
 import com.simibubi.create.content.trains.entity.Train;
+import com.xkmxz.skyrail_on_call.server.train.runtime.ComponentLifecycle;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainPhase;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 
 public final class SignalComponents<S extends SignalComponents.Reservation> {
+    public SignalComponents(ComponentLifecycle events) {
+        events.onDetach(this::detach);
+        events.onShutdown(this::close);
+    }
+
     public interface Reservation {
         void withdraw();
         boolean expired();
@@ -23,6 +31,7 @@ public final class SignalComponents<S extends SignalComponents.Reservation> {
     }
 
     public void finishTick(Consumer<Train> changed) {
+        TrainRuntime.expect(TrainPhase.DRIVING);
         var iterator = scans.entrySet().iterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();
@@ -41,7 +50,7 @@ public final class SignalComponents<S extends SignalComponents.Reservation> {
         return scan;
     }
 
-    void close() {
+    private void close() {
         scans.values().forEach(Reservation::withdraw);
         scans.clear();
     }

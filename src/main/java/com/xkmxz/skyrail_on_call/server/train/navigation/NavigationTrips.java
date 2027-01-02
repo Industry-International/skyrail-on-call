@@ -24,6 +24,7 @@ import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainPlacement;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainPhase;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import com.xkmxz.skyrail_on_call.server.train.traffic.PassingMove;
@@ -653,6 +654,7 @@ public final class NavigationTrips {
     }
 
     public static void tick(MinecraftServer server, long now, NavigationComponents state) {
+        TrainRuntime.expect(TrainPhase.NAVIGATION);
         tickCollections(server, now, state);
         for (var entry : state.tripSnapshot()) {
             var trip = entry.getValue();

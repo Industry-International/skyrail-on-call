@@ -27,10 +27,14 @@ public final class DriverSession {
         this.direction = direction;
     }
 
+    public boolean belongsTo(ServerPlayer player) {
+        return driver.equals(player.getUUID());
+    }
+
     @SuppressWarnings("resource")
     boolean isDriver(ServerPlayer player) {
         return player != null && player.isAlive() && !player.isSpectator() && player.level() == entity.level()
-            && driver.equals(player.getUUID()) && entity.isAlive()
+            && belongsTo(player) && entity.isAlive()
             && entity.getControllingPlayer().filter(driver::equals).isPresent()
             && entity.canInteractWithBlock(player, controls, 8);
     }

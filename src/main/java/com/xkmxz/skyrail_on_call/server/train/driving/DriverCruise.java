@@ -2,6 +2,8 @@ package com.xkmxz.skyrail_on_call.server.train.driving;
 
 import static com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime.components;
 
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainPhase;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.simibubi.create.content.contraptions.actors.trainControls.ControlsBlock;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
@@ -123,6 +125,7 @@ public final class DriverCruise {
     }
 
     public static void tick(MinecraftServer server, DrivingComponents driving) {
+        TrainRuntime.expect(TrainPhase.DRIVING);
         driving.removeSessions((train, session) -> !isCurrent(train, session)
             || !session.isDriver(server.getPlayerList().getPlayer(session.driver)));
         driving.removeCruises((train, cruise) -> {

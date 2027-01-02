@@ -22,6 +22,7 @@ import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainPhase;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainStatus;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTickContext;
@@ -508,6 +509,7 @@ public final class TemporaryTrains {
     }
 
     public static void tick(TrainTickContext context) {
+        TrainRuntime.expect(TrainPhase.LIFECYCLE);
         var server = context.server();
         long now = context.gameTime();
         long emptyTimeoutTicks = Config.emptyTimeoutTicks();

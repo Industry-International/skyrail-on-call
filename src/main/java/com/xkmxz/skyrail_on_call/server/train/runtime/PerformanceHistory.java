@@ -25,6 +25,10 @@ public final class PerformanceHistory {
     private int seconds;
     private int capacity;
 
+    void logout(ServerPlayer player) {
+        requests.remove(player);
+    }
+
     public boolean shouldThrottle(ServerPlayer player) {
         long now = System.nanoTime();
         Long previous = requests.get(player);

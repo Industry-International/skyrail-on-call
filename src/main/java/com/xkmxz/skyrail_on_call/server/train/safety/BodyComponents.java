@@ -6,12 +6,19 @@ import com.xkmxz.skyrail_on_call.server.train.component.JourneyComponents;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIndex;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainTimings.Stage;
+import com.xkmxz.skyrail_on_call.server.train.runtime.ComponentLifecycle;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 
 public final class BodyComponents {
+    public BodyComponents(ComponentLifecycle events) {
+        events.onDetach(this::registryChanged);
+        events.onBeginTick(this::beginTick);
+        events.onShutdown(this::clearBodies);
+    }
+
     final Map<ResourceKey<Level>, TrainBodyGrid> bodies = new HashMap<>();
     private final Map<Train, ResourceKey<Level>> dimensions = new HashMap<>();
     private boolean verify;
@@ -23,7 +30,7 @@ public final class BodyComponents {
         return new JourneyComponents.BodyStatistics(bodyQueries, bodyBuilds, bodyUpdates);
     }
 
-    public void beginTick() {
+    private void beginTick() {
         verify = !bodies.isEmpty();
     }
 

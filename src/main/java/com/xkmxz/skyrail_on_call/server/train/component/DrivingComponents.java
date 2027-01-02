@@ -3,6 +3,8 @@ package com.xkmxz.skyrail_on_call.server.train.component;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.server.train.driving.DriverSession;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
+import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
+import com.xkmxz.skyrail_on_call.server.train.runtime.ComponentLifecycle;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -12,6 +14,11 @@ import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 
 public final class DrivingComponents {
+    public DrivingComponents(ComponentLifecycle events) {
+        events.onDetach(this::detach);
+        events.onLogout(player -> sessions.values().removeIf(session -> session.belongsTo(player)));
+    }
+
     private final Map<Train, StationStops> stops = new HashMap<>();
     private final Map<Train, DriverSession> sessions = new HashMap<>();
     private final Map<Train, Cruise> cruises = new HashMap<>();
@@ -69,7 +76,8 @@ public final class DrivingComponents {
         stops.entrySet().removeIf(entry -> expired.test(entry.getKey(), entry.getValue()));
     }
 
-    void detach(Train train) {
+    private void detach(Train train) {
+        if (cruises.containsKey(train)) MotionResolver.release(train);
         sessions.remove(train);
         stops.remove(train);
         cruises.remove(train);

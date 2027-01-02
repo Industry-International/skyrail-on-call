@@ -11,6 +11,7 @@ import com.xkmxz.skyrail_on_call.server.train.driving.DriverCruise;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.navigation.RemoteTrackDestination;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainPhase;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.safety.TrainSafety;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
@@ -170,7 +171,12 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
         target = "Lcom/simibubi/create/content/trains/entity/Train;tickPassiveSlowdown()V", shift = At.Shift.AFTER))
     private void skyrail$beforeMovement(Level level, CallbackInfo callback) {
         if (level.isClientSide) return;
-        MotionResolver.beforeMovement((Train) (Object) this, level);
+        var previous = TrainRuntime.enterMovement(TrainPhase.MOVEMENT);
+        try {
+            MotionResolver.beforeMovement((Train) (Object) this, level);
+        } finally {
+            TrainRuntime.leaveMovement(previous);
+        }
     }
 
     @ModifyExpressionValue(method = "tick", at = @At(value = "INVOKE",
@@ -187,10 +193,13 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
     private Pair<Train, Vec3> skyrail$interceptCollision(Pair<Train, Vec3> hit, Level level) {
         // Mixin 在运行时织入目标类，this 的实际类型由目标类决定。
         //noinspection ConstantValue
-        if (hit != null && !level.isClientSide && TrainSafety.intercept((Train) (Object) this, hit.getFirst())) {
-            return null;
+        if (hit == null || level.isClientSide) return hit;
+        var previous = TrainRuntime.enterMovement(TrainPhase.TRAVEL);
+        try {
+            return TrainSafety.intercept((Train) (Object) this, hit.getFirst()) ? null : hit;
+        } finally {
+            TrainRuntime.leaveMovement(previous);
         }
-        return hit;
     }
 
     @Inject(method = "updateNavigationTarget", at = @At("HEAD"))

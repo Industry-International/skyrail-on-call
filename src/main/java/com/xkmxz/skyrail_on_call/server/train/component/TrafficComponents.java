@@ -3,6 +3,9 @@ package com.xkmxz.skyrail_on_call.server.train.component;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.server.train.traffic.Dispatch;
 import com.xkmxz.skyrail_on_call.server.train.traffic.RouteIndex;
+import com.xkmxz.skyrail_on_call.server.train.runtime.ComponentLifecycle;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainPhase;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -11,6 +14,10 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 public final class TrafficComponents {
+    public TrafficComponents(ComponentLifecycle events) {
+        events.onDetach(this::detach);
+    }
+
     // 会车规划依赖登记顺序。
     public final RouteIndex routes = new RouteIndex();
     private final Set<Train> cruising = new HashSet<>();
@@ -23,6 +30,7 @@ public final class TrafficComponents {
     }
 
     public void advance() {
+        TrainRuntime.expect(TrainPhase.TRAFFIC);
         trafficTick++;
     }
 
@@ -61,7 +69,7 @@ public final class TrafficComponents {
         }
     }
 
-    void detach(Train train) {
+    private void detach(Train train) {
         cruising.remove(train);
         routes.remove(train);
         if (dispatches.containsKey(train)) forget(train);

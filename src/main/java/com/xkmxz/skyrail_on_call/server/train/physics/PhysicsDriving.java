@@ -11,6 +11,7 @@ import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.menu.TrainSettingsMenu;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.PhysicsTrainIdentity;
 import com.xkmxz.skyrail_on_call.server.train.network.PhysicsDrivePayload;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainPhase;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import java.util.List;
 import java.util.UUID;
@@ -109,7 +110,22 @@ public final class PhysicsDriving {
         session.sync(player);
     }
 
+    public static void logout(ServerPlayer player, PhysicsDrivingComponents state) {
+        var session = state.drivers.remove(player.getUUID());
+        if (session != null) stop(state, session, null);
+    }
+
+    public static void shutdown(PhysicsDrivingComponents state) {
+        state.drivers.values().forEach(PhysicsSession::clearOverrides);
+        state.stopping.values().forEach(PhysicsSession::clearOverrides);
+        state.drivers.clear();
+        state.stopping.clear();
+        state.virtualRpm.clear();
+        state.preferences.clear();
+    }
+
     public static void tick(MinecraftServer server, PhysicsDrivingComponents state) {
+        TrainRuntime.expect(TrainPhase.PHYSICS);
         var iterator = state.drivers.entrySet().iterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();

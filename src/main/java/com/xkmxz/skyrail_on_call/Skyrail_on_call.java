@@ -66,11 +66,12 @@ public final class Skyrail_on_call {
         NeoForge.EVENT_BUS.addListener(TrainRuntime::start);
         NeoForge.EVENT_BUS.addListener(TrainRuntime::beforeTick);
         NeoForge.EVENT_BUS.addListener(TrainRuntime::ridersChanged);
+        NeoForge.EVENT_BUS.addListener(TrainRuntime::logout);
         NeoForge.EVENT_BUS.addListener(TrainRuntime::afterTick);
         NeoForge.EVENT_BUS.addListener(TrainRuntime::stopping);
         NeoForge.EVENT_BUS.addListener(TrainRuntime::stop);
         if (ModList.get().isLoaded("simurail") && ModList.get().isLoaded("sable")) {
-            TrainRuntime.registerPhysics(PhysicsDriving::tick);
+            TrainRuntime.registerPhysics(PhysicsDriving::tick, PhysicsDriving::logout, PhysicsDriving::shutdown);
         }
     }
 }

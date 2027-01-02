@@ -32,21 +32,30 @@ public final class TrainTickContext {
         passengers.clear();
         sampled = false;
         server = null;
+        tick = 0;
+        gameTime = 0;
+    }
+
+    private void checkActive() {
+        if (server == null) throw new IllegalStateException("TrainTickContext outside server Post");
     }
 
     public MinecraftServer server() {
+        checkActive();
         return server;
     }
 
     public PlayerList playerList() {
-        return server.getPlayerList();
+        return server().getPlayerList();
     }
 
     public int tick() {
+        checkActive();
         return tick;
     }
 
     public long gameTime() {
+        checkActive();
         return gameTime;
     }
 
@@ -55,6 +64,7 @@ public final class TrainTickContext {
     }
 
     public List<ServerPlayer> passengerCandidates() {
+        checkActive();
         // 只发送提示时直接遍历在线列表，避免特意建立乘车索引。
         return sampled ? passengerView : server.getPlayerList().getPlayers();
     }
@@ -72,6 +82,7 @@ public final class TrainTickContext {
     }
 
     public boolean hasRider(Train train) {
+        checkActive();
         if (!sampled) sampleRiders();
         var rider = riders.get(train);
         if (rider == null) return false;

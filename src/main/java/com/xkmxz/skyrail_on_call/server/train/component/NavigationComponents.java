@@ -3,6 +3,7 @@ package com.xkmxz.skyrail_on_call.server.train.component;
 import com.simibubi.create.content.trains.entity.Train;
 import com.xkmxz.skyrail_on_call.server.train.navigation.CollectionRun;
 import com.xkmxz.skyrail_on_call.server.train.navigation.Trip;
+import com.xkmxz.skyrail_on_call.server.train.runtime.ComponentLifecycle;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -12,6 +13,10 @@ import java.util.UUID;
 import net.minecraft.core.GlobalPos;
 
 public final class NavigationComponents {
+    public NavigationComponents(ComponentLifecycle events) {
+        events.onDetach(this::detach);
+    }
+
     private final Map<UUID, Trip> trips = new HashMap<>();
     private final Map<UUID, CollectionRun> collections = new HashMap<>();
 
@@ -110,7 +115,7 @@ public final class NavigationComponents {
         indexDirty = false;
     }
 
-    void detach(Train train) {
+    private void detach(Train train) {
         var run = collections.get(train.id);
         if (run != null && run.trip().boundTo(train)) finishCollection(train.id, run);
         invalidate();
