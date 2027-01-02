@@ -13,7 +13,7 @@ final class ConfigPerformance {
     private enum Group {
         DISPATCH("dispatch", Performance.DISPATCH_LIMIT, Performance.CHUNKS, Performance.CHECKS),
         CACHE("cache", Performance.SNAPSHOTS, Performance.PREPARATIONS, Performance.BUDGET,
-            Performance.APPROACH_CACHE, Performance.GEOMETRY_CACHE),
+            Performance.APPROACH_CACHE, Performance.GEOMETRY_CACHE, Performance.WARMUP_STEPS, Performance.WARMUP_MS),
         TRAFFIC("traffic", Performance.NAVIGATION, Performance.MEETINGS, Performance.CYCLES,
             Performance.PASSENGER_STATUS),
         PROBE("probe", Performance.PROBES, Performance.REQUEST_PROBES, Performance.BRANCHES,

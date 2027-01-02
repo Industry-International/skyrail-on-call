@@ -24,7 +24,6 @@ public final class CacheManager {
         events.onBeginTick(() -> tick++);
         events.onFinishTick(this::maintain);
         events.onShutdown(this::clear);
-        events.onShutdown(storage::close);
     }
 
     // ServerAboutToStart 时主世界尚未就绪，首次使用时再取得持久身份。

@@ -3,12 +3,13 @@ package com.xkmxz.skyrail_on_call.server.train.cache;
 import java.util.LinkedHashMap;
 import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 import javax.annotation.Nullable;
 
 /** 按访问顺序淘汰。容量单位由各模块定义，0 关闭缓存。 */
 public final class MemoryCache<K, V> {
-    public record Stats(int entries, int weight, int capacity, long hits, long misses, long evictions) {}
+    public record Stats(int entries, int weight, int capacity, long hits, long misses, long evictions, long invalidations) {}
     private record Entry<V>(V value, int weight, long touched) {}
 
     private final LinkedHashMap<K, Entry<V>> entries = new LinkedHashMap<>(16, 0.75f, true);
@@ -20,6 +21,23 @@ public final class MemoryCache<K, V> {
     private long hits;
     private long misses;
     private long evictions;
+    private long invalidations;
+    private Predicate<V> validator = value -> true;
+
+    public void validateWith(Predicate<V> validator) {
+        this.validator = validator;
+    }
+
+    public boolean retainIfValid(K key) {
+        return lookup(key) != null;
+    }
+
+    public boolean putIfSpace(K key, V value) {
+        int available = capacity.getAsInt() - weight;
+        if (entries.containsKey(key) || Math.max(1, weigh.applyAsInt(value)) > available) return false;
+        put(key, value);
+        return true;
+    }
 
     MemoryCache(LongSupplier tick, IntSupplier capacity, long idleTicks, ToIntFunction<V> weigh) {
         this.tick = tick;
@@ -30,17 +48,28 @@ public final class MemoryCache<K, V> {
 
     @Nullable
     public V get(K key) {
+        var value = lookup(key);
+        if (value == null) misses++;
+        else hits++;
+        return value;
+    }
+
+    @Nullable
+    private V lookup(K key) {
         var entry = entries.get(key);
         long now = tick.getAsLong();
+        if (entry != null && !validator.test(entry.value)) {
+            invalidate(key);
+            invalidations++;
+            return null;
+        }
         if (entry == null || now - entry.touched >= idleTicks || entry.weight > capacity.getAsInt()) {
             if (entry != null) {
                 invalidate(key);
                 evictions++;
             }
-            misses++;
             return null;
         }
-        hits++;
         entries.put(key, new Entry<>(entry.value, entry.weight, now));
         return entry.value;
     }
@@ -79,7 +108,7 @@ public final class MemoryCache<K, V> {
     }
 
     public Stats stats() {
-        return new Stats(entries.size(), weight, capacity.getAsInt(), hits, misses, evictions);
+        return new Stats(entries.size(), weight, capacity.getAsInt(), hits, misses, evictions, invalidations);
     }
 
     public void clear() {

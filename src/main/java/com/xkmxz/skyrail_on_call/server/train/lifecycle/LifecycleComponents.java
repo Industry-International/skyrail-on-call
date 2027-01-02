@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 
 /** 随服务端创建。区块票据和预加载线程需要在世界关闭前释放。 */
@@ -31,12 +32,14 @@ public final class LifecycleComponents {
         calls.describe(output);
     }
 
-    public void dispatch(long now) {
+    public void dispatch(MinecraftServer server, long now) {
         TrainRuntime.expect(TrainPhase.LIFECYCLE);
         calls.releaseCompleted();
         budget.beginTick();
         calls.tick(now);
         preparation.tick();
+        calls.warmup(server);
+        if (budget.timeLeft() && TrainRuntime.warmupAllowed(server)) TrainRuntime.geometry().preload(server);
     }
 
     private void detach(Train train) {

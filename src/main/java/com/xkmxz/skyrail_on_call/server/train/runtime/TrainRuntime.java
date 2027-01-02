@@ -61,6 +61,8 @@ public final class TrainRuntime {
     private final LifecycleComponents lifecycle = new LifecycleComponents(events, caches);
     private final RouteGeometryCache geometry = new RouteGeometryCache(caches);
     private boolean cacheStarted;
+    private long tickStart;
+    private int resumeWarmup;
     private final JourneyComponents components = new JourneyComponents(events);
     private final Map<ServerGamePacketListenerImpl, NetworkSession> sessions = new IdentityHashMap<>();
     private final NetworkTraffic traffic = new NetworkTraffic();
@@ -76,6 +78,7 @@ public final class TrainRuntime {
 
     private TrainRuntime(MinecraftServer server) {
         this.server = server;
+        events.onShutdown(caches.storage()::close);
         events.onFinishTick(context::clear);
         events.onShutdown(context::clear);
         events.onLogout(player -> context.invalidateRiders());
@@ -229,6 +232,7 @@ public final class TrainRuntime {
         var runtime = current;
         if (event.getServer() != runtime.server) return;
         runtime.advance(TrainPhase.IDLE, TrainPhase.PREPARE);
+        runtime.tickStart = System.nanoTime();
         try {
             runtime.traffic.configure(com.xkmxz.skyrail_on_call.config.Config.monitorNetwork());
             runtime.traffic.diagnostics.configure(com.xkmxz.skyrail_on_call.config.Config.DIAGNOSTICS_ENABLED.get());
@@ -236,7 +240,6 @@ public final class TrainRuntime {
             runtime.events.beginTick();
             if (!runtime.cacheStarted) {
                 runtime.caches.bind(event.getServer());
-                runtime.geometry.preload(event.getServer());
                 runtime.cacheStarted = true;
             }
             runtime.geometry.expirePreload(event.getServer().getTickCount());
@@ -271,7 +274,7 @@ public final class TrainRuntime {
             runtime.components.signals.beginSearchTick(Performance.SIGNAL_SEARCH.get(), Performance.REVIEW.get());
             TemporaryTrains.tick(context);
             start = timings.record(Stage.LIFECYCLE, start);
-            runtime.lifecycle.dispatch(context.gameTime());
+            runtime.lifecycle.dispatch(server, context.gameTime());
             start = timings.record(Stage.DISPATCH, start);
             runtime.advance(TrainPhase.LIFECYCLE, TrainPhase.NAVIGATION);
             NavigationTrips.tick(server, context.gameTime(), runtime.components.navigation);
@@ -303,6 +306,17 @@ public final class TrainRuntime {
                 runtime.phase = TrainPhase.IDLE;
             }
         }
+    }
+
+    public static boolean warmupAllowed(MinecraftServer server) {
+        var runtime = current;
+        long threshold = Math.min(Performance.WARMUP_MS.get() * 1_000_000L,
+            server.tickRateManager().nanosecondsPerTick() * 9 / 10);
+        int now = server.getTickCount();
+        if (server.getAverageTickTimeNanos() >= threshold || System.nanoTime() - runtime.tickStart >= threshold) {
+            runtime.resumeWarmup = now + 40;
+        }
+        return now >= runtime.resumeWarmup && Performance.WARMUP_STEPS.get() > 0;
     }
 
     public static TrainIndex index() {

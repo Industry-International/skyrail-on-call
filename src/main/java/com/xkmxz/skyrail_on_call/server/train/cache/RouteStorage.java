@@ -199,7 +199,7 @@ public final class RouteStorage {
         return "路线磁盘 queued=" + worker.getQueue().size() + " writes=" + writes + " errors=" + errors + " dropped=" + dropped;
     }
 
-    void close() {
+    public void close() {
         worker.shutdown();
         try {
             worker.awaitTermination(2, TimeUnit.SECONDS);

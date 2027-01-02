@@ -4,6 +4,7 @@ import com.simibubi.create.content.trains.graph.TrackEdge;
 import com.simibubi.create.content.trains.graph.TrackNodeLocation;
 import com.xkmxz.skyrail_on_call.server.train.cache.RouteStorage;
 import com.xkmxz.skyrail_on_call.server.train.cache.TrackSnapshot;
+import com.xkmxz.skyrail_on_call.server.train.cache.TrackChanges.Dependencies;
 import com.xkmxz.skyrail_on_call.server.train.cache.TrackSnapshot.Node;
 import com.xkmxz.skyrail_on_call.server.train.journey.ApproachRoute;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.CallDispatch.Candidate;
@@ -107,6 +108,7 @@ final class ApproachStorage {
         private final CompletableFuture<Data> future;
         private final long deadline;
         private final List<TrackEdge> bound = new ArrayList<>();
+        private final Dependencies dependencies = new Dependencies(key.anchor().graph());
         private final List<ApproachRoute> paths = new ArrayList<>();
         private final List<Set<ChunkPos>> required = new ArrayList<>();
         private final List<Candidate> candidates = new ArrayList<>();
@@ -142,6 +144,7 @@ final class ApproachStorage {
                     var edge = entry.edge.bind(key.anchor().graph(), key.dimension());
                     if (edge == null || !entry.equals(segment(key, edge))) return true;
                     bound.add(edge);
+                    dependencies.include(edge);
                     return false;
                 }
                 if (paths.size() < saved.routes.size()) {
@@ -180,7 +183,7 @@ final class ApproachStorage {
                 }
                 if (index < saved.points.size()) return false;
                 exits.replaceAll((edge, list) -> List.copyOf(list));
-                result = new Snapshot(List.copyOf(candidates), Map.copyOf(exits), index);
+                result = new Snapshot(List.copyOf(candidates), Map.copyOf(exits), index, dependencies);
             } catch (RuntimeException invalid) {
                 result = null;
             }

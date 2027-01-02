@@ -13,47 +13,59 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.server.MinecraftServer;
-import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl.TrackRevision;
+import com.xkmxz.skyrail_on_call.server.train.cache.TrackChanges.Dependencies;
 import java.util.ArrayList;
 import java.util.List;
 
 /** Create 已完成实时选路后才复用几何，路径成本和导航对象仍归当前列车。 */
 public final class RouteGeometryCache {
-    private record Key(TrackGraph graph, long revision, int checksum, TrackEdge start, double from,
+    private record Key(TrackGraph graph, TrackEdge start, double from,
                        boolean backwards, TrackEdge end, double to, List<TrackEdge> branches) {}
 
-    private final MemoryCache<Key, long[]> geometry;
+    private record Geometry(long[] encoded, Dependencies dependencies) {}
+    private final MemoryCache<Key, Geometry> geometry;
     private final RouteStorage storage;
     private record Saved(List<TrackSnapshot> edges, long[] encoded) {}
     private final Map<String, CompletableFuture<Map<String, Saved>>> recent = new HashMap<>();
     private int expires;
+    private boolean preloadFinished;
 
     public RouteGeometryCache(CacheManager caches) {
         storage = caches.storage();
         geometry = caches.register("geometryKiB", Performance.GEOMETRY_CACHE::get, 12000,
-            data -> Math.ceilDiv(data.length, 128));
+            data -> Math.ceilDiv(data.encoded.length, 128));
+        geometry.validateWith(data -> data.dependencies.valid());
     }
 
     public void preload(MinecraftServer server) {
-        if (Performance.GEOMETRY_CACHE.get() == 0) return;
-        expires = server.getTickCount() + 1200;
+        if (preloadFinished || Performance.GEOMETRY_CACHE.get() == 0) return;
+        if (recent.isEmpty()) expires = server.getTickCount() + 1200;
+        if (recent.values().stream().anyMatch(task -> !task.isDone())) return;
         for (var dimension : server.levelKeys()) {
             if (recent.size() >= 8) break;
             String name = dimension.location().toString();
+            if (recent.containsKey(name)) continue;
             recent.put(name, storage.recentGeometry(name, Saved.class));
+            return;
         }
+        preloadFinished = true;
     }
 
     public void expirePreload(int tick) {
-        if (!recent.isEmpty() && (tick >= expires || Performance.GEOMETRY_CACHE.get() == 0)) recent.clear();
+        if (!recent.isEmpty() && (tick >= expires || Performance.GEOMETRY_CACHE.get() == 0)) {
+            recent.clear();
+            preloadFinished = true;
+        }
     }
 
     final class Trace {
         private final RouteStorage.FileKey file;
         private final String dimension;
         private List<TrackSnapshot> snapshot;
+        private final Dependencies dependencies;
 
         Trace(Key key, String dimension) {
+            dependencies = new Dependencies(key.graph);
             this.dimension = dimension;
             var base = storage.key(dimension, "geometry/" + TrackSnapshot.Node.of(key.start.node1.getLocation())
                 + "/" + TrackSnapshot.Node.of(key.start.node2.getLocation()) + "/" + key.from + "/" + key.backwards
@@ -63,6 +75,7 @@ public final class RouteGeometryCache {
         }
 
         long[] restore(List<TrackEdge> edges) {
+            edges.forEach(dependencies::include);
             if (file == null || edges.size() > 512) return null;
             snapshot = edges.stream().map(TrackSnapshot::of).toList();
             var pending = recent.get(dimension);
@@ -91,15 +104,15 @@ public final class RouteGeometryCache {
             if (edge == null) return NavigationTrips.buildGeometry(destination, path, front);
             branches.add(edge);
         }
-        var key = new Key(graph, ((TrackRevision) graph).skyrail$revision(), graph.getChecksum(),
+        var key = new Key(graph,
             front.edge, front.position, path.distance < 0, destination.edge,
             destination.getLocationOn(destination.edge), List.copyOf(branches));
         var cached = geometry.get(key);
-        if (cached != null) return cached.clone();
-        var encoded = NavigationTrips.buildGeometry(destination, path, front,
-            new Trace(key, destination.dimension().location().toString()));
+        if (cached != null) return cached.encoded.clone();
+        var trace = new Trace(key, destination.dimension().location().toString());
+        var encoded = NavigationTrips.buildGeometry(destination, path, front, trace);
         if (encoded.length > 0 && encoded.length <= Performance.GEOMETRY_CACHE.get() * 128) {
-            geometry.put(key, encoded.clone());
+            geometry.put(key, new Geometry(encoded.clone(), trace.dependencies));
         }
         return encoded;
     }

@@ -161,7 +161,9 @@ public final class Config {
         PREP_SECONDS("callPrepareSeconds", 30, 5, 300),
         REROUTE_TICKS("rerouteTicks", 20, 1, 1200),
         APPROACH_CACHE("approachCacheCandidates", 16384, 0, 131072),
-        GEOMETRY_CACHE("routeGeometryKiB", 4096, 0, 65536);
+        GEOMETRY_CACHE("routeGeometryKiB", 4096, 0, 65536),
+        WARMUP_STEPS("warmupSteps", 16, 0, 128),
+        WARMUP_MS("warmupPauseMillis", 40, 5, 50);
 
         public final String key;
         public final int initial;

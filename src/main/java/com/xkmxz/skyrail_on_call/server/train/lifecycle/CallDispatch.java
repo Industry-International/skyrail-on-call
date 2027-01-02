@@ -19,6 +19,7 @@ import com.xkmxz.skyrail_on_call.server.callsign.NavigationStations.Station;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.cache.CacheManager;
 import com.xkmxz.skyrail_on_call.server.train.cache.MemoryCache;
+import com.xkmxz.skyrail_on_call.server.train.cache.TrackChanges.Dependencies;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.journey.ProbeTravel;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
@@ -46,8 +47,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
@@ -70,6 +74,10 @@ final class CallDispatch {
     private long reusedExits;
     private long diskRestored;
     private long diskFallback;
+    private final ApproachHeat heat;
+    private SideSearch warming;
+    private long warmed;
+    private long paused;
     private final Map<Train, Tickets> approachTickets = new java.util.LinkedHashMap<>();
     private static final TicketType<UUID> TICKET = TicketType.create("skyrail_call", UUID::compareTo);
 
@@ -77,11 +85,15 @@ final class CallDispatch {
         this.budget = budget;
         this.preparation = preparation;
         this.caches = caches;
+        heat = new ApproachHeat(caches.storage());
         approaches = caches.register("approaches", Performance.APPROACH_CACHE::get, 20 * 60 * 10, Snapshot::weight);
+        approaches.validateWith(snapshot -> snapshot.dependencies.valid());
     }
 
     void describe(java.util.function.Consumer<String> output) {
         caches.describe(output);
+        output.accept("进站预热 pending=" + heat.queued() + " active=" + (warming != null)
+            + " completed=" + warmed + " pausedTicks=" + paused);
         output.accept("进站缓存 sharedSearches=" + sharedSearches + " reusedExits=" + reusedExits
             + " diskRestored=" + diskRestored + " diskFallback=" + diskFallback);
         output.accept("队列=" + queue.size() + " 检查中=" + pendingByStation.size() + " 进站票据=" + approachTickets.size());
@@ -98,13 +110,13 @@ final class CallDispatch {
     }
 
     // 只共享轨道和道岔。不能把可移动轮点、车厢布局、信号结果或区块票据放进快照。
-    record AnchorKey(TrackGraph graph, long revision, int checksum, TrackEdge edge, double position,
+    record AnchorKey(TrackGraph graph, TrackEdge edge, double position,
                              boolean upsideDown, Direction axis, UUID platform, boolean positive, boolean negative,
                              int distance, int steps, int branches, int chunks) {
         static AnchorKey of(TrainPlacement.TrackAnchor anchor) {
             var graph = anchor.graph();
             var point = anchor.point();
-            return new AnchorKey(graph, ((SignalControl.TrackRevision) graph).skyrail$revision(), graph.getChecksum(),
+            return new AnchorKey(graph,
                 point.edge, point.position, point.upsideDown, anchor.forward(),
                 anchor.platform() == null ? null : anchor.platform().id, anchor.allows(1), anchor.allows(-1),
                 Performance.DISTANCE.get(), Performance.SIDE_STEPS.get(), Performance.BRANCHES.get(), Performance.CHUNKS.get());
@@ -124,7 +136,7 @@ final class CallDispatch {
     // 改道搜索遇到车头就停止，局部出口绝不能作为完整的发车点集合使用。
     private record HeadKey(SideKey side, TrackEdge incoming) implements RouteKey {}
     record Exit(double position, ApproachRoute route) {}
-    record Snapshot(List<Candidate> candidates, Map<TrackEdge, List<Exit>> exits, int weight) {}
+    record Snapshot(List<Candidate> candidates, Map<TrackEdge, List<Exit>> exits, int weight, Dependencies dependencies) {}
 
     record Candidate(TrackEdge edge, double position, boolean upsideDown,
                              int arrivalSide, int distance, Set<ChunkPos> approach,
@@ -155,6 +167,7 @@ final class CallDispatch {
         int age;
         long retryAt;
         boolean waiting;
+        boolean counted;
     }
 
     private record Call(ServerLevel level, UUID caller, GlobalPos station, BlockPos stop,
@@ -392,6 +405,9 @@ final class CallDispatch {
         private ApproachStorage disk;
         private ApproachStorage.Restore restore;
         private final SideKey key;
+        private final Dependencies dependencies;
+        private final long revision;
+        private final int checksum;
         private final ServerLevel level;
         private final List<Candidate> candidates = new ArrayList<>();
         private final Map<TrackEdge, List<Exit>> exits = new HashMap<>();
@@ -407,13 +423,16 @@ final class CallDispatch {
         private final int maxDistance = Performance.DISTANCE.get();
         private int stepsLeft = Performance.SIDE_STEPS.get();
 
-        SideSearch(Call call, TrainPlacement.TrackAnchor anchor, SideKey key) {
+        SideSearch(ServerLevel level, String description, TrainPlacement.TrackAnchor anchor, SideKey key) {
             this.key = key;
-            level = call.level;
+            this.level = level;
             side = key.side();
             graph = anchor.graph();
+            dependencies = new Dependencies(graph);
+            revision = ((SignalControl.TrackRevision) graph).skyrail$revision();
+            checksum = graph.getChecksum();
             var origin = anchor.point().getPosition(graph);
-            detail = call.description() + " graph=" + graph.id + " side=" + side + " origin=" + origin;
+            detail = description + " graph=" + graph.id + " side=" + side + " origin=" + origin;
             start = side > 0 ? TrainPlacement.copy(anchor.point()) : TrainPlacement.reverse(graph, anchor.point());
             if (!anchor.allows(side) || start == null) {
                 TrainRuntime.debug().record("轨道探测", detail + " distance=0 candidates=0 stop=" + origin
@@ -432,7 +451,7 @@ final class CallDispatch {
         Snapshot finish() {
             if (disk != null) disk.save();
             exits.replaceAll((edge, options) -> List.copyOf(options));
-            result = new Snapshot(List.copyOf(candidates), Map.copyOf(exits), candidates.size() + exitCount);
+            result = new Snapshot(List.copyOf(candidates), Map.copyOf(exits), candidates.size() + exitCount, dependencies);
             return result;
         }
 
@@ -443,12 +462,12 @@ final class CallDispatch {
                 restore = null;
                 if (result != null) {
                     diskRestored++;
-                    approaches.put(key, result);
                     return;
                 }
                 diskFallback++;
             }
             var probe = queue.removeFirst();
+            dependencies.include(probe.point.edge);
             double length = probe.point.edge.getLength();
             if (!(length > 0) || !Double.isFinite(length) || !Double.isFinite(probe.point.position)) {
                 TrainRuntime.debug().record("轨道探测", detail + " reason=INVALID_EDGE");
@@ -460,6 +479,10 @@ final class CallDispatch {
             String reason = stepsLeft-- <= 0 ? "SEARCH_BUDGET" : probe.advance(graph, probe.choice, queue, branches);
             probe.choice = 0;
             var point = probe.point;
+            if (point.edge != null && point.edge != previousEdge) {
+                dependencies.include(point.edge);
+                if (disk != null) disk.observe(point.edge);
+            }
             Vec3 position = reason == null || "TRACK_END".equals(reason) ? point.getPosition(graph) : last;
             if (reason == null && point.edge == start.edge && !probe.visited.isEmpty()
                 && point.position <= start.position + 0.001) reason = "LOOP";
@@ -470,7 +493,6 @@ final class CallDispatch {
             }
             if (reason == null) {
                 last = position;
-                if (disk != null && point.edge != previousEdge) disk.observe(point.edge);
                 if (point.edge != previousEdge && !probe.route.exits().isEmpty()) {
                     if (disk != null) disk.record(point.edge, point.position, point.upsideDown, 0, probe.branch,
                         Set.of(), probe.route);
@@ -607,7 +629,69 @@ final class CallDispatch {
         }
     }
 
+    void warmup(MinecraftServer server) {
+        if (Performance.APPROACH_CACHE.get() == 0 || Performance.WARMUP_STEPS.get() == 0) {
+            warming = null;
+            return;
+        }
+        heat.load();
+        if (!TrainRuntime.warmupAllowed(server)) {
+            paused++;
+            return;
+        }
+        if (probesLeft <= 0 || !budget.timeLeft()) return;
+        try {
+            if (warming == null) {
+                var target = heat.next(budget.tick());
+                if (target == null) return;
+                var dimension = ResourceLocation.tryParse(target.dimension());
+                if (dimension == null) return;
+                var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, dimension));
+                if (level == null) return;
+                var pos = BlockPos.of(target.sign());
+                var stop = BlockPos.of(target.stop());
+                if (!hasLoadedChunk(level, pos) || !hasLoadedChunk(level, stop)
+                    || !(level.getBlockEntity(pos) instanceof CallSignEntity sign)
+                    || sign.track() != null && !stop.equals(sign.track())) return;
+                var anchor = TrainPlacement.stopAnchor(level, GlobalPos.of(level.dimension(), pos), stop);
+                if (anchor == null || !anchor.allows(target.side())) return;
+                var key = new SideKey(AnchorKey.of(anchor), target.side(), level.dimension(), Bounds.of(level));
+                if (approaches.retainIfValid(key)) return;
+                for (var request : pendingByStation.values()) {
+                    for (var work : request.searches) if (work.key.equals(key)) return;
+                }
+                warming = new SideSearch(level, "warmup=" + pos, anchor, key);
+            }
+            var work = warming;
+            if (work.queue.isEmpty() || Create.RAILWAYS.trackNetworks.get(work.graph.id) != work.graph
+                || work.revision != ((SignalControl.TrackRevision) work.graph).skyrail$revision()
+                || work.checksum != work.graph.getChecksum() || !work.key.bounds.equals(Bounds.of(work.level))
+                || work.key.anchor.distance != Performance.DISTANCE.get() || work.key.anchor.steps != Performance.SIDE_STEPS.get()
+                || work.key.anchor.branches != Performance.BRANCHES.get() || work.key.anchor.chunks != Performance.CHUNKS.get()) {
+                warming = null;
+                return;
+            }
+            int quota = Math.min(Performance.WARMUP_STEPS.get(), Performance.REQUEST_PROBES.get());
+            while (quota-- > 0 && probesLeft > 0 && budget.timeLeft() && TrainRuntime.warmupAllowed(server)) {
+                if (work.restore != null && work.restore.waiting(budget.tick())) return;
+                probesLeft--;
+                work.step();
+                if (work.queue.isEmpty()) work.finish();
+                if (work.result != null) {
+                    if (approaches.putIfSpace(work.key, work.result)) warmed++;
+                    warming = null;
+                    return;
+                }
+            }
+        } catch (RuntimeException failure) {
+            warming = null;
+            LogUtils.getLogger().warn("Could not warm approach cache", failure);
+        }
+    }
+
     void close() {
+        heat.save();
+        warming = null;
         pendingByStation.values().forEach(request -> request.tickets.close());
         approachTickets.values().forEach(Tickets::close);
         queue.clear();
@@ -623,6 +707,8 @@ final class CallDispatch {
         private final Direction axis;
         private final TrackGraph graph;
         private final AnchorKey anchorKey;
+        private final long revision;
+        private final int checksum;
         private final Bounds bounds;
         private final Vec3 stopPosition;
         private final TrainPlacement.FormationLayout layout;
@@ -739,12 +825,16 @@ final class CallDispatch {
             this.axis = anchor.forward();
             this.graph = anchor.graph();
             anchorKey = AnchorKey.of(anchor);
+            revision = ((SignalControl.TrackRevision) graph).skyrail$revision();
+            checksum = graph.getChecksum();
             bounds = Bounds.of(level);
             stopPosition = anchor.point().getPosition(graph);
             this.layout = TrainPlacement.layout(level, formation);
             for (int side : new int[] {1, -1}) {
                 if (requiredSide != 0 && side != requiredSide) continue;
                 if (!anchor.allows(side)) continue;
+                if (!call.signalWait.counted && Performance.APPROACH_CACHE.get() > 0 && Performance.WARMUP_STEPS.get() > 0)
+                    heat.record(station, stop, side);
                 var key = new SideKey(anchorKey, side, level.dimension(), bounds);
                 var cached = approaches.get(key);
                 if (cached != null) {
@@ -752,16 +842,23 @@ final class CallDispatch {
                     continue;
                 }
                 var search = sharedSearch(key);
-                if (search == null) search = new SideSearch(call, anchor, key);
+                if (search == null) search = new SideSearch(level, call.description(), anchor, key);
                 if (!search.queue.isEmpty()) searches.add(search);
             }
+            call.signalWait.counted = true;
             tickets = new Tickets(level);
         }
 
         private SideSearch sharedSearch(SideKey key) {
+            if (warming != null && warming.key.equals(key) && warming.revision == revision && warming.checksum == checksum) {
+                var work = warming;
+                warming = null;
+                sharedSearches++;
+                return work;
+            }
             for (var pending : pendingByStation.values()) {
                 for (var work : pending.searches) {
-                    if (work.key.equals(key) && !work.queue.isEmpty()) {
+                    if (work.key.equals(key) && work.revision == revision && work.checksum == checksum && !work.queue.isEmpty()) {
                         sharedSearches++;
                         return work;
                     }
@@ -789,7 +886,8 @@ final class CallDispatch {
                         side.failed = true;
                         throw failure;
                     }
-                    if (side.queue.isEmpty()) approaches.put(side.key, side.finish());
+                    if (side.queue.isEmpty()) side.finish();
+                    if (side.result != null) approaches.put(side.key, side.result);
                 }
                 searches.removeFirst();
                 if (side.result == null) searches.addLast(side);
@@ -825,8 +923,8 @@ final class CallDispatch {
         }
 
         private boolean trackChanged() {
-            return anchorKey.revision() != ((SignalControl.TrackRevision) graph).skyrail$revision()
-                || anchorKey.checksum() != graph.getChecksum() || Create.RAILWAYS.trackNetworks.get(graph.id) != graph
+            return revision != ((SignalControl.TrackRevision) graph).skyrail$revision()
+                || checksum != graph.getChecksum() || Create.RAILWAYS.trackNetworks.get(graph.id) != graph
                 || !bounds.equals(Bounds.of(level));
         }
 
@@ -1222,6 +1320,7 @@ final class CallDispatch {
         final ArrayDeque<Exit> cached = new ArrayDeque<>();
         final Set<ApproachRoute> attempted = new HashSet<>();
         HeadKey headKey;
+        final Dependencies dependencies;
         ApproachStorage.Restore restore;
         ApproachStorage localDisk;
         ApproachStorage.Restore localRestore;
@@ -1242,6 +1341,7 @@ final class CallDispatch {
             this.train = train;
             this.journey = journey;
             graph = train.graph;
+            dependencies = new Dependencies(graph);
             revision = ((SignalControl.TrackRevision) graph).skyrail$revision();
             checksum = graph.getChecksum();
             origin = TrainPlacement.copy(head);
@@ -1280,6 +1380,7 @@ final class CallDispatch {
                 }
                 var local = approaches.get(headKey);
                 if (local != null) {
+                    dependencies.include(local.dependencies);
                     discovered.addAll(local.exits().get(head.edge));
                     cached.addAll(discovered);
                 } else if (Performance.APPROACH_CACHE.get() > 0) {
@@ -1304,7 +1405,10 @@ final class CallDispatch {
                     if (snapshot != null) {
                         diskRestored++;
                         approaches.put(local ? headKey : headKey.side(), snapshot);
-                        if (local) discovered.addAll(snapshot.exits().getOrDefault(head.edge, List.of()));
+                        if (local) {
+                            dependencies.include(snapshot.dependencies);
+                            discovered.addAll(snapshot.exits().getOrDefault(head.edge, List.of()));
+                        }
                         cached.addAll(snapshot.exits().getOrDefault(head.edge, List.of()));
                     } else {
                         diskFallback++;
@@ -1402,6 +1506,7 @@ final class CallDispatch {
                 remaining--;
                 var probe = queue.removeFirst();
                 if (localDisk != null) localDisk.observe(probe.point.edge);
+                dependencies.include(probe.point.edge);
                 if (probe.point.edge == head.edge && probe.point.position >= head.position) {
                     if (alternative(probe.route)) {
                         route = probe.route;
@@ -1412,7 +1517,7 @@ final class CallDispatch {
                                     probe.branch, Set.of(), route);
                             }
                             approaches.put(headKey, new Snapshot(List.of(), Map.of(head.edge, List.copyOf(discovered)),
-                                discovered.size()));
+                                discovered.size(), dependencies));
                         }
                     }
                     continue;
