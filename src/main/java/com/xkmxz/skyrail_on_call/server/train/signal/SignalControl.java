@@ -200,7 +200,7 @@ public final class SignalControl {
         }
         if (!scan.validReservations()) {
             // 保留本刻的制动标记，防止 Create 在 tick 中恢复失速前的速度。
-            if (scan.freeCruise) {
+            if (scan.freeCruise || !scan.approach.exits().isEmpty()) {
                 scan.invalidate();
             } else {
                 release(train);
@@ -210,10 +210,10 @@ public final class SignalControl {
         scan.publish();
     }
 
-    // 所有列车完成 earlyTick 后，Create 即将读取本刻位移。此处只收紧无目的地巡航速度。
+    // 所有列车完成 earlyTick 后，Create 即将读取本刻位移。复核巡航和已选进站进路的预留。
     public static void beforeMovement(Train train) {
         var scan = components().signals.get(train);
-        if (scan == null || !scan.freeCruise) return;
+        if (scan == null || !scan.freeCruise && scan.approach.exits().isEmpty()) return;
         if (train.navigation.destination != null || train.speed * scan.direction < 0) {
             release(train);
             return;
@@ -226,6 +226,16 @@ public final class SignalControl {
 
     // Create 在 Carriage.travel 中叠加车厢间距和转向架修正，按轮对的最终位移检查两端。
     public static double limitTravel(Train train, TravellingPoint point, double distance) {
+        if (distance > 0 && train.graph != null && point == CallJourney.front(train, 1)) {
+            var route = ApproachRoute.of(train);
+            if (!route.exits().isEmpty()) {
+                var probe = new TravellingPoint(point.node1, point.node2, point.edge, point.position, point.upsideDown);
+                if (!CallJourney.followRoute(train.graph, probe, distance, route)) {
+                    MotionResolver.stop(train, CallJourney.StopReason.JUNCTION, ConstraintSource.SIGNAL);
+                    return 0;
+                }
+            }
+        }
         var scan = components().signals.get(train);
         if (scan == null || !scan.freeCruise || train.navigation.destination != null) return distance;
         if (scan.invalidated) return 0;
@@ -506,7 +516,7 @@ public final class SignalControl {
 
         public String obstructionDetail() {
             if (obstacle == null) return "passage=" + passage + " unknownJunction=" + unknownJunction();
-            return "signal=" + obstacle.id + " " + describeSection(obstacle.groups.get(obstacleSide))
+            return "chainEntry=" + (pending() ? chainStart : null) + " signal=" + obstacle.id + " " + describeSection(obstacle.groups.get(obstacleSide))
                 + " reason=" + (obstruction == null ? passage : obstruction);
         }
 
@@ -746,7 +756,8 @@ public final class SignalControl {
                 options.add(option);
             }
             if (options == null) {
-                return first == null ? null : first.getValue();
+                if (first == null || !approach.matches(edge.node2, first.getKey())) return null;
+                return first.getValue();
             }
             if (!cruise) {
                 var selected = approach.select(edge.node2, options);

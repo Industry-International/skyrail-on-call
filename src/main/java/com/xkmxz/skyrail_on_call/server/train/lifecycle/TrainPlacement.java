@@ -13,6 +13,7 @@ import com.simibubi.create.content.trains.station.GlobalStation;
 import com.simibubi.create.content.trains.track.ITrackBlock;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import net.minecraft.core.GlobalPos;
+import com.xkmxz.skyrail_on_call.server.train.journey.ApproachRoute;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.train.TrackGeometry;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplate;
@@ -173,14 +174,14 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
 
     static TrainPlacement resolve(ServerLevel level, TrackGraph graph, TravellingPoint source,
                                   List<TrainTemplate> formation, FormationLayout layout) {
-        return resolve(level, graph, source, formation, layout, null);
+        return resolve(level, graph, source, formation, layout, ApproachRoute.EMPTY, null);
     }
 
     record Failure(String part, String reason, String detail) {}
 
     static TrainPlacement resolve(ServerLevel level, TrackGraph graph, TravellingPoint source,
                                   List<TrainTemplate> formation, FormationLayout layout,
-                                  java.util.function.Consumer<Failure> log) {
+                                  ApproachRoute approach, java.util.function.Consumer<Failure> log) {
         String invalid = null;
         if (Create.RAILWAYS.trackNetworks.get(graph.id) != graph) invalid = "GRAPH_CHANGED";
         else if (graph.getConnectionsFrom(source.node1).get(source.node2) != source.edge) invalid = "EDGE_CHANGED";
@@ -195,7 +196,7 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
         var scout = copy(source);
         route.add(scout.getPosition(graph));
         double front = Math.max(layout.max(), halfWheelSpacing);
-        var frontStop = walkUntilStop(graph, scout, front, route);
+        var frontStop = walkUntilStop(graph, scout, front, route, approach);
         if (frontStop != null) {
             if (log != null) log.accept(frontStop.failure("part=FRONT_MARGIN", front));
             return null;
@@ -214,7 +215,8 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
             double last = template.trailing().halfSpacing();
             for (double wheel : new double[] {bogey + first, bogey - first, rear + last, rear - last}) {
                 var point = wheel > 0 ? copy(source) : scout;
-                var stop = walkUntilStop(graph, point, wheel > 0 ? wheel : wheel - offset, wheel > 0 ? null : route);
+                var stop = walkUntilStop(graph, point, wheel > 0 ? wheel : wheel - offset, wheel > 0 ? null : route,
+                    wheel > 0 ? approach : ApproachRoute.EMPTY);
                 if (stop != null) {
                     if (log != null) {
                         int number = wheels.size() + 1;
@@ -233,7 +235,7 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
             unit.addSpaces(graph, layout.collisionBoxes().get(index), spaces);
         }
         if (layout.min() < offset) {
-            var tailStop = walkUntilStop(graph, scout, layout.min() - offset, route);
+            var tailStop = walkUntilStop(graph, scout, layout.min() - offset, route, ApproachRoute.EMPTY);
             if (tailStop != null) {
                 if (log != null) log.accept(tailStop.failure("part=REAR_MARGIN", layout.min()));
                 return null;
@@ -283,7 +285,7 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
 
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     static boolean walk(TrackGraph graph, TravellingPoint scout, double distance, List<Vec3> route) {
-        return walkUntilStop(graph, scout, distance, route) == null;
+        return walkUntilStop(graph, scout, distance, route, ApproachRoute.EMPTY) == null;
     }
 
     private record WalkStop(CallJourney.StopReason reason, double remaining, Vec3 position) {
@@ -293,11 +295,12 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
         }
     }
 
-    private static WalkStop walkUntilStop(TrackGraph graph, TravellingPoint scout, double distance, List<Vec3> route) {
+    private static WalkStop walkUntilStop(TrackGraph graph, TravellingPoint scout, double distance, List<Vec3> route,
+                                          ApproachRoute approach) {
         double remaining = Math.abs(distance);
         while (remaining > 1e-6) {
             double step = Math.min(TRACK_STEP, remaining);
-            var reason = CallJourney.advance(graph, scout, Math.copySign(step, distance), null, null, false);
+            var reason = CallJourney.advance(graph, scout, Math.copySign(step, distance), approach);
             if (reason != CallJourney.StopReason.NONE) {
                 return new WalkStop(reason, Math.copySign(remaining, distance), scout.getPosition(graph));
             }

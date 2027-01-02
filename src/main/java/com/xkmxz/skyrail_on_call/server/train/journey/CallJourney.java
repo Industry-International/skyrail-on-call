@@ -602,8 +602,12 @@ public final class CallJourney {
         return advance(graph, scout, distance, train, stations, signals, scan, clear, ApproachRoute.EMPTY);
     }
 
+    public static StopReason advance(TrackGraph graph, TravellingPoint point, double distance, ApproachRoute route) {
+        return advance(graph, point, distance, null, null, false, null, 0, route);
+    }
+
     public static boolean followRoute(TrackGraph graph, TravellingPoint point, double distance, ApproachRoute route) {
-        return advance(graph, point, distance, null, null, false, null, 0, route) == StopReason.NONE;
+        return advance(graph, point, distance, route) == StopReason.NONE;
     }
 
     private static StopReason advance(TrackGraph graph, TravellingPoint scout, double distance, @Nullable Train train,
@@ -645,6 +649,9 @@ public final class CallJourney {
         if (reason[0] != StopReason.NONE) {
             return reason[0];
         }
+        // Create 只在有多个可行出口时调用选择器，拆除道岔后还要核对唯一剩余的出口。
+        if (distance > 0 && startEdge != scout.edge && !route.exits().isEmpty()
+            && !route.matches(scout.node1, scout.node2)) return StopReason.JUNCTION;
         if (!Double.isFinite(travelled) || !Double.isFinite(scout.position)
             || Math.abs(distance) > EPSILON && startEdge == scout.edge && startPosition == scout.position)
             return StopReason.NO_TRACK;

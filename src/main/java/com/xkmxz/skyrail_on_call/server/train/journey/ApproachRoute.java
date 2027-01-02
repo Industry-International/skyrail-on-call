@@ -22,6 +22,11 @@ public record ApproachRoute(Map<TrackNodeLocation, TrackNodeLocation> exits) {
         return new ApproachRoute(journey.exits());
     }
 
+    public boolean matches(TrackNode junction, TrackNode exit) {
+        var target = exits.get(junction.getLocation());
+        return target == null || target.equals(exit.getLocation());
+    }
+
     @Nullable
     public Map.Entry<TrackNode, TrackEdge> select(TrackNode junction, List<Map.Entry<TrackNode, TrackEdge>> options) {
         var target = exits.get(junction.getLocation());

@@ -82,7 +82,22 @@ final class CallDispatch {
         approachTickets.forEach((train, tickets) -> output.accept("train=" + train.id + " chunks=" + tickets.chunks));
     }
 
-    private record Candidate(TravellingPoint start, int arrivalSide, int distance, Set<ChunkPos> approach, ApproachRoute route) {}
+    private record Candidate(TravellingPoint start, int arrivalSide, int distance, Set<ChunkPos> approach,
+                             ApproachRoute route, int branch) {
+        int branchKey() {
+            return arrivalSide * (branch + 1);
+        }
+
+        int deviation() {
+            return Math.abs(distance - PREFERRED_APPROACH);
+        }
+
+        String description() {
+            return "side=" + arrivalSide + " branch=" + branch + " distance=" + distance
+                + " junctions=" + route.exits().size() + " exits=" + route.exits().entrySet().stream()
+                    .sorted(Map.Entry.comparingByKey()).limit(8).toList();
+        }
+    }
 
     // Keep the original order even when an approach becomes blocked during preparation.
     // 同一次叫车的候选重试、进站或空车接客共用累计等待时间。
@@ -298,6 +313,7 @@ final class CallDispatch {
                         var fork = new Probe(this);
                         fork.point = TrainPlacement.copy(previous);
                         fork.choice = i;
+                        fork.branch = branches[0] - 1;
                         queue.addLast(fork);
                     }
                 }
@@ -324,6 +340,7 @@ final class CallDispatch {
         }
 
         private int choice;
+        private int branch;
     }
 
     private static final class SideSearch {
@@ -380,7 +397,7 @@ final class CallDispatch {
                     int distance = probe.steps / 2;
                     if (probe.candidates++ == 0) probe.firstDistance = distance;
                     probe.lastDistance = distance;
-                    candidates.add(new Candidate(TrainPlacement.copy(point), side, distance, probe.snapshot, probe.route));
+                    candidates.add(new Candidate(TrainPlacement.copy(point), side, distance, probe.snapshot, probe.route, probe.branch));
                 }
                 if (probe.steps < CallJourney.MAX_APPROACH_DISTANCE * 2) {
                     queue.addLast(probe);
@@ -549,11 +566,12 @@ final class CallDispatch {
         private final Map<String, Integer> checks = new java.util.LinkedHashMap<>();
         private String lastResult = "pending";
         private String firstSignal;
+        private final Set<Integer> loggedBranches = new HashSet<>();
         private final Map<String, Integer> failures = new java.util.LinkedHashMap<>();
         private int omitted;
 
         private TrainPlacement resolve(Candidate candidate, String phase) {
-            return TrainPlacement.resolve(level, graph, candidate.start(), formation, layout, failure -> {
+            return TrainPlacement.resolve(level, graph, candidate.start(), formation, layout, candidate.route(), failure -> {
                 String key = phase + "/" + candidate.arrivalSide() + "/" + failure.part() + "/" + failure.reason();
                 int count = failures.merge(key, 1, Integer::sum);
                 if (count > 6 || failures.size() > 48) {
@@ -613,8 +631,28 @@ final class CallDispatch {
                 side.step(found);
                 if (!side.queue.isEmpty()) searches.addLast(side);
             }
-            found.sort(Comparator.comparingInt(candidate -> Math.abs(candidate.distance() - PREFERRED_APPROACH)));
-            candidates.addAll(found);
+            // 同一距离档内各支路轮流出一个候选，汇合到同一发车点的不同出口分别保留。
+            found.sort(Comparator.comparingInt(Candidate::deviation)
+                .thenComparingInt(candidate -> candidate.route().exits().size())
+                .thenComparingInt(Candidate::distance)
+                .thenComparingInt(candidate -> -candidate.arrivalSide())
+                .thenComparingInt(Candidate::branch));
+            var rounds = new ArrayList<List<Candidate>>();
+            var counts = new HashMap<Integer, Integer>();
+            int band = -1;
+            for (var candidate : found) {
+                if (candidate.deviation() / 8 != band) {
+                    rounds.forEach(candidates::addAll);
+                    rounds.clear();
+                    counts.clear();
+                    band = candidate.deviation() / 8;
+                }
+                int key = candidate.branchKey();
+                int round = counts.merge(key, 1, Integer::sum) - 1;
+                if (round == rounds.size()) rounds.add(new ArrayList<>());
+                rounds.get(round).add(candidate);
+            }
+            rounds.forEach(candidates::addAll);
             initialCandidates = candidates.size();
             found.clear();
             loadDeadline = now + LOAD_TIMEOUT;
@@ -665,7 +703,7 @@ final class CallDispatch {
                 Candidate candidate = candidates.getFirst();
                 if (waitingFor == candidate && !tickets.ready(tickets.chunks)) {
                     if (alternatives != null) {
-                        if (prioritizeLoadedCandidate(player, now)) {
+                        if (prioritizeLoadedCandidate(player)) {
                             waitingFor = null;
                             continue;
                         }
@@ -699,6 +737,11 @@ final class CallDispatch {
                     candidates.removeFirst();
                     continue;
                 }
+                // 在申请区块票据前排除信号受阻的进路。
+                if (!signalsClear(candidate)) {
+                    candidates.removeFirst();
+                    continue;
+                }
                 if (!tickets.chunks.equals(chunks)) {
                     tickets.update(chunks);
                     candidateDeadline = now + CANDIDATE_LOAD_TIMEOUT;
@@ -709,7 +752,7 @@ final class CallDispatch {
                         alternatives = candidates.iterator();
                         alternatives.next();
                     }
-                    if (alternatives != null && prioritizeLoadedCandidate(player, now)) continue;
+                    if (alternatives != null && prioritizeLoadedCandidate(player)) continue;
                     if (alternatives != null) {
                         waitingFor = candidate;
                         return false;
@@ -731,16 +774,19 @@ final class CallDispatch {
                     continue;
                 }
                 alternatives = null;
-                String status = TemporaryTrains.checkPlacement(level, placement, TemporaryTrains.probe(player, placement));
-                checked(status);
-                if ("obstructed".equals(status) && !RailTraffic.canSpawn(level, placement.route())) traffic = true;
-                if ("called".equals(status) && clearApproach(candidate, placement)) {
+                if (available(player, candidate, placement)) {
+                    TrainRuntime.debug().record("进站选路", call.description() + " result=PREPARE " + candidate.description());
                     signalBlocked = false;
                     preparing = preparation.queue(level, player,
                         () -> pendingByStation.get(station) == this && active(player),
                         formation, () -> {
+                            if (trackChanged() || !tickets.ready(tickets.chunks)) {
+                                retry = true;
+                                return null;
+                            }
                             var current = resolve(candidate, "PREPARE");
-                            return current != null && clearApproach(candidate, current) ? current : null;
+                            return current != null && signalsClear(candidate) && clearApproach(candidate, current)
+                                ? current : null;
                         },
                         station, () -> new JourneyState(stop, axis, 1, level.getServer().overworld().getGameTime(),
                             candidate.arrivalSide(), call.link == null ? null : call.link.id(),
@@ -757,7 +803,6 @@ final class CallDispatch {
                     return false;
                 }
                 candidates.removeFirst();
-                obstructed |= "obstructed".equals(status);
             }
             if (!retryingSlowCandidate && firstSlowCandidate != null) {
                 retryingSlowCandidate = true;
@@ -766,9 +811,45 @@ final class CallDispatch {
             }
             // 上一轮的等灯状态贯穿重试，直到本轮确认信号已解除或成功进入准备阶段。
             call.signalWait.waiting = signalBlocked;
-            if (traffic || signalBlocked) retry = true;
-            else if (invalidSignal) notifyCaller("invalid_signal_route");
+            retry |= traffic || signalBlocked;
+            if (retry) return true;
+            if (invalidSignal) notifyCaller("invalid_signal_route");
             else notifyCaller(obstructed ? "obstructed" : "no_approach");
+            return true;
+        }
+
+        private boolean signalsClear(Candidate candidate) {
+            boolean checkSignals = Signal.SPAWN.enabled() && !graph.getPoints(EdgePointType.SIGNAL).isEmpty();
+            if (checkSignals) {
+                var tail = formation.getLast();
+                double rear = Math.min(layout.min(), layout.offsets().getLast() - tail.bogeySpacing()
+                    - tail.trailing().halfSpacing());
+                var start = TrainPlacement.copy(candidate.start());
+                if (!TrainPlacement.walk(graph, start, rear, null)) {
+                    checked("车尾轨道不足");
+                    return false;
+                }
+                // 绑定站台以首轮为到站点，普通叫车牌以首转向架中心为到站点。
+                double wheel = formation.getFirst().leading().halfSpacing();
+                double target = candidate.distance() + (call.link == null ? wheel : 0);
+                double end = Math.max(Math.max(layout.max(), wheel), target);
+                var passage = CallJourney.checkApproach(graph, start, end - rear, candidate.route(), detail -> {
+                    int key = candidate.branchKey();
+                    if (loggedBranches.add(key)) {
+                        String message = candidate.description() + " " + detail;
+                        if (firstSignal == null) firstSignal = message;
+                        TrainRuntime.debug().record("进站选路", call.description() + " " + message);
+                    }
+                });
+                if (passage != SignalControl.Passage.CLEAR) {
+                    checked(passage.name());
+                    if (passage == SignalControl.Passage.WAIT) {
+                        signalBlocked = true;
+                    }
+                    invalidSignal |= passage == SignalControl.Passage.INVALID;
+                    return false;
+                }
+            }
             return true;
         }
 
@@ -790,31 +871,6 @@ final class CallDispatch {
                     return false;
                 }
             }
-            boolean checkSignals = Signal.SPAWN.enabled() && !graph.getPoints(EdgePointType.SIGNAL).isEmpty();
-            if (checkSignals) {
-                var tail = formation.getLast();
-                double rear = Math.min(layout.min(), layout.offsets().getLast() - tail.bogeySpacing()
-                    - tail.trailing().halfSpacing());
-                var start = TrainPlacement.copy(candidate.start());
-                if (!TrainPlacement.walk(graph, start, rear, null)) {
-                    checked("车尾轨道不足");
-                    return false;
-                }
-                // 绑定站台以首轮为到站点，普通叫车牌以首转向架中心为到站点。
-                double wheel = formation.getFirst().leading().halfSpacing();
-                double target = candidate.distance() + (call.link == null ? wheel : 0);
-                double end = Math.max(Math.max(layout.max(), wheel), target);
-                var passage = CallJourney.checkApproach(graph, start, end - rear, candidate.route(), firstSignal != null ? null :
-                    detail -> firstSignal = "distance=" + candidate.distance() + " side=" + candidate.arrivalSide() + " " + detail);
-                if (passage != SignalControl.Passage.CLEAR) {
-                    checked(passage.name());
-                    if (passage == SignalControl.Passage.WAIT) {
-                        signalBlocked = true;
-                    }
-                    invalidSignal |= passage == SignalControl.Passage.INVALID;
-                    return false;
-                }
-            }
             var point = TrainPlacement.copy(candidate.start());
             var path = new ArrayList<Vec3>();
             path.add(point.getPosition(graph));
@@ -831,7 +887,17 @@ final class CallDispatch {
             return clear;
         }
 
-        private boolean prioritizeLoadedCandidate(ServerPlayer player, long now) {
+        private boolean available(ServerPlayer player, Candidate candidate, TrainPlacement placement) {
+            String status = TemporaryTrains.checkPlacement(level, placement, TemporaryTrains.probe(player, placement));
+            checked(status);
+            if ("obstructed".equals(status)) {
+                obstructed = true;
+                traffic |= !RailTraffic.canSpawn(level, placement.route());
+            }
+            return "called".equals(status) && clearApproach(candidate, placement);
+        }
+
+        private boolean prioritizeLoadedCandidate(ServerPlayer player) {
             while (alternatives.hasNext()) {
                 if (!takeCheck()) return false;
                 Candidate candidate = alternatives.next();
@@ -843,16 +909,12 @@ final class CallDispatch {
                 var chunks = requiredChunks(candidate, placement);
                 if (chunks.size() > Performance.CHUNKS.get() || !tickets.ready(chunks)) continue;
 
-                String status = TemporaryTrains.checkPlacement(level, placement, TemporaryTrains.probe(player, placement));
-                checked(status);
-                if ("obstructed".equals(status) && !RailTraffic.canSpawn(level, placement.route())) traffic = true;
-                if ("called".equals(status) && clearApproach(candidate, placement)) {
+                if (signalsClear(candidate) && available(player, candidate, placement)) {
                     alternatives.remove();
                     alternatives = null;
                     candidates.addFirst(candidate);
                     return true;
                 }
-                obstructed |= "obstructed".equals(status);
                 alternatives.remove();
             }
             alternatives = null;
