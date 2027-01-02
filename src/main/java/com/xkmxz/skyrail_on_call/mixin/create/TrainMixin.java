@@ -174,6 +174,8 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
         if (level.isClientSide) return;
         var previous = TrainRuntime.enterMovement(TrainPhase.MOVEMENT);
         try {
+            // 注入方法在目标 Train 实例上执行。
+            //noinspection DataFlowIssue
             MotionResolver.beforeMovement((Train) (Object) this, level);
         } finally {
             TrainRuntime.leaveMovement(previous);
@@ -197,6 +199,7 @@ abstract class TrainMixin implements TemporaryTrain, TrainRuntime.Motion {
         if (hit == null || level.isClientSide) return hit;
         var previous = TrainRuntime.enterMovement(TrainPhase.TRAVEL);
         try {
+            //noinspection DataFlowIssue
             return TrainSafety.intercept((Train) (Object) this, hit.getFirst()) ? null : hit;
         } finally {
             TrainRuntime.leaveMovement(previous);

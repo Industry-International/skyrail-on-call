@@ -37,6 +37,8 @@ abstract class CarriageTravelMixin {
         var previous = TrainRuntime.enterMovement(TrainPhase.TRAVEL);
         try {
             if (distance != 0) {
+                // 注入方法在目标 Carriage 实例上执行。
+                //noinspection DataFlowIssue
                 var carriage = (Carriage) (Object) this;
                 // Match the neighbour used by Create to build the selected front/back selector.
                 var follow = distance > 0
@@ -51,6 +53,7 @@ abstract class CarriageTravelMixin {
             double position = point.position;
             double travelled = original.call(point, graph, distance, trackSelector, signalListener, turnListener, portalListener);
             if (edge != point.edge || position != point.position) {
+                //noinspection DataFlowIssue
                 var carriage = (Carriage) (Object) this;
                 var dimension = edge == point.edge && edge != null && !edge.isInterDimensional() && point.node1 != null
                     ? point.node1.getLocation().getDimension() : null;

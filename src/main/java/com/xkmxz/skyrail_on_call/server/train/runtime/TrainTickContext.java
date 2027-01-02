@@ -46,7 +46,8 @@ public final class TrainTickContext {
     }
 
     public PlayerList playerList() {
-        return server().getPlayerList();
+        checkActive();
+        return server.getPlayerList();
     }
 
     public int tick() {

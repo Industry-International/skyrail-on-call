@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.train.state;
 
+import com.simibubi.create.content.trains.graph.DimensionPalette;
 import com.simibubi.create.content.trains.graph.TrackNodeLocation;
 import java.util.HashMap;
 import java.util.Map;
@@ -141,19 +142,21 @@ public final class JourneyState {
             if (signalWaitTicks > 0) tag.putInt("SignalWaitTicks", signalWaitTicks);
         }
         if (platform != null) tag.putUUID("Platform", platform);
-        if (!exits.isEmpty()) {
-            var palette = new com.simibubi.create.content.trains.graph.DimensionPalette();
-            var rows = new ListTag();
-            exits.forEach((junction, exit) -> {
-                var row = new CompoundTag();
-                row.put("Junction", junction.write(palette));
-                row.put("Exit", exit.write(palette));
-                rows.add(row);
-            });
-            tag.put("ApproachExits", rows);
-            palette.write(tag);
-        }
+        if (!exits.isEmpty()) saveApproachExits(tag);
         return tag;
+    }
+
+    private void saveApproachExits(CompoundTag tag) {
+        var palette = new DimensionPalette();
+        var rows = new ListTag();
+        exits.forEach((junction, exit) -> {
+            var row = new CompoundTag();
+            row.put("Junction", junction.write(palette));
+            row.put("Exit", exit.write(palette));
+            rows.add(row);
+        });
+        tag.put("ApproachExits", rows);
+        palette.write(tag);
     }
 
     public static JourneyState load(CompoundTag tag) {
@@ -175,7 +178,7 @@ public final class JourneyState {
         }
         journey.trafficWaitTicks = Math.max(0, tag.getInt("TrafficWaitTicks"));
         if (journey.phase == Phase.APPROACH && tag.contains("ApproachExits")) {
-            var palette = com.simibubi.create.content.trains.graph.DimensionPalette.read(tag);
+            var palette = DimensionPalette.read(tag);
             var route = new HashMap<TrackNodeLocation, TrackNodeLocation>();
             for (var entry : tag.getList("ApproachExits", Tag.TAG_COMPOUND)) {
                 var row = (CompoundTag) entry;
