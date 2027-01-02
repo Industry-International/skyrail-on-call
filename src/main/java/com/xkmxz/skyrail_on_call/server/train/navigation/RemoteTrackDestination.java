@@ -15,6 +15,7 @@ import com.xkmxz.skyrail_on_call.server.train.driving.DriverCruise;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainPlacement;
+import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl;
 import java.util.ArrayList;
@@ -273,7 +274,7 @@ public final class RemoteTrackDestination extends GlobalStation {
         if (!isOn(train.graph) || train.derailed || cabStop != null && level instanceof ServerLevel serverLevel
             && !hasCabStop(serverLevel.getServer())) {
             SignalControl.cancelNavigation(train);
-            MotionResolver.park(train);
+            MotionResolver.park(train, ConstraintSource.NAVIGATION);
             tick.run();
             return;
         }

@@ -6,6 +6,7 @@ import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.entity.TravellingPoint;
 import com.xkmxz.skyrail_on_call.config.Config;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
+import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
 import net.minecraft.network.chat.Component;
@@ -32,7 +33,7 @@ public final class TrainSafety {
         var contact = components().safety.contact(train);
         if (contact != null && Config.interceptCollisions()
             && (TrainProtection.holdContact(train) || train.speed * contact.direction() > 0)) {
-            MotionResolver.hold(train, CallJourney.StopReason.TRAIN);
+            MotionResolver.hold(train, CallJourney.StopReason.TRAIN, ConstraintSource.COLLISION);
             return;
         }
         if (!Config.preventCollisions()) return;
@@ -61,7 +62,7 @@ public final class TrainSafety {
         boolean stopped = room <= PROBE_STEP;
         if (distance <= WARNING_DISTANCE) warn(train, level, stopped);
         if (stopped) {
-            MotionResolver.hold(train, CallJourney.StopReason.TRAIN);
+            MotionResolver.hold(train, CallJourney.StopReason.TRAIN, ConstraintSource.SAFETY);
             return;
         }
         double limit = Math.min(room, Math.sqrt(acceleration * acceleration + 2 * acceleration * room) - acceleration);

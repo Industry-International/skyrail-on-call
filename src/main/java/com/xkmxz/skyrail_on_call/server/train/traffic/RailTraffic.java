@@ -8,6 +8,7 @@ import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import com.xkmxz.skyrail_on_call.server.train.component.TrafficComponents;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.navigation.RemoteTrackDestination;
@@ -457,7 +458,7 @@ public final class RailTraffic {
         if (!(train.navigation.destination instanceof RemoteTrackDestination) || train.graph == null
             || train.carriages.isEmpty()) return;
         if (NavigationTrips.heldForPassing(train)) {
-            MotionResolver.hold(train, CallJourney.StopReason.TRAIN);
+            MotionResolver.hold(train, CallJourney.StopReason.TRAIN, ConstraintSource.PASSING);
             return;
         }
         int direction = train.navigation.destinationBehindTrain ? -1 : 1;
@@ -465,8 +466,9 @@ public final class RailTraffic {
         double maximum = speedLimit(train, direction, Math.abs(train.speed),
             Math.abs(train.navigation.distanceToDestination), null, null);
         var trip = NavigationTrips.activeTrip(train);
-        if (trip != null && trip.isPassing()) maximum = Math.min(maximum, 0.25);
-        MotionResolver.limit(train, direction, maximum, CallJourney.StopReason.TRAIN);
+        MotionResolver.limit(train, direction, maximum, CallJourney.StopReason.TRAIN, ConstraintSource.TRAFFIC);
+        if (trip != null && trip.isPassing())
+            MotionResolver.limit(train, direction, 0.25, CallJourney.StopReason.TRAIN, ConstraintSource.PASSING);
     }
 
     public static double speedLimit(Train train, int direction, double speed, double remaining, TrainBodyGrid.Obstacles obstacles,

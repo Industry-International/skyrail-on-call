@@ -14,6 +14,7 @@ import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney.StopReason;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionSource;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
@@ -104,7 +105,7 @@ public final class DriverCruise {
         }
         if (session.heldCallStop != null) {
             if (keys.contains(BRAKE)) {
-                MotionResolver.park(train);
+                MotionResolver.park(train, ConstraintSource.STATION);
                 return true;
             }
             session.heldCallStop = null;
@@ -121,7 +122,7 @@ public final class DriverCruise {
         var session = components().driving.session(train);
         if (session == null) return;
         session.heldCallStop = name;
-        MotionResolver.park(train);
+        MotionResolver.park(train, ConstraintSource.STATION);
     }
 
     public static void tick(MinecraftServer server, DrivingComponents driving) {
@@ -146,7 +147,7 @@ public final class DriverCruise {
             if (level != null) {
                 reason = CallJourney.driveFromCab(train, level, direction, speedLimit(cruise.gear()));
             } else {
-                MotionResolver.park(train);
+                MotionResolver.park(train, ConstraintSource.TRACK);
                 reason = StopReason.NO_TRACK;
             }
             if (session != null) {

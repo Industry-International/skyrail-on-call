@@ -21,6 +21,7 @@ import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainPlacement;
+import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
@@ -175,7 +176,7 @@ public final class NavigationTrips {
     private static void boardAtStop(Train train, CollectionRun run, long now) {
         navigation().finishCollection(train.id, run);
         train.runtime.paused = run.trip().wasPaused;
-        MotionResolver.park(train);
+        MotionResolver.park(train, ConstraintSource.JOURNEY);
         var waiting = run.waiting();
         waiting.enterPhase(Phase.WAITING, now);
         StationStops.of(train).leaveOrigin(run.trip().plan.end(), waiting.direction());
@@ -565,14 +566,14 @@ public final class NavigationTrips {
         if (trip.passing != null) {
             if (train != null && train.navigation.destination == trip.passing.retreat.destination) {
                 SignalControl.cancelNavigation(train);
-                MotionResolver.park(train);
+                MotionResolver.park(train, ConstraintSource.PASSING);
             }
             trip.passing = null;
         }
         if (train == null || trip.pickup == null && !trip.phase.equals("pickup") && !trip.remoteCall) return;
         if (train.navigation.destination == trip.plan.destination) {
             SignalControl.cancelNavigation(train);
-            MotionResolver.park(train);
+            MotionResolver.park(train, ConstraintSource.NAVIGATION);
         }
         train.runtime.paused = trip.wasPaused;
         Create.RAILWAYS.markTracksDirty();
@@ -841,7 +842,7 @@ public final class NavigationTrips {
         if (train != null
             && trip.phase.equals("travel") && train.navigation.destination == trip.plan.destination) {
             SignalControl.cancelNavigation(train);
-            MotionResolver.park(train);
+            MotionResolver.park(train, ConstraintSource.NAVIGATION);
         }
         release(train, trip);
         cancelCall(player.getServer(), player.getUUID(), trip);

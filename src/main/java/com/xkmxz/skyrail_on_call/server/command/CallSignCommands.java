@@ -85,6 +85,7 @@ public final class CallSignCommands {
                 .then(GenerationCommands.generation()))
             .then(Commands.literal("query")
                 .requires(source -> source.hasPermission(2))
+                .then(MotionCommand.query())
                 .then(Commands.literal("performance")
                     .executes(context -> performance(context.getSource()))
                     .then(Commands.literal("gui")
@@ -163,6 +164,7 @@ public final class CallSignCommands {
             sendHelp(source, "query_performance", "/skyrail query performance");
             if (source.getEntity() instanceof ServerPlayer)
                 sendHelp(source, "monitor", "/skyrail query performance gui");
+            sendHelp(source, "query_motion", "/skyrail query motion <uuid>");
             sendHelp(source, "query_train", "/skyrail query train [radius]", DEFAULT_QUERY_RADIUS, MAX_QUERY_RADIUS);
             sendHelp(source, "query_sign", "/skyrail query sign [radius]", DEFAULT_QUERY_RADIUS, MAX_QUERY_RADIUS);
         }

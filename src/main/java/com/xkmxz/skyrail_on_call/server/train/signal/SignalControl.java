@@ -20,6 +20,7 @@ import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.component.SignalComponents;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
 import com.xkmxz.skyrail_on_call.server.train.journey.StationStops;
+import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
 import com.xkmxz.skyrail_on_call.server.train.navigation.RemoteTrackDestination;
@@ -218,7 +219,7 @@ public final class SignalControl {
         }
         if (!scan.invalidated && !scan.validReservations()) scan.invalidate();
         if (scan.invalidated) {
-            MotionResolver.hold(train, CallJourney.StopReason.SIGNAL);
+            MotionResolver.hold(train, CallJourney.StopReason.SIGNAL, ConstraintSource.SIGNAL);
         }
     }
 
@@ -233,7 +234,7 @@ public final class SignalControl {
         if (scan.canMove(point, distance, forward)) return distance;
         if (forward) {
             scan.invalidate();
-            MotionResolver.stop(train, CallJourney.StopReason.SIGNAL);
+            MotionResolver.stop(train, CallJourney.StopReason.SIGNAL, ConstraintSource.SIGNAL);
         }
         return 0;
     }

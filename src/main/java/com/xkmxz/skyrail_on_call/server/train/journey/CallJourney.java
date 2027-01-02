@@ -15,6 +15,7 @@ import com.xkmxz.skyrail_on_call.server.callsign.CallStopNames;
 import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TrainPlacement;
+import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionSource;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
@@ -113,7 +114,7 @@ public final class CallJourney {
                     } else if (remaining <= EPSILON && (remaining <= 0 || stop == null || stop.platform() == null
                         || StationStops.headAligned(train, stop.platform()))) {
                         SignalControl.release(train);
-                        MotionResolver.park(train);
+                        MotionResolver.park(train, ConstraintSource.STATION);
                         if (stop != null && stop.platform() != null && !StationStops.arrive(train, stop.platform())) {
                             failApproach(server, train, journey, now);
                             break;
@@ -155,7 +156,7 @@ public final class CallJourney {
                         change(train, journey, Phase.MANUAL, now);
                     }
                 } else {
-                    MotionResolver.park(train);
+                    MotionResolver.park(train, ConstraintSource.JOURNEY);
                 }
             }
             case MANUAL -> mayExpire = !occupied && !controlling && train.speed == 0;
@@ -180,7 +181,7 @@ public final class CallJourney {
 
     public static void abortApproach(MinecraftServer server, Train train, JourneyState journey, long now) {
         SignalControl.release(train);
-        MotionResolver.park(train);
+        MotionResolver.park(train, ConstraintSource.JOURNEY);
         // 旧存档和早期复用车辆可能缺少站台 ID。
         var platform = journey.platform();
         if (platform == null) {
@@ -322,7 +323,7 @@ public final class CallJourney {
     public static StopReason driveFromCab(Train train, ServerLevel level, int direction, double speedLimit) {
         if (MotionResolver.rejects(train, MotionSource.CRUISE)) return StopReason.NONE;
         if (train.graph == null || train.derailed || front(train, direction).edge == null) {
-            MotionResolver.park(train);
+            MotionResolver.park(train, ConstraintSource.TRACK);
             return StopReason.NO_TRACK;
         }
         if (train.speed * direction < 0) {
@@ -344,7 +345,7 @@ public final class CallJourney {
         if (MotionResolver.rejects(train, source)) return StopReason.NONE;
         if (stops != null && front(train, direction).edge != null
             && stops.waiting(train, level, direction, front(train, direction).getPosition(train.graph))) {
-            MotionResolver.park(train);
+            MotionResolver.park(train, ConstraintSource.STATION);
             return StopReason.NONE;
         }
         if (stops != null && stops.consumeDockFailure(train, level)) return StopReason.DOCK_FAILED;
@@ -357,18 +358,38 @@ public final class CallJourney {
         TrackAhead ahead = scanTrack(train, level, direction, lookAhead, remaining, obstacles, signals,
             stops != null && !StationStops.skips(train) ? stops : null);
         double available = Math.min(remaining, ahead.clearDistance());
+        double station = Double.POSITIVE_INFINITY;
         if (stops != null) {
-            available = Math.min(available, stops.limit(train, level, ahead.stop(), available));
+            station = stops.limit(train, level, ahead.stop(), available);
+            available = Math.min(available, station);
             if (stops.consumeDockFailure(train, level)) return StopReason.DOCK_FAILED;
         }
-        double target = Math.min(speedLimit, Math.min(available, brakingLimit(acceleration, available, 0)));
+        double braking = Math.min(available, brakingLimit(acceleration, available, 0));
+        double curve = Double.POSITIVE_INFINITY;
         if (ahead.distanceToCurve() < Double.POSITIVE_INFINITY) {
             double turnSpeed = Math.min(speedLimit, train.maxTurnSpeed());
-            target = Math.min(target, brakingLimit(acceleration, ahead.distanceToCurve(), turnSpeed));
+            curve = brakingLimit(acceleration, ahead.distanceToCurve(), turnSpeed);
         }
+        double target = Math.min(speedLimit, Math.min(braking, curve));
         double traffic = RailTraffic.speedLimit(train, direction, Math.min(nextSpeed, target), remaining, obstacles, signals);
-        MotionResolver.limit(train, direction, target, ahead.reason());
-        MotionResolver.limit(train, direction, traffic, StopReason.TRAIN);
+        // 保留原有停车原因判定，分别记录参与取最小值的上限。
+        var speedSource = source == MotionSource.CRUISE ? ConstraintSource.CRUISE : ConstraintSource.JOURNEY;
+        MotionResolver.limit(train, direction, speedLimit, ahead.reason(), speedSource);
+        if (available == station && Double.isFinite(station))
+            MotionResolver.limit(train, direction, braking, ahead.reason(), ConstraintSource.STATION);
+        if (available == remaining && Double.isFinite(remaining))
+            MotionResolver.limit(train, direction, braking, ahead.reason(), ConstraintSource.JOURNEY);
+        if (available == ahead.clearDistance()) {
+            var obstacle = switch (ahead.reason()) {
+                case SIGNAL -> ConstraintSource.SIGNAL;
+                case TRAIN -> ConstraintSource.SAFETY;
+                default -> ConstraintSource.TRACK;
+            };
+            MotionResolver.limit(train, direction, braking, ahead.reason(), obstacle);
+        }
+        if (Double.isFinite(curve))
+            MotionResolver.limit(train, direction, curve, ahead.reason(), ConstraintSource.TRACK);
+        MotionResolver.limit(train, direction, traffic, StopReason.TRAIN, ConstraintSource.TRAFFIC);
         MotionResolver.drive(train, source, direction * nextSpeed);
         double speed = Math.abs(train.speed);
         signals.finish(speed == 0 && ahead.reason() == StopReason.SIGNAL && ahead.clearDistance() == 0

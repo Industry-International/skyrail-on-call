@@ -11,6 +11,7 @@ import com.xkmxz.skyrail_on_call.server.callsign.StationBindings;
 import com.xkmxz.skyrail_on_call.server.train.component.DrivingComponents;
 import com.xkmxz.skyrail_on_call.server.train.driving.DriverCruise;
 import com.xkmxz.skyrail_on_call.server.train.lifecycle.TemporaryTrains;
+import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainActivity;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainIdentity;
@@ -286,7 +287,7 @@ public final class StationStops {
         if (stop.platform() != null) {
             // 站点紧邻轨道边界时，先走完进入目标边所需的最后一小段。
             if (stop.distance() > 0 && !headAligned(train, stop.platform())) return stop.distance();
-            MotionResolver.park(train);
+            MotionResolver.park(train, ConstraintSource.STATION);
             if (!arrive(train, stop.platform())) {
                 dockFailures++;
                 return 0;
@@ -309,7 +310,7 @@ public final class StationStops {
         }
         cancelStop();
         SignalControl.release(train);
-        MotionResolver.park(train);
+        MotionResolver.park(train, ConstraintSource.STATION);
         return true;
     }
 

@@ -4,6 +4,7 @@ import com.simibubi.create.Create;
 import com.simibubi.create.content.trains.entity.Train;
 import com.simibubi.create.content.trains.graph.TrackEdge;
 import com.xkmxz.skyrail_on_call.server.train.journey.CallJourney;
+import com.xkmxz.skyrail_on_call.server.train.motion.ConstraintSource;
 import com.xkmxz.skyrail_on_call.server.train.motion.MotionResolver;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips.Plan;
 import com.xkmxz.skyrail_on_call.server.train.navigation.NavigationTrips;
@@ -58,7 +59,7 @@ public final class PassingMove {
         if (retreat.destination().startAutomatic(train, retreat.path()) < 0) return false;
         trip.plan().destination().cancelReservation(train);
         trip.beginPassing(new PassingMove(peer, other.plan().destination(), retreat));
-        MotionResolver.stop(train);
+        MotionResolver.stop(train, ConstraintSource.PASSING);
         RailTraffic.register(train, retreat);
         Create.RAILWAYS.markTracksDirty();
         return true;
@@ -123,7 +124,7 @@ public final class PassingMove {
     }
 
     public void park(Train train) {
-        MotionResolver.park(train);
+        MotionResolver.park(train, ConstraintSource.PASSING);
         parked = true;
     }
 

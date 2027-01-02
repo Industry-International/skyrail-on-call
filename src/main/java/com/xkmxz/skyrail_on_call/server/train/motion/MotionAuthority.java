@@ -7,12 +7,31 @@ import com.xkmxz.skyrail_on_call.server.train.component.NavigationComponents;
 public final class MotionAuthority {
     private MotionSource owner = MotionSource.IDLE;
 
+    private MotionSource rejected;
+    private MotionSource blocker;
+
+    void reject(MotionSource request, MotionSource by) {
+        rejected = request;
+        blocker = by;
+    }
+
+    public MotionSource rejected() {
+        return rejected;
+    }
+
+    public MotionSource blocker() {
+        return blocker;
+    }
+
     public MotionSource owner() {
         return owner;
     }
 
     boolean claim(MotionSource source) {
-        if (!owner.accepts(source)) return false;
+        if (!owner.accepts(source)) {
+            reject(source, owner);
+            return false;
+        }
         owner = source;
         return true;
     }
