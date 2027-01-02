@@ -50,6 +50,7 @@ public final class TrainRuntime {
     private final NetworkTraffic traffic = new NetworkTraffic();
     private final TrainTimings timings = new TrainTimings();
     private final TrainIndex index = new TrainIndex();
+    private final TrainSyncQueue syncQueue;
     private final TrainChanges changes;
     private final TrainTickContext context = new TrainTickContext();
 
@@ -63,7 +64,8 @@ public final class TrainRuntime {
             events.onLogout(player -> physicsLogout.accept(player, components.physics));
             events.onShutdown(() -> physicsShutdown.accept(components.physics));
         }
-        changes = new TrainChanges(index, components, new TrainSyncQueue(server, events, this::broadcast));
+        syncQueue = new TrainSyncQueue(server, events, this::broadcast);
+        changes = new TrainChanges(index, components, syncQueue);
         events.seal();
     }
 
@@ -102,6 +104,10 @@ public final class TrainRuntime {
 
     public static void leaveMovement(TrainPhase previous) {
         current.phase = previous;
+    }
+
+    public static TrainSyncQueue syncQueue() {
+        return current.syncQueue;
     }
 
     public static NetworkTraffic traffic() {

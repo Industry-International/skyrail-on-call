@@ -29,6 +29,21 @@ public final class NavigationStations extends SavedData {
     private final Map<GlobalPos, Station> stations = new HashMap<>();
     private final Map<GlobalPos, Long> deleteCooldowns = new HashMap<>();
 
+    private long revision;
+
+    public long revision() {
+        return revision;
+    }
+
+    void invalidateRows() {
+        revision++;
+    }
+
+    private void stationsChanged() {
+        invalidateRows();
+        setDirty();
+    }
+
     public long deleteReadyAt(GlobalPos sign) {
         return deleteCooldowns.getOrDefault(sign, 0L);
     }
@@ -73,7 +88,7 @@ public final class NavigationStations extends SavedData {
         if (old == null) return;
         if (track == null) data.stations.remove(key);
         else data.stations.put(key, new Station(key, track, old.owner()));
-        data.setDirty();
+        data.stationsChanged();
     }
 
     public boolean canManage(ServerPlayer player, CallSignEntity sign) {
@@ -92,7 +107,7 @@ public final class NavigationStations extends SavedData {
         var station = new Station(key, sign.track(), old == null
             ? nameOwner == null ? player.getUUID() : nameOwner
             : old.owner());
-        if (!station.equals(stations.put(key, station))) setDirty();
+        if (!station.equals(stations.put(key, station))) stationsChanged();
         if (discoveries.computeIfAbsent(player.getUUID(), id -> new HashSet<>()).add(key)) setDirty();
         station.name(player);
         return station;
@@ -108,7 +123,7 @@ public final class NavigationStations extends SavedData {
             if (!station.track().equals(sign.track())) {
                 station = new Station(key, sign.track(), station.owner());
                 stations.put(key, station);
-                setDirty();
+                stationsChanged();
             }
         }
         return station;

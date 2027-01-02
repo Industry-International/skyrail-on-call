@@ -23,7 +23,6 @@ import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import com.xkmxz.skyrail_on_call.server.train.runtime.TrainStatus;
 import com.xkmxz.skyrail_on_call.train.template.TrainTemplates;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -34,6 +33,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.LongArrayTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -87,6 +87,12 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private boolean awaitingSnapshot;
     private record StationRow(NavigationStations.Station station, String name, boolean available, CompoundTag tag) {}
     private final List<StationRow> stationRows = new ArrayList<>();
+    private static final int STATION_VERIFY_TICKS = 40;
+    private long stationRevision = -1;
+    private long stationCheckedAt;
+    private int discoveredCount;
+    private ResourceKey<Level> stationDimension;
+    private BlockPos sourceTrack;
     private ListTag stationList = new ListTag();
     private long lastUpdate = Long.MIN_VALUE;
 
@@ -438,8 +444,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
     }
 
     private List<Train> candidates(ServerPlayer player) {
-        return sourceTrains(player).stream().filter(train -> eligible(player, train))
-            .sorted(Comparator.comparing((Train train) -> train.name.getString()).thenComparing(train -> train.id))
+        return TrainRuntime.syncQueue().byName(sourceTrains(player)).stream()
+            .filter(train -> eligible(player, train))
             .toList();
     }
 
@@ -711,6 +717,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
 
     @SuppressWarnings("resource")
     private void sync(ServerPlayer player) {
+        long started = System.nanoTime();
         discardReplacedTrain();
         var next = new CompoundTag();
         var data = NavigationStations.get(player);
@@ -818,37 +825,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
                 if (source == null) next.putLong("Center", BlockPos.containing(pos).asLong());
             }
         }
-        int count = 0;
-        boolean changed = false;
-        for (var pos : data.discovered(player)) {
-            if (count >= 2048) break;
-            var station = data.get(player, pos);
-            if (station == null) continue;
-            var level = player.server.getLevel(pos.dimension());
-            var assigned = level == null ? null : CallStopNames.assignedName(level, station.nameKey(level));
-            String name = assigned == null ? null : assigned.json();
-            boolean available = (mode != Mode.SIGN || source != null && !source.track().equals(station.track()))
-                && dimension.equals(pos.dimension())
-                && level != null && (StationBindings.get(level).at(pos.pos()) != null
-                    || !hasLoadedChunk(level, station.track()) || TemporaryTrains.isCallStop(level, station.track()));
-            var old = count < stationRows.size() ? stationRows.get(count) : null;
-            if (old == null || !old.station.equals(station) || !Objects.equals(old.name, name) || old.available != available) {
-                var tag = NavigationStations.position(pos);
-                tag.putLong("Track", station.track().asLong());
-                tag.putString("Name", encode(station.name(player), player));
-                tag.putBoolean("Available", available);
-                var row = new StationRow(station, name, available, tag);
-                if (old == null) stationRows.add(row);
-                else stationRows.set(count, row);
-                changed = true;
-            }
-            count++;
-        }
-        if (changed || count != stationRows.size()) {
-            stationRows.subList(count, stationRows.size()).clear();
-            stationList = new ListTag();
-            for (var row : stationRows) stationList.add(row.tag);
-        }
+        refreshStations(player, data, source, dimension);
         next.put("Stations", stationList);
         if (registry() && remoteJourney == null) {
             syncTrainList(player, next, stationList);
@@ -910,13 +887,72 @@ public final class NavigationMenu extends AbstractContainerMenu {
             next.putBoolean("Ready", !showTrip && (!registry() || next.getBoolean("CanChooseStations")));
             next.putLong("Parking", BlockPos.containing(plan.end()).asLong());
             next.putDouble("Distance", Math.abs(plan.path().distance));
-            next.putLongArray("RouteCurves", !showTrip && callPlan != null ? callPlan.previewGeometry() : plan.geometry());
+            var geometry = !showTrip && callPlan != null ? callPlan.previewGeometry() : plan.geometry();
+            if (snapshot.get("RouteCurves") instanceof LongArrayTag previous
+                && previous.getAsLongArray() == geometry) {
+                next.put("RouteCurves", previous);
+            } else {
+                next.putLongArray("RouteCurves", geometry);
+            }
         }
         observedTrain = trainId == null ? null : Create.RAILWAYS.trains.get(trainId);
-        if (snapshotRevision < 0 || !next.equals(snapshot)) {
+        boolean send = snapshotRevision < 0 || !next.equals(snapshot);
+        TrainRuntime.syncQueue().snapshotBuilt(System.nanoTime() - started, !send);
+        if (send) {
             snapshotRevision = NavigationPayload.send(player, containerId, snapshotRevision, snapshot, next);
             snapshot = next;
         }
+    }
+
+    private void refreshStations(ServerPlayer player, NavigationStations data, NavigationStations.Station source,
+                                  ResourceKey<Level> dimension) {
+        long now = player.server.overworld().getGameTime();
+        var track = source == null ? null : source.track();
+        // 个人发现集合只追加，站点移除、改名和轨道变化由共享版本覆盖。
+        var discovered = data.discovered(player);
+        if (snapshotRevision >= 0 && stationRevision == data.revision() && discoveredCount == discovered.size()
+            && dimension.equals(stationDimension)
+            && Objects.equals(track, sourceTrack) && now >= stationCheckedAt && now - stationCheckedAt < STATION_VERIFY_TICKS) {
+            TrainRuntime.syncQueue().stationReuse();
+            return;
+        }
+        int count = 0;
+        boolean changed = false;
+        for (var pos : discovered) {
+            if (count >= 2048) break;
+            var station = data.get(player, pos);
+            if (station == null) continue;
+            var level = player.server.getLevel(pos.dimension());
+            var assigned = level == null ? null : CallStopNames.assignedName(level, station.nameKey(level));
+            String name = assigned == null ? null : assigned.json();
+            boolean available = (mode != Mode.SIGN || source != null && !source.track().equals(station.track()))
+                && dimension.equals(pos.dimension())
+                && level != null && (StationBindings.get(level).at(pos.pos()) != null
+                    || !hasLoadedChunk(level, station.track()) || TemporaryTrains.isCallStop(level, station.track()));
+            var old = count < stationRows.size() ? stationRows.get(count) : null;
+            if (old == null || !old.station.equals(station) || !Objects.equals(old.name, name) || old.available != available) {
+                var tag = NavigationStations.position(pos);
+                tag.putLong("Track", station.track().asLong());
+                tag.putString("Name", encode(station.name(player), player));
+                tag.putBoolean("Available", available);
+                var row = new StationRow(station, name, available, tag);
+                if (old == null) stationRows.add(row);
+                else stationRows.set(count, row);
+                changed = true;
+            }
+            count++;
+        }
+        if (changed || count != stationRows.size()) {
+            stationRows.subList(count, stationRows.size()).clear();
+            stationList = new ListTag();
+            for (var row : stationRows) stationList.add(row.tag);
+        }
+        // 查询期间可能补齐站名或修正轨道，记录完成后的版本。
+        discoveredCount = discovered.size();
+        stationRevision = data.revision();
+        stationDimension = dimension;
+        sourceTrack = track;
+        stationCheckedAt = now;
     }
 
     private static String encode(Component text, ServerPlayer player) {

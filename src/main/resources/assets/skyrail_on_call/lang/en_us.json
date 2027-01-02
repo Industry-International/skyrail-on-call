@@ -641,6 +641,8 @@
   "skyrail_on_call.command.motion.source.edit": "Train editing",
   "skyrail_on_call.command.help.query_train": "Find temporary train coordinates with teleport links (1–%2$s blocks, default %1$s).",
   "skyrail_on_call.command.help.query_performance": "Show train indexes, route filtering and system timings.",
+  "skyrail_on_call.command.snapshots": "Navigation snapshots %1$s | Unchanged %2$s | Station hits %3$s | Sort hits %4$s | Total %5$s ms | Full fallbacks %6$s",
+  "skyrail_on_call.command.broadcasts": "Train broadcast requests %1$s | Sent %2$s | Merged %3$s",
   "skyrail_on_call.command.routes": "Route queries %1$s | Candidates %2$s / unfiltered %3$s",
   "skyrail_on_call.command.recent_timings": "Last %1$s ticks, avg/P95/P99 (µs) | Index %2$s, traffic %3$s, signals %4$s, safety %5$s, temporary %6$s, dispatch %7$s, navigation %8$s, driving %9$s, stations %10$s, physics %11$s, body checks (included in caller) %12$s",
   "skyrail_on_call.command.timings": "Over %1$s ticks, average/peak per tick (µs) | Index %2$s, traffic %3$s, signals %4$s, safety %5$s, temporary trains %6$s, dispatch %7$s, navigation %8$s, driving %9$s, stations %10$s",

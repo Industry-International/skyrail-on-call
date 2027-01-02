@@ -2,6 +2,7 @@ package com.xkmxz.skyrail_on_call.server.menu;
 
 import com.xkmxz.skyrail_on_call.Skyrail_on_call;
 import com.xkmxz.skyrail_on_call.server.train.runtime.NetworkTraffic.Channel;
+import com.xkmxz.skyrail_on_call.server.train.runtime.TrainRuntime;
 import java.util.Objects;
 import javax.annotation.Nonnull;
 import net.minecraft.nbt.CompoundTag;
@@ -129,6 +130,7 @@ public final class NavigationPayload {
                 return 0;
             }
         }
+        if (!previous.isEmpty()) TrainRuntime.syncQueue().fullFallback();
         PacketDistributor.sendToPlayer(player, new State(menu, next));
         return 0;
     }

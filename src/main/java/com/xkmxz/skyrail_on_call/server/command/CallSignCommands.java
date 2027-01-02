@@ -114,6 +114,12 @@ public final class CallSignCommands {
             timing(timings, Stage.INDEX), timing(timings, Stage.TRAFFIC), timing(timings, Stage.SIGNAL),
             timing(timings, Stage.SAFETY), timing(timings, Stage.LIFECYCLE), timing(timings, Stage.DISPATCH),
             timing(timings, Stage.NAVIGATION), timing(timings, Stage.DRIVING), timing(timings, Stage.STATION)), false);
+        var sync = TrainRuntime.syncQueue().statistics();
+        source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.snapshots",
+            sync.builds(), sync.unchanged(), sync.stationHits(), sync.sortHits(),
+            String.format(Locale.ROOT, "%.2f", sync.buildNanos() / 1_000_000.0), sync.fallbacks()), false);
+        source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.broadcasts",
+            sync.requests(), sync.broadcasts(), sync.merged()), false);
         var recent = timings.recent(Stage.INDEX);
         source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.recent_timings",
             recent.count(), window(recent), window(timings.recent(Stage.TRAFFIC)), window(timings.recent(Stage.SIGNAL)),

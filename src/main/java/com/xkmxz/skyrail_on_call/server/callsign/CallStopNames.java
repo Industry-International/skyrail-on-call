@@ -37,7 +37,7 @@ public final class CallStopNames extends SavedData {
             return saved;
         }
         StationName name = preferred == null ? randomName() : preferred;
-        if (name != null) data.put(track, name);
+        if (name != null) data.put(level, track, name);
         return name;
     }
 
@@ -48,19 +48,23 @@ public final class CallStopNames extends SavedData {
     }
 
     public static void rename(ServerLevel level, BlockPos track, String name) {
-        get(level).put(track, StationName.legacy(name));
+        get(level).put(level, track, StationName.legacy(name));
     }
 
     static void removeLocalName(ServerLevel level, BlockPos sign) {
         var data = get(level);
-        if (data.names.remove(sign) != null) data.setDirty();
+        if (data.names.remove(sign) != null) {
+            data.setDirty();
+            NavigationStations.get(level).invalidateRows();
+        }
     }
 
     private static CallStopNames get(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(FACTORY, "skyrail_on_call_station_names");
     }
 
-    private void put(BlockPos track, StationName name) {
+    private void put(ServerLevel level, BlockPos track, StationName name) {
+        NavigationStations.get(level).invalidateRows();
         names.put(track.immutable(), name);
         setDirty();
     }

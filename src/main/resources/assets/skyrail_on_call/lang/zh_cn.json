@@ -641,6 +641,8 @@
   "skyrail_on_call.command.motion.source.edit": "列车编辑",
   "skyrail_on_call.command.help.query_train": "查询临时列车坐标并提供传送链接（半径 1 至 %2$s 格，默认 %1$s 格）。",
   "skyrail_on_call.command.help.query_performance": "查看列车索引、路线筛选和系统耗时统计。",
+  "skyrail_on_call.command.snapshots": "导航快照构建 %1$s 次｜相同 %2$s｜站点复用 %3$s｜排序复用 %4$s｜累计 %5$s ms｜全量回退 %6$s",
+  "skyrail_on_call.command.broadcasts": "列车广播请求 %1$s 次｜发出 %2$s｜合并 %3$s",
   "skyrail_on_call.command.routes": "路线查询 %1$s 次｜候选路线 %2$s / 筛选前 %3$s",
   "skyrail_on_call.command.recent_timings": "最近 %1$s 刻，平均/P95/P99（微秒）｜索引 %2$s，交通 %3$s，信号 %4$s，防撞 %5$s，临时车 %6$s，派车 %7$s，导航 %8$s，驾驶 %9$s，停站 %10$s，物理驾驶 %11$s，车体复核（含在调用方内）%12$s",
   "skyrail_on_call.command.timings": "已统计 %1$s 刻，每刻平均/峰值（微秒）｜索引 %2$s，交通 %3$s，信号 %4$s，防撞 %5$s，临时车 %6$s，派车 %7$s，导航 %8$s，驾驶 %9$s，停站 %10$s",
