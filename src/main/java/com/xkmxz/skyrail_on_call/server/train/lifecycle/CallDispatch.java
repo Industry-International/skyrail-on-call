@@ -194,7 +194,7 @@ final class CallDispatch {
             side = fallback.arrivalSide();
         }
         if (series == null) return "invalid_template";
-        var candidates = candidates(call.level, anchor);
+        var candidates = candidates(call, anchor);
         int requiredSide = side;
         if (side != 0) candidates.removeIf(candidate -> candidate.arrivalSide() != requiredSide);
         if (candidates.isEmpty()) {
@@ -246,34 +246,59 @@ final class CallDispatch {
         return false;
     }
 
-    private static List<Candidate> candidates(ServerLevel level, TrainPlacement.TrackAnchor anchor) {
+    private static List<Candidate> candidates(Call call, TrainPlacement.TrackAnchor anchor) {
         List<Candidate> candidates = new ArrayList<>();
         for (int side : new int[] {1, -1}) {
-            if (!anchor.allows(side)) continue;
+            var origin = anchor.point().getPosition(anchor.graph());
+            String detail = call.description() + " graph=" + anchor.graph().id + " side=" + side + " origin=" + origin;
+            if (!anchor.allows(side)) {
+                TrainRuntime.debug().record("轨道探测", detail + " distance=0 candidates=0 stop=" + origin
+                    + " reason=PLATFORM_DIRECTION");
+                continue;
+            }
+            int before = candidates.size();
+            int missingReverse = 0;
+            double distance = 0;
+            Vec3 last = origin;
+            String reason = "MAX_DISTANCE";
             TravellingPoint scout = TrainPlacement.copy(anchor.point());
             Set<ChunkPos> route = new LinkedHashSet<>();
             Set<ChunkPos> approach = Set.of();
             for (int step = 0; step <= CallJourney.MAX_APPROACH_DISTANCE * 2; step++) {
                 Vec3 position = scout.getPosition(anchor.graph());
-                if (!level.getWorldBorder().isWithinBounds(BlockPos.containing(position))) {
+                if (!call.level.getWorldBorder().isWithinBounds(BlockPos.containing(position))) {
+                    reason = "BORDER";
                     break;
                 }
                 addChunks(route, position, position, 3);
                 if (route.size() > Performance.CHUNKS.get()) {
+                    reason = "CHUNK_BUDGET";
                     break;
                 }
+                distance = step * 0.5;
+                last = position;
                 if (step >= MIN_APPROACH * 2 && step % 2 == 0) {
                     var start = side > 0 ? TrainPlacement.copy(scout) : TrainPlacement.reverse(anchor.graph(), scout);
                     if (start != null) {
                         // 沿途区块只增不减，相邻候选可以共用不可变快照。
                         if (approach.size() != route.size()) approach = Set.copyOf(route);
                         candidates.add(new Candidate(start, side, step / 2, approach));
+                    } else {
+                        missingReverse++;
                     }
                 }
-                if (!CallJourney.followTrack(anchor.graph(), scout, -side * 0.5)) {
+                if (distance >= CallJourney.MAX_APPROACH_DISTANCE) break;
+                var stop = CallJourney.advance(anchor.graph(), scout, -side * 0.5, null, null, false);
+                if (stop != CallJourney.StopReason.NONE) {
+                    reason = stop.name();
                     break;
                 }
             }
+            int count = candidates.size() - before;
+            TrainRuntime.debug().record("轨道探测", detail + " distance=" + distance + " last=" + last
+                + " stop=" + scout.getPosition(anchor.graph()) + " reason=" + reason + " chunks=" + route.size()
+                + " missingReverse=" + missingReverse + " candidates=" + count + " minRequired=" + MIN_APPROACH
+                + (count == 0 ? "" : " range=" + candidates.get(before).distance() + ".." + candidates.getLast().distance()));
         }
         return candidates;
     }
@@ -413,6 +438,23 @@ final class CallDispatch {
         private final Map<String, Integer> checks = new java.util.LinkedHashMap<>();
         private String lastResult = "pending";
         private String firstSignal;
+        private final Map<String, Integer> failures = new java.util.LinkedHashMap<>();
+        private int omitted;
+
+        private TrainPlacement resolve(Candidate candidate, String phase) {
+            return TrainPlacement.resolve(level, graph, candidate.start(), formation, layout, failure -> {
+                String key = phase + "/" + candidate.arrivalSide() + "/" + failure.part() + "/" + failure.reason();
+                int count = failures.merge(key, 1, Integer::sum);
+                if (count > 6 || failures.size() > 48) {
+                    omitted++;
+                    return;
+                }
+                TrainRuntime.debug().record("布车失败", call.description() + " graph=" + graph.id + " series=" + series.id()
+                    + " phase=" + phase + " side=" + candidate.arrivalSide() + " distance=" + candidate.distance()
+                    + " start=" + candidate.start().getPosition(graph) + " " + failure.part()
+                    + " reason=" + failure.reason() + " " + failure.detail());
+            });
+        }
 
         private void checked(String reason) {
             checks.merge(reason, 1, Integer::sum);
@@ -422,6 +464,7 @@ final class CallDispatch {
             return call.description() + " graph=" + graph.id + " series=" + series.id() + " cars=" + formation.size()
                 + " trackOffsets=" + layout.min() + ".." + layout.max() + " candidates=" + initialCandidates
                 + " remaining=" + candidates.size() + " checks=" + checks + " slowLoads=" + slowLoads.size()
+                + " failures=" + failures + " omitted=" + omitted
                 + " traffic=" + traffic + " signalBlocked=" + signalBlocked + " firstSignal=" + firstSignal
                 + " invalidSignal=" + invalidSignal + " preparing=" + preparing + " retry=" + retry
                 + " result=" + lastResult + " elapsedMs=" + (System.nanoTime() - started) / 1_000_000;
@@ -481,7 +524,7 @@ final class CallDispatch {
                 waitingFor = null;
                 if (remainingChecks <= 0 && now < loadDeadline) return false;
                 remainingChecks--;
-                var placement = TrainPlacement.resolve(level, graph, candidate.start(), formation, layout);
+                var placement = resolve(candidate, "CHECK");
                 if (placement == null) {
                     checked("布车失败");
                     alternatives = null;
@@ -538,7 +581,7 @@ final class CallDispatch {
                     preparing = preparation.queue(level, player,
                         () -> pendingByStation.get(station) == this && active(player),
                         formation, () -> {
-                            var current = TrainPlacement.resolve(level, graph, candidate.start(), formation, layout);
+                            var current = resolve(candidate, "PREPARE");
                             return current != null && clearApproach(candidate, current) ? current : null;
                         },
                         station, () -> new JourneyState(stop, axis, 1, level.getServer().overworld().getGameTime(),
@@ -629,7 +672,7 @@ final class CallDispatch {
                 if (!tickets.ready(candidate.approach())) continue;
 
                 remainingChecks--;
-                var placement = TrainPlacement.resolve(level, graph, candidate.start(), formation, layout);
+                var placement = resolve(candidate, "LOADED");
                 if (placement == null) continue;
 
                 var chunks = requiredChunks(candidate, placement);

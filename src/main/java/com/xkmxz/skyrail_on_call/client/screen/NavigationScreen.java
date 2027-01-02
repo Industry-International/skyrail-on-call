@@ -1,11 +1,11 @@
 package com.xkmxz.skyrail_on_call.client.screen;
 
 import com.xkmxz.skyrail_on_call.client.network.ClientNetwork;
+import com.xkmxz.skyrail_on_call.client.network.ClientSession;
 import static com.xkmxz.skyrail_on_call.client.screen.ClaimGui.*;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.simibubi.create.CreateClient;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationMenu;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationMenu.Action;
 import com.xkmxz.skyrail_on_call.server.menu.NavigationPayload;
@@ -37,12 +37,23 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         ResourceLocation.fromNamespaceAndPath("skyrail_on_call", "textures/gui/navigation_background.png");
     private static final int GOLD = 0xFFF1C46D;
     private static final int MAP_INK = 0xFF303A30;
-    private List<TrackGeometry> tracks = List.of();
-    private List<List<Vec3>> sampledTracks = List.of();
+    private final ClientSession session;
+    private final NavigationTracks trackCache;
+    private final long opened = System.nanoTime();
+    private int frames;
+    private boolean confirmedFrame;
+    private boolean checkedTracks;
+    private boolean checkedSamples;
+
+    private void trace(String module, String event) {
+        if (session != null && menu.mode == NavigationMenu.Mode.SIGN) {
+            session.debug.record(module, menu.traceId() + " elapsedUs=" + (System.nanoTime() - opened) / 1000 + " " + event);
+        }
+    }
+
     private List<List<Vec3>> sampledRoute = List.of();
     private long[] routeCurves = new long[0];
     private RouteEnds routeEnds;
-    private double trackTolerance;
     private double routeTolerance;
 
     private final EditBox[] axes = new EditBox[3];
@@ -248,6 +259,13 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
 
     NavigationScreen(NavigationMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
+        session = ClientSession.current();
+        trackCache = session == null ? new NavigationTracks() : session.tracks;
+        if (menu.mode == NavigationMenu.Mode.SIGN) {
+            menu.restoreSign(session);
+            menu.tracePackets(event -> trace("network", event));
+            trace("gui", "OPEN cache=" + (menu.snapshot().contains("Stations") ? "HIT" : "MISS"));
+        }
         if (menu.opensJourney()) view = View.JOURNEY;
     }
 
@@ -356,6 +374,12 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         button(mapRight - 51, 352, 34, 30, "+", WELL, () -> zoom(1.35, mapX() + mapWidth() / 2d, mapY() + MAP_HEIGHT / 2d));
         button(mapRight - 51, 383, 34, 30, "−", WELL, () -> zoom(1 / 1.35, mapX() + mapWidth() / 2d, mapY() + MAP_HEIGHT / 2d));
         stations(menu.snapshot());
+        if (menu.mode == NavigationMenu.Mode.SIGN && previous == null && menu.snapshot().contains("Center")) {
+            previous = menu.snapshot();
+            fit(previous);
+            updateMap(previous);
+            mapTicks = 1;
+        }
         updateControls();
     }
 
@@ -787,14 +811,18 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             } else localFeedback = caption("map_rejected");
         }
         if (previous != state) {
-            if (previous == null || previous.get("Stations") != state.get("Stations")
-                || !previous.getString("Dimension").equals(state.getString("Dimension"))) stations(state);
+            boolean stationsChanged = previous == null || previous.get("Stations") != state.get("Stations")
+                || !previous.getString("Dimension").equals(state.getString("Dimension"));
+            if (stationsChanged) stations(state);
+            if (previous == null || !previous.getString("Dimension").equals(state.getString("Dimension"))) mapTicks = 0;
             if (registry() && state.getInt("TrainSource") == 2 && state.getBoolean("Ready")
                 && (previous == null || !previous.getBoolean("Ready")
                 || previous.getInt("PreviewVersion") != state.getInt("PreviewVersion"))) {
                 viaStation = findViaStation(state);
             }
             if (!fitted && state.contains("Center")
+                || menu.mode == NavigationMenu.Mode.SIGN && previous != null
+                    && (stationsChanged || previous.getLong("Center") != state.getLong("Center"))
                 || !mapDetail() && previous != null && !Arrays.equals(previous.getLongArray("RouteCurves"), state.getLongArray("RouteCurves"))) {
                 if (menu.opensJourney()) fitDetail();
                 else fit(state);
@@ -809,19 +837,11 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     private void updateMap(CompoundTag state) {
         var level = minecraft == null ? null : minecraft.level;
         if (level == null || !level.dimension().location().toString().equals(state.getString("Dimension"))) return;
-        var curves = new ArrayList<TrackGeometry>();
-        for (var graph : CreateClient.RAILWAYS.trackNetworks.values()) {
-            for (var location : graph.getNodes()) {
-                if (!level.dimension().equals(location.getDimension())) continue;
-                for (var edge : graph.getConnectionsFrom(graph.locateNode(location)).values()) {
-                    if (edge.isInterDimensional() || edge.node1.getNetId() >= edge.node2.getNetId()) continue;
-                    curves.add(TrackGeometry.of(graph, edge, 0, 1));
-                }
-            }
-        }
-        if (!tracks.equals(curves)) {
-            tracks = curves;
-            trackTolerance = 0;
+        long start = System.nanoTime();
+        boolean rebuilt = trackCache.update(level);
+        if (rebuilt || !checkedTracks) {
+            trace("map", "geometry=" + (rebuilt ? "REBUILD" : "HIT") + " us=" + (System.nanoTime() - start) / 1000);
+            checkedTracks = true;
         }
     }
 
@@ -1384,9 +1404,14 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         if (minecraft == null) return;
         // Subdivide by framebuffer pixels, including the game GUI scale.
         double tolerance = .15 / (scale * guiScale * minecraft.getWindow().getGuiScale());
-        if (localDimension && trackTolerance != tolerance) {
-            sampledTracks = sample(tracks, tolerance);
-            trackTolerance = tolerance;
+        if (localDimension) {
+            long start = System.nanoTime();
+            boolean sampled = trackCache.resample(tolerance);
+            if (sampled || !checkedSamples) {
+                trace("map", "samples=" + (sampled ? "REBUILD" : "HIT") + " curves=" + trackCache.paths.size()
+                    + " tolerance=" + tolerance + " us=" + (System.nanoTime() - start) / 1000);
+                checkedSamples = true;
+            }
         }
         var geometry = state.getLongArray("RouteCurves");
         var ends = routeEnds(state);
@@ -1399,7 +1424,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         g.flush();
         var type = RenderType.gui();
         var buffer = g.bufferSource().getBuffer(type);
-        if (localDimension) drawPaths(g, buffer, sampledTracks, 2.5, 0xFF848675);
+        if (localDimension) drawPaths(g, buffer, trackCache.paths, 2.5, 0xFF848675);
         drawPaths(g, buffer, sampledRoute, 5, 0xFF5E4B2F);
         drawPaths(g, buffer, sampledRoute, 2.5,
             view == View.JOURNEY && (state.getString("Phase").equals("travel") || state.getString("Phase").equals("arrived"))
@@ -1428,7 +1453,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
             state.contains("Target") ? routeTarget(state) : null);
     }
 
-    private static List<List<Vec3>> sampleRoute(long[] geometry, RouteEnds ends, double tolerance) {
+    static List<List<Vec3>> sampleRoute(long[] geometry, RouteEnds ends, double tolerance) {
         var paths = sample(TrackGeometry.decode(geometry), tolerance);
         if (ends.start() != null) trimToStation(paths, ends.start(), true);
         if (ends.end() != null) trimToStation(paths, ends.end(), false);
@@ -1465,7 +1490,7 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         points.set(0, marker);
     }
 
-    private static List<List<Vec3>> sample(List<TrackGeometry> curves, double tolerance) {
+    static List<List<Vec3>> sample(List<TrackGeometry> curves, double tolerance) {
         var paths = new ArrayList<List<Vec3>>(curves.size());
         for (var curve : curves) {
             var points = new ArrayList<Vec3>();
@@ -1648,11 +1673,14 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
     @Override
     public void removed() {
         if (enhancedSearch != null) enhancedSearch.remove();
+        trace("gui", "CLOSE frames=" + frames + " waiting=" + menu.synchronizing());
+        menu.tracePackets(null);
         super.removed();
     }
 
     @Override
     public void render(@Nonnull GuiGraphics g, int x, int y, float partial) {
+        long start = System.nanoTime();
         renderTransparentBackground(g);
         g.pose().pushPose();
         g.pose().translate(guiX, guiY, 0);
@@ -1667,5 +1695,11 @@ final class NavigationScreen extends AbstractContainerScreen<NavigationMenu> {
         }
         if (enhancedSearch != null) enhancedSearch.render(g, x, y, partial);
         g.pose().popPose();
+        frames++;
+        if (frames == 1 || !confirmedFrame && !menu.synchronizing()) {
+            confirmedFrame = !menu.synchronizing();
+            trace("gui", "FRAME index=" + frames + " confirmed=" + confirmedFrame
+                + " stations=" + menu.snapshot().getList("Stations", 10).size() + " renderUs=" + (System.nanoTime() - start) / 1000);
+        }
     }
 }

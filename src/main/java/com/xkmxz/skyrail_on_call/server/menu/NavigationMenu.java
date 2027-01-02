@@ -1,5 +1,6 @@
 package com.xkmxz.skyrail_on_call.server.menu;
 
+import com.xkmxz.skyrail_on_call.network.NetworkSession;
 import com.xkmxz.skyrail_on_call.server.network.SnapshotPolicy;
 import com.xkmxz.skyrail_on_call.server.network.NetworkDiagnostics.Metric;
 import com.xkmxz.skyrail_on_call.server.network.NetworkGateway;
@@ -106,14 +107,46 @@ public final class NavigationMenu extends AbstractContainerMenu {
     private BlockPos sourceTrack;
     private ListTag stationList = new ListTag();
     private long lastUpdate = Long.MIN_VALUE;
+    private NetworkSession signSession;
+    private long openingToken;
+    private long baseToken;
+    private boolean initialSync = true;
+    private java.util.function.Consumer<String> clientTrace;
+
+    public boolean synchronizing() {
+        return initialSync;
+    }
+
+    public String traceId() {
+        return "menu=" + containerId + " token=" + openingToken + " baseToken=" + baseToken;
+    }
+
+    public void tracePackets(java.util.function.Consumer<String> trace) {
+        clientTrace = trace;
+    }
 
     public static boolean open(ServerPlayer player, Mode mode, GlobalPos origin, Train train) {
-        return player.openMenu(new SimpleMenuProvider((id, inventory, who) ->
+        var session = mode == Mode.SIGN ? TrainRuntime.session(player) : null;
+        long base = session == null ? 0 : session.signToken(origin);
+        long token = session == null ? 0 : session.nextSignToken();
+        var opened = player.openMenu(new SimpleMenuProvider((id, inventory, who) ->
             new NavigationMenu(id, mode, origin, train == null ? null : train.id, player, false, null, "", 0),
             NavigationTrips.text("title")), buffer -> {
                 buffer.writeEnum(mode);
                 buffer.writeBoolean(false);
-            }).isPresent();
+                if (session != null) {
+                    buffer.writeLong(base);
+                    buffer.writeLong(token);
+                }
+            });
+        if (opened.isEmpty()) return false;
+        if (session != null && player.containerMenu instanceof NavigationMenu menu && menu.containerId == opened.getAsInt()) {
+            menu.baseToken = base;
+            menu.openingToken = token;
+            menu.restoreSign(session);
+            menu.broadcastChanges();
+        }
+        return true;
     }
 
     static boolean openRemoteJourney(ServerPlayer player, boolean admin, Trip trip, String search, int page) {
@@ -129,6 +162,28 @@ public final class NavigationMenu extends AbstractContainerMenu {
     public NavigationMenu(int id, @SuppressWarnings("unused") Inventory inventory,
                           RegistryFriendlyByteBuf buffer) {
         this(id, buffer.readEnum(Mode.class), null, null, null, buffer.readBoolean(), null, "", 0);
+        if (mode == Mode.SIGN && buffer.readableBytes() >= 16) {
+            baseToken = buffer.readLong();
+            openingToken = buffer.readLong();
+        }
+    }
+
+    public void restoreSign(NetworkSession session) {
+        if (openingToken == 0 || session == null || !initialSync) return;
+        signSession = session;
+        var base = session.signBase(baseToken);
+        if (base != null) {
+            snapshot = base;
+            snapshotRevision = 0;
+        }
+    }
+
+    private void rememberOpening() {
+        if (initialSync && signSession != null) {
+            var key = origin != null ? origin : NavigationStations.position(snapshot.getCompound("Origin"));
+            signSession.rememberSign(key, openingToken, snapshot);
+        }
+        initialSync = false;
     }
 
     private NavigationMenu(int id, Mode mode, GlobalPos origin, UUID trainId, ServerPlayer viewer,
@@ -152,7 +207,10 @@ public final class NavigationMenu extends AbstractContainerMenu {
     public CompoundTag snapshot() { return snapshot; }
 
     void receive(CompoundTag data) {
+        if (clientTrace != null) clientTrace.accept("FULL first=" + initialSync + " recovery=" + awaitingSnapshot
+            + " stations=" + data.getList("Stations", 10).size());
         snapshot = data;
+        rememberOpening();
         snapshotRevision = 0;
         awaitingSnapshot = false;
     }
@@ -162,14 +220,19 @@ public final class NavigationMenu extends AbstractContainerMenu {
         if (snapshotRevision >= 0 && packet.base() == snapshotRevision) {
             CompoundTag next = packet.delta().apply(snapshot);
             if (NavigationRoutes.expand(snapshot, next) && NavigationRows.expand(snapshot, next)) {
+                if (clientTrace != null) clientTrace.accept("PATCH first=" + initialSync + " base=" + packet.base()
+                    + " stationsChanged=" + (next.get("Stations") != snapshot.get("Stations")));
                 snapshot = next;
+                rememberOpening();
                 snapshotRevision++;
                 return null;
             }
             awaitingSnapshot = true;
+            if (clientTrace != null) clientTrace.accept("RESYNC reason=REFERENCE");
             return NavigationPayload.Failure.REFERENCE;
         }
         awaitingSnapshot = true;
+        if (clientTrace != null) clientTrace.accept("RESYNC base=" + packet.base() + " local=" + snapshotRevision);
         return snapshotRevision < 0 ? NavigationPayload.Failure.MISSING : NavigationPayload.Failure.VERSION;
     }
 
@@ -810,7 +873,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
     @Override
     public void broadcastChanges() {
         super.broadcastChanges();
-        if (viewer == null) return;
+        // initMenu 注册监听器时 containerMenu 仍是旧菜单，不能提前消耗首次刷新。
+        if (viewer == null || viewer.containerMenu != this) return;
         long now = viewer.server.overworld().getGameTime();
         boolean expired = snapshot.contains("Phase") && (inspectedTrip != null
             ? !inspectedTrip.retained() : displayedTrip != null && !displayedTrip.retained());
@@ -1003,6 +1067,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         }
         observedTrain = trainId == null ? null : Create.RAILWAYS.trains.get(trainId);
         var mode = SnapshotPolicy.navigation(snapshotRevision, snapshot, next);
+        if (initialSync && mode == SnapshotPolicy.Menu.SKIP) mode = SnapshotPolicy.Menu.PATCH;
         boolean skip = mode == SnapshotPolicy.Menu.SKIP;
         TrainRuntime.syncQueue().snapshotBuilt(System.nanoTime() - started, skip);
         var scheduler = TrainRuntime.navigationScheduler();
@@ -1013,7 +1078,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
         var reason = snapshotRevision == Integer.MAX_VALUE ? Metric.VERSION : fullReason;
         var update = NavigationPayload.prepare(containerId, snapshotRevision, snapshot, next, mode, reason);
         Train expected = observedTrain;
-        boolean firstSnapshot = snapshotRevision < 0;
+        boolean firstSnapshot = initialSync || snapshotRevision < 0;
         long submitted = firstSnapshot ? System.nanoTime() : 0;
         scheduler.submit(player, this, update.bytes(), recovering, () -> {
             if (expected != null && Create.RAILWAYS.trains.get(expected.id) != expected) {
@@ -1024,6 +1089,8 @@ public final class NavigationMenu extends AbstractContainerMenu {
             if (firstSnapshot) {
                 TrainRuntime.debug().record("菜单首包", "player=" + player.getUUID() + " menu=" + containerId
                     + " mode=" + this.mode + " origin=" + origin + " stations=" + next.getList("Stations", 10).size()
+                    + " reason=" + update.reason() + " baseToken=" + baseToken + " token=" + openingToken
+                    + " recovery=" + recovering
                     + " bytes=" + update.bytes() + " buildUs=" + (submitted - started) / 1000
                     + " queueAndSendUs=" + (System.nanoTime() - submitted) / 1000);
             }
@@ -1036,6 +1103,7 @@ public final class NavigationMenu extends AbstractContainerMenu {
             }
             snapshotRevision = update.revision();
             snapshot = next;
+            rememberOpening();
             fullReason = Metric.MISSING;
             recovering = false;
             return true;

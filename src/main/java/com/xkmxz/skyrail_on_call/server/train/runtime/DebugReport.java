@@ -22,22 +22,25 @@ import net.neoforged.fml.ModList;
 
 /** 在命令执行刻复制诊断信息。后台写入只接收文本。 */
 public final class DebugReport {
+    public static final java.util.List<String> MODULES = java.util.List.of("all", "environment", "config",
+        "dispatch", "stations", "signals", "trains", "navigation", "performance", "network", "memory", "gui");
     private final StringBuilder text = new StringBuilder();
 
-    public static String capture(MinecraftServer server) {
+    public static String capture(MinecraftServer server, String module) {
         var report = new DebugReport();
-        report.line("云轨应召 / Skyrail On Call   " + OffsetDateTime.now() + "   tick=" + server.getTickCount());
-        report.section("运行环境", () -> report.environment(server));
-        report.section("配置与模板", report::settings);
-        report.section("事件时间线 / 最近 2048 条，UTC", () -> TrainRuntime.debug().snapshot().forEach(report::line));
-        report.section("叫车队列与生成", () -> TrainRuntime.lifecycle().describeDispatch(report::line));
-        report.section("站点绑定与轨道图", () -> report.stations(server));
-        report.section("Create 信号区间", report::signals);
-        report.section("列车、车厢与运动裁决", report::trains);
-        report.section("导航与接客", report::navigation);
-        report.section("ECS 耗时 / 微秒", report::timings);
-        report.section("网络与菜单同步", report::network);
-        report.section("JVM 堆与模组条目 / 字节，时间为 Unix 毫秒",
+        report.line("云轨应召 / Skyrail On Call   " + OffsetDateTime.now() + " server module=" + module + "   tick=" + server.getTickCount());
+        if (module.equals("all") || module.equals("environment")) report.section("运行环境", () -> report.environment(server));
+        if (module.equals("all") || module.equals("config")) report.section("配置与模板", report::settings);
+        if (module.equals("all") || module.equals("gui") || module.equals("dispatch") || module.equals("network"))
+            report.section("事件时间线 / 最近 2048 条，UTC", () -> TrainRuntime.debug().snapshot(module).forEach(report::line));
+        if (module.equals("all") || module.equals("dispatch")) report.section("叫车队列与生成", () -> TrainRuntime.lifecycle().describeDispatch(report::line));
+        if (module.equals("all") || module.equals("stations")) report.section("站点绑定与轨道图", () -> report.stations(server));
+        if (module.equals("all") || module.equals("signals")) report.section("Create 信号区间", report::signals);
+        if (module.equals("all") || module.equals("trains")) report.section("列车、车厢与运动裁决", report::trains);
+        if (module.equals("all") || module.equals("navigation")) report.section("导航与接客", report::navigation);
+        if (module.equals("all") || module.equals("performance")) report.section("ECS 耗时 / 微秒", report::timings);
+        if (module.equals("all") || module.equals("network")) report.section("网络与菜单同步", report::network);
+        if (module.equals("all") || module.equals("memory")) report.section("JVM 堆与模组条目 / 字节，时间为 Unix 毫秒",
             () -> TrainRuntime.memory().after(0).forEach(sample -> report.line(sample.toString())));
         report.line("=== END ===");
         return report.text.toString();

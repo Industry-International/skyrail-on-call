@@ -47,9 +47,7 @@ public final class CallSignCommands {
         event.getDispatcher().register(Commands.literal("skyrail")
             .executes(CallSignCommands::help)
             .then(Commands.literal("help").executes(CallSignCommands::help))
-            .then(Commands.literal("debug")
-                .requires(source -> source.hasPermission(2))
-                .executes(context -> DebugCommand.export(context.getSource())))
+            .then(DebugCommand.tree())
             .then(ClaimCommands.personal())
             .then(ClaimCommands.admin())
             .then(TemplateCommands.template())
@@ -176,7 +174,8 @@ public final class CallSignCommands {
             .getRoot().getChild("skyrail");
         source.sendSuccess(() -> Component.translatable("skyrail_on_call.command.help.title"), false);
         sendHelp(source, "help", "/skyrail help");
-        if (skyrail.getChild("debug").canUse(source)) sendHelp(source, "debug", "/skyrail debug");
+        if (skyrail.getChild("debug").canUse(source)) sendHelp(source, "debug", "/skyrail debug server");
+        if (source.getEntity() instanceof ServerPlayer) sendHelp(source, "client_debug", "/skyrail debug client");
         if (skyrail.getChild("claims").canUse(source)) {
             sendHelp(source, "claims", "/skyrail claims [search]");
         }

@@ -15,6 +15,9 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 public final class ClientSession extends NetworkSession {
     private static ClientSession current;
     private final ClientPacketListener connection;
+    public final ClientDebug debug = new ClientDebug();
+    public final com.xkmxz.skyrail_on_call.client.screen.NavigationTracks tracks =
+        new com.xkmxz.skyrail_on_call.client.screen.NavigationTracks();
     private long sequence;
     private State catalog;
 

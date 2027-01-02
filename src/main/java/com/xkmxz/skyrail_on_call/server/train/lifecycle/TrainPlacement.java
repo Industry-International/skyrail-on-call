@@ -173,9 +173,20 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
 
     static TrainPlacement resolve(ServerLevel level, TrackGraph graph, TravellingPoint source,
                                   List<TrainTemplate> formation, FormationLayout layout) {
-        if (Create.RAILWAYS.trackNetworks.get(graph.id) != graph
-            || graph.getConnectionsFrom(source.node1).get(source.node2) != source.edge
-            || !level.dimension().equals(source.node1.getLocation().getDimension())) {
+        return resolve(level, graph, source, formation, layout, null);
+    }
+
+    record Failure(String part, String reason, String detail) {}
+
+    static TrainPlacement resolve(ServerLevel level, TrackGraph graph, TravellingPoint source,
+                                  List<TrainTemplate> formation, FormationLayout layout,
+                                  java.util.function.Consumer<Failure> log) {
+        String invalid = null;
+        if (Create.RAILWAYS.trackNetworks.get(graph.id) != graph) invalid = "GRAPH_CHANGED";
+        else if (graph.getConnectionsFrom(source.node1).get(source.node2) != source.edge) invalid = "EDGE_CHANGED";
+        else if (!level.dimension().equals(source.node1.getLocation().getDimension())) invalid = "DIMENSION";
+        if (invalid != null) {
+            if (log != null) log.accept(new Failure("part=SOURCE", invalid, ""));
             return null;
         }
 
@@ -184,7 +195,9 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
         var scout = copy(source);
         route.add(scout.getPosition(graph));
         double front = Math.max(layout.max(), halfWheelSpacing);
-        if (!walk(graph, scout, front, route)) {
+        var frontStop = walkUntilStop(graph, scout, front, route);
+        if (frontStop != null) {
+            if (log != null) log.accept(frontStop.failure("part=FRONT_MARGIN", front));
             return null;
         }
         java.util.Collections.reverse(route);
@@ -200,29 +213,37 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
             double first = template.leading().halfSpacing();
             double last = template.trailing().halfSpacing();
             for (double wheel : new double[] {bogey + first, bogey - first, rear + last, rear - last}) {
-                if (wheel > 0) {
-                    var leading = copy(source);
-                    if (!walk(graph, leading, wheel, null)) {
-                        return null;
+                var point = wheel > 0 ? copy(source) : scout;
+                var stop = walkUntilStop(graph, point, wheel > 0 ? wheel : wheel - offset, wheel > 0 ? null : route);
+                if (stop != null) {
+                    if (log != null) {
+                        int number = wheels.size() + 1;
+                        String part = "part=WHEEL car=" + (index + 1) + " wheel=" + number
+                            + " bogey=" + (number <= 2 ? "FRONT" : "REAR")
+                            + " axle=" + (number % 2 == 1 ? "FRONT" : "REAR") + " template=" + template.name();
+                        log.accept(stop.failure(part, wheel));
                     }
-                    wheels.add(leading);
-                } else {
-                    if (!walk(graph, scout, wheel - offset, route)) {
-                        return null;
-                    }
-                    offset = wheel;
-                    wheels.add(copy(scout));
+                    return null;
                 }
+                if (wheel <= 0) offset = wheel;
+                wheels.add(copy(point));
             }
             var unit = new Unit(template, List.copyOf(wheels));
             units.add(unit);
             unit.addSpaces(graph, layout.collisionBoxes().get(index), spaces);
         }
-        if (layout.min() < offset && !walk(graph, scout, layout.min() - offset, route)) {
-            return null;
+        if (layout.min() < offset) {
+            var tailStop = walkUntilStop(graph, scout, layout.min() - offset, route);
+            if (tailStop != null) {
+                if (log != null) log.accept(tailStop.failure("part=REAR_MARGIN", layout.min()));
+                return null;
+            }
         }
-        if (route.stream().anyMatch(pos -> !level.getWorldBorder().isWithinBounds(BlockPos.containing(pos)))) {
-            return null;
+        for (var pos : route) {
+            if (!level.getWorldBorder().isWithinBounds(BlockPos.containing(pos))) {
+                if (log != null) log.accept(new Failure("part=ROUTE", "BORDER", "stop=" + pos));
+                return null;
+            }
         }
         return new TrainPlacement(graph, List.copyOf(units), List.copyOf(layout.spacing()),
             List.copyOf(route), List.copyOf(spaces));
@@ -262,17 +283,29 @@ public record TrainPlacement(TrackGraph graph, List<Unit> units, List<Integer> c
 
     @SuppressWarnings("BooleanMethodIsAlwaysInverted")
     static boolean walk(TrackGraph graph, TravellingPoint scout, double distance, List<Vec3> route) {
+        return walkUntilStop(graph, scout, distance, route) == null;
+    }
+
+    private record WalkStop(CallJourney.StopReason reason, double remaining, Vec3 position) {
+        Failure failure(String part, double target) {
+            return new Failure(part, reason.name(), "targetOffset=" + target + " lastOffset=" + (target - remaining)
+                + " remaining=" + Math.abs(remaining) + " stop=" + position);
+        }
+    }
+
+    private static WalkStop walkUntilStop(TrackGraph graph, TravellingPoint scout, double distance, List<Vec3> route) {
         double remaining = Math.abs(distance);
         while (remaining > 1e-6) {
             double step = Math.min(TRACK_STEP, remaining);
-            if (!CallJourney.followTrack(graph, scout, Math.copySign(step, distance))) {
-                return false;
+            var reason = CallJourney.advance(graph, scout, Math.copySign(step, distance), null, null, false);
+            if (reason != CallJourney.StopReason.NONE) {
+                return new WalkStop(reason, Math.copySign(remaining, distance), scout.getPosition(graph));
             }
             if (route != null) {
                 route.add(scout.getPosition(graph));
             }
             remaining -= step;
         }
-        return true;
+        return null;
     }
 }
