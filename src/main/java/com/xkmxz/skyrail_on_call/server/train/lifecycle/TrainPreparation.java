@@ -147,7 +147,7 @@ final class TrainPreparation {
                     disk = CompletableFuture.completedFuture(empty);
                 } else {
                     var input = CarriageDiskCache.input(key.level, key.blueprint, key.forward);
-                    disk = caches.readCarriage(() -> CarriageDiskCache.load(input), empty);
+                    disk = caches.readCarriage(session -> CarriageDiskCache.load(input, session), empty);
                     return;
                 }
             }
@@ -173,7 +173,7 @@ final class TrainPreparation {
             cache.put(key, fresh);
             if (entry.file() != null) {
                 caches.carriageResult(false);
-                caches.writeCarriage(() -> CarriageDiskCache.save(entry.file(), fresh), entry.file());
+                caches.writeCarriage(session -> CarriageDiskCache.save(entry.file(), fresh, session), entry.file());
             }
         }
 

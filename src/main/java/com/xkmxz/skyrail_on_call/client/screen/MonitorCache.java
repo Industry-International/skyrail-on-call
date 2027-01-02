@@ -28,6 +28,11 @@ final class MonitorCache {
     // 同一路径快速重开时，先完成上个界面的写入。
     private static CompletableFuture<Void> pending = CompletableFuture.completedFuture(null);
     private final Path file;
+    private volatile boolean closed;
+
+    void close() {
+        closed = true;
+    }
     private final java.util.concurrent.atomic.AtomicInteger tasks = new java.util.concurrent.atomic.AtomicInteger();
 
     private void track(CompletableFuture<Void> task) {
@@ -67,7 +72,7 @@ final class MonitorCache {
 
     CompletableFuture<State> load() {
         if (file == null) return CompletableFuture.completedFuture(null);
-        var result = pending.thenApplyAsync(unused -> read(), Util.ioPool()).exceptionally(error -> {
+        var result = pending.thenApplyAsync(unused -> closed ? null : read(), Util.ioPool()).exceptionally(error -> {
             LogUtils.getLogger().warn("Monitor cache read failed", error);
             return null;
         });
@@ -115,13 +120,14 @@ final class MonitorCache {
         } catch (IOException | RuntimeException error) {
             LogUtils.getLogger().warn("Skipping unreadable monitor cache {}", source, error);
             invalidations++;
-            delete(source);
+            if (!closed) delete(source);
             return null;
         }
     }
 
     void discard() {
         if (file != null) track(pending.thenRunAsync(() -> {
+            if (closed) return;
             var source = CacheDirectories.monitorSource(file);
             delete(source);
             if (entries == 1) invalidations++;
@@ -144,21 +150,27 @@ final class MonitorCache {
         if (file == null) return;
         var snapshot = new State(1, live.world(), live.now(), live.seconds(), live.mask(), samples);
         track(pending.thenRunAsync(() -> {
+            if (closed) return;
             var buf = new FriendlyByteBuf(Unpooled.buffer());
             try {
                 buf.writeByte(2);
                 Combined.CODEC.encode(buf, new Combined(snapshot, false));
                 Files.createDirectories(file.getParent());
-                var temp = file.resolveSibling(file.getFileName() + ".tmp");
-                try (var stream = Files.newOutputStream(temp)) {
-                    buf.readBytes(stream, buf.readableBytes());
-                }
+                var temp = Files.createTempFile(file.getParent(), "monitor-", ".tmp");
                 try {
-                    Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (AtomicMoveNotSupportedException ignored) {
-                    Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+                    try (var stream = Files.newOutputStream(temp)) {
+                        buf.readBytes(stream, buf.readableBytes());
+                    }
+                    if (closed) return;
+                    try {
+                        Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    } catch (AtomicMoveNotSupportedException ignored) {
+                        Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+                    }
+                    entries = 1;
+                } finally {
+                    Files.deleteIfExists(temp);
                 }
-                entries = 1;
             } catch (IOException error) {
                 LogUtils.getLogger().warn("Cannot save monitor cache {}", file, error);
             } finally {

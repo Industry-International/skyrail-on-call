@@ -11,6 +11,8 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.minecraft.client.multiplayer.ClientLevel;
 
 @EventBusSubscriber(modid = Skyrail_on_call.ID, value = Dist.CLIENT)
 public final class ClientSession extends NetworkSession {
@@ -27,26 +29,37 @@ public final class ClientSession extends NetworkSession {
         this.connection = connection;
     }
 
+    private void release() {
+        catalog = null;
+        tracks.clear();
+        ClientCaches.disconnect();
+    }
+
     @Nullable
     public static ClientSession current() {
         var listener = Minecraft.getInstance().getConnection();
         if (listener == null || !listener.getConnection().isConnected()) return null;
         if (current == null || current.connection != listener) {
-            if (current != null) {
-                current.catalog = null;
-                ClientCaches.disconnect();
-            }
+            if (current != null) current.release();
             current = new ClientSession(listener);
         }
         return current;
     }
 
     @SubscribeEvent
+    public static void unload(LevelEvent.Unload event) {
+        if (!(event.getLevel() instanceof ClientLevel level)) return;
+        Minecraft.getInstance().execute(() -> {
+            ClientCaches.current().unload(level);
+            if (current != null) current.tracks.unload(level);
+        });
+    }
+
+    @SubscribeEvent
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         if (current == null) return;
         if (event.getConnection() != null && event.getConnection() != current.connection.getConnection()) return;
-        current.catalog = null;
-        ClientCaches.disconnect();
+        current.release();
         current = null;
     }
 

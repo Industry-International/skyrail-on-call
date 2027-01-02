@@ -15,6 +15,8 @@ final class CacheIoScheduler {
     interface Job {
         boolean runBatch() throws Exception;
         default void cancel() {}
+        // 正在执行的任务只结束等待，游标由工作线程释放。
+        default void abort() { cancel(); }
     }
 
     private static final class Entry {
@@ -175,7 +177,8 @@ final class CacheIoScheduler {
                     if (!cancel && entry.priority.compareTo(Priority.READ) <= 0) readNanos += System.nanoTime() - start;
                     if (!cancel && entry.priority == Priority.WRITE) writeNanos += System.nanoTime() - start;
                     active = null;
-                    if (resume) queue.add(entry);
+                    if (resume && closing) cancel = true;
+                    else if (resume) queue.add(entry);
                 }
             }
             if (cancel) entry.job.cancel();
@@ -192,17 +195,30 @@ final class CacheIoScheduler {
             + " maxReadWaitUs=" + maxWaitNanos / 1000 + " paused=" + paused;
     }
 
-    void close() {
-        synchronized (this) {
-            schedule();
-            closing = true;
-            worker.shutdown();
-        }
+    synchronized void beginClose() {
+        schedule();
+        closing = true;
+        worker.shutdown();
+    }
+
+    void await(long deadline) {
         try {
-            if (!worker.awaitTermination(2, TimeUnit.SECONDS)) worker.shutdownNow();
+            worker.awaitTermination(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (InterruptedException interrupted) {
-            worker.shutdownNow();
             Thread.currentThread().interrupt();
         }
+    }
+
+    void abortRemaining() {
+        List<Entry> remaining;
+        Entry executing;
+        synchronized (this) {
+            remaining = List.copyOf(queue);
+            queue.clear();
+            executing = active;
+        }
+        worker.shutdownNow();
+        if (executing != null) executing.job.abort();
+        for (var entry : remaining) entry.job.cancel();
     }
 }

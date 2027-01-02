@@ -79,7 +79,8 @@ public final class TrainRuntime {
 
     private TrainRuntime(MinecraftServer server) {
         this.server = server;
-        events.onShutdown(caches.storage()::close);
+        events.onShutdown(geometry::clearPreload);
+        events.onShutdown(caches::close);
         events.onFinishTick(context::clear);
         events.onShutdown(context::clear);
         events.onLogout(player -> context.invalidateRiders());

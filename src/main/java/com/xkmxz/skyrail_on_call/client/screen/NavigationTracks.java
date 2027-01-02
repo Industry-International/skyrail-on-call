@@ -4,6 +4,7 @@ import com.simibubi.create.CreateClient;
 import com.simibubi.create.content.trains.graph.TrackGraph;
 import com.xkmxz.skyrail_on_call.server.train.signal.SignalControl.TrackRevision;
 import com.xkmxz.skyrail_on_call.train.TrackGeometry;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +22,26 @@ public final class NavigationTracks {
     List<List<Vec3>> paths = List.of();
     private double tolerance;
 
+    private WeakReference<ClientLevel> owner = new WeakReference<>(null);
+
+    public void unload(ClientLevel level) {
+        if (owner.refersTo(level)) clear();
+    }
+
+    public void clear() {
+        owner.clear();
+        dimension = null;
+        versions = Map.of();
+        tracks = List.of();
+        paths = List.of();
+        tolerance = 0;
+    }
+
     boolean update(ClientLevel level) {
+        if (!owner.refersTo(level)) {
+            clear();
+            owner = new WeakReference<>(level);
+        }
         var current = new HashMap<TrackGraph, Version>();
         for (var graph : CreateClient.RAILWAYS.trackNetworks.values()) {
             current.put(graph, new Version(((TrackRevision) graph).skyrail$revision(), graph.getChecksum()));

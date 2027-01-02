@@ -14,7 +14,12 @@ public final class ClientCaches {
         return current;
     }
 
+    public void unload(net.minecraft.client.multiplayer.ClientLevel level) {
+        map.unload(level);
+    }
+
     public static void disconnect() {
+        if (current.monitor != null) current.monitor.close();
         current.map.clear();
         current = new ClientCaches();
     }

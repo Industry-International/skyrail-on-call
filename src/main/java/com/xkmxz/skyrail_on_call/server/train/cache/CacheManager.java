@@ -6,8 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Supplier;
-import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.nio.file.Path;
 import com.xkmxz.skyrail_on_call.config.Config.Performance;
 import java.util.function.Consumer;
@@ -24,17 +24,22 @@ public final class CacheManager {
     private World world;
     private final CacheIoScheduler scheduler = new CacheIoScheduler(false);
     private final CacheIoScheduler carriages = new CacheIoScheduler(true);
-    private final RouteStorage storage = new RouteStorage(scheduler, carriages);
+    private final CacheSession session = new CacheSession();
+    private final DiskMaintenance maintenance = new DiskMaintenance(scheduler, carriages, session);
+    private final RouteStorage storage = new RouteStorage(scheduler, maintenance, session);
     private long carriageHits;
     private long carriageMisses;
     private final java.util.concurrent.atomic.AtomicLong saved = new java.util.concurrent.atomic.AtomicLong();
 
-    public <T> CompletableFuture<T> readCarriage(Supplier<T> read, T fallback) {
+    public <T> CompletableFuture<T> readCarriage(Function<CacheSession, T> read, T fallback) {
         if (Performance.CARRIAGE_FILES.get() == 0) return CompletableFuture.completedFuture(fallback);
         var result = new CompletableFuture<T>();
         var job = new CacheIoScheduler.Job() {
             public boolean runBatch() {
-                if (!result.isCancelled()) result.complete(read.get());
+                if (!result.isCancelled()) {
+                    T value = read.apply(session);
+                    result.complete(session.active() ? value : fallback);
+                }
                 return true;
             }
 
@@ -54,7 +59,7 @@ public final class CacheManager {
     private final java.util.Set<Path> pending = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private long mergedWrites;
 
-    public void writeCarriage(BooleanSupplier write, Path file) {
+    public void writeCarriage(Predicate<CacheSession> write, Path file) {
         if (Performance.CARRIAGE_FILES.get() == 0) return;
         // 文件名由模板内容及版本决定，相同文件只需提交一次。
         if (!pending.add(file)) {
@@ -63,9 +68,9 @@ public final class CacheManager {
         }
         var job = new CacheIoScheduler.Job() {
             public boolean runBatch() {
-                if (write.getAsBoolean()) {
+                if (write.test(session)) {
                     saved.incrementAndGet();
-                    storage.trimCarriages(file.getParent());
+                    maintenance.trimCarriages(file.getParent());
                 }
                 pending.remove(file);
                 return true;
@@ -84,6 +89,7 @@ public final class CacheManager {
         carriages.metrics(values);
         values.put("carMergedWrites", mergedWrites);
         storage.metrics(values);
+        maintenance.metrics(values);
         values.put("carHits", carriageHits);
         values.put("carMisses", carriageMisses);
         values.put("carSaved", saved.get());
@@ -94,7 +100,7 @@ public final class CacheManager {
     public CacheManager(ComponentLifecycle events) {
         events.onBeginTick(() -> {
             tick++;
-            storage.beginTick();
+            maintenance.beginTick();
         });
         events.onFinishTick(this::maintain);
         events.onShutdown(this::clear);
@@ -139,6 +145,22 @@ public final class CacheManager {
         var result = new LinkedHashMap<String, MemoryCache.Stats>();
         modules.forEach((name, module) -> result.put(name, module.stats()));
         return java.util.Collections.unmodifiableMap(result);
+    }
+
+    public void close() {
+        long deadline = System.nanoTime() + 2_000_000_000L;
+        // 两条队列同时排空已接受的写入，共用停服期限。
+        scheduler.beginClose();
+        carriages.beginClose();
+        try {
+            scheduler.await(deadline);
+            carriages.await(deadline);
+        } finally {
+            session.expire();
+            scheduler.abortRemaining();
+            carriages.abortRemaining();
+            pending.clear();
+        }
     }
 
     public void clear(String name) {

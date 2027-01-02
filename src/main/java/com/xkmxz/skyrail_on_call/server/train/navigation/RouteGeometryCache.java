@@ -53,10 +53,14 @@ public final class RouteGeometryCache {
 
     public void expirePreload(int tick) {
         if (!recent.isEmpty() && (tick >= expires || Performance.GEOMETRY_CACHE.get() == 0)) {
-            recent.values().forEach(task -> task.cancel(false));
-            recent.clear();
-            preloadFinished = true;
+            clearPreload();
         }
+    }
+
+    public void clearPreload() {
+        recent.values().forEach(task -> task.cancel(false));
+        recent.clear();
+        preloadFinished = true;
     }
 
     final class Trace {

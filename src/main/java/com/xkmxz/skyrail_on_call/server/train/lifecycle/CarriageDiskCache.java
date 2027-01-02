@@ -9,7 +9,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import com.xkmxz.skyrail_on_call.server.train.cache.CacheSession;
 import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -54,7 +54,7 @@ final class CarriageDiskCache {
         return input;
     }
 
-    static Lookup load(CompoundTag input) {
+    static Lookup load(CompoundTag input, CacheSession session) {
         Path file = null;
         try {
             var digest = MessageDigest.getInstance("SHA-256");
@@ -63,6 +63,7 @@ final class CarriageDiskCache {
             }
             String hash = HexFormat.of().formatHex(digest.digest());
             var directory = CacheDirectories.trains();
+            if (!session.active()) return new Lookup(null, null);
             Files.createDirectories(directory);
             file = directory.resolve(hash + ".nbt");
             Path source = CacheDirectories.trainSource(file);
@@ -71,7 +72,7 @@ final class CarriageDiskCache {
                 if (hash.equals(tag.getString("Key")) && tag.contains("Carriage", Tag.TAG_COMPOUND)
                     && tag.contains("Actors", Tag.TAG_LONG_ARRAY)) {
                     var actors = Arrays.stream(tag.getLongArray("Actors")).mapToObj(BlockPos::of).toList();
-                    touch(source);
+                    if (session.active()) touch(source);
                     LOGGER.debug("Loaded carriage cache {}", file);
                     return new Lookup(file, new TemplateContraptions.Snapshot(tag.getCompound("Carriage"), actors));
                 }
@@ -82,7 +83,7 @@ final class CarriageDiskCache {
         return new Lookup(file, null);
     }
 
-    static boolean save(Path file, TemplateContraptions.Snapshot snapshot) {
+    static boolean save(Path file, TemplateContraptions.Snapshot snapshot, CacheSession session) {
         if (file == null) return false;
         try {
             var tag = new CompoundTag();
@@ -93,8 +94,7 @@ final class CarriageDiskCache {
             try {
                 NbtIo.writeCompressed(tag, staging);
                 if (Files.size(staging) <= MAX_FILE_BYTES && tag.sizeInBytes() <= MAX_NBT_BYTES) {
-                    Files.move(staging, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                    return true;
+                    return session.publish(staging, file);
                 }
             } finally {
                 Files.deleteIfExists(staging);
